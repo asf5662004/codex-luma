@@ -61,6 +61,11 @@
           ${sw('compact','紧凑侧栏')}
           ${sw('bubble','用户消息玻璃气泡')}
           ${sw('smooth','平滑滚动')}
+          <h3>阅读增强</h3>
+          ${sw('readLayout','阅读排版增强')}
+          ${sw('readMeaning','语义高亮')}
+          ${sw('readLead','自动结论框')}
+          ${sw('readTable','表格状态高亮')}
           <h3>性能统计</h3>
           ${sw('statSpeed','显示正文速度')}
           ${sw('statFirst','显示首字时间')}
