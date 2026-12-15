@@ -1,0 +1,95 @@
+import {app,owner,version} from './runtime.mjs'
+import {execFileSync} from 'node:child_process'
+import {createServer} from 'node:net'
+import {writeFileSync,appendFileSync,readFileSync,unlinkSync} from 'node:fs'
+import {setTimeout as wait} from 'node:timers/promises'
+import {fileURLToPath} from 'node:url'
+process.chdir(fileURLToPath(new URL('.', import.meta.url)))
+const report='实机验证.txt'
+const cmd=(exe,args)=>execFileSync(exe,args,{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']}).trim()
+function log(msg){
+  console.log(msg)
+  appendFileSync(report,new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+msg+'\n')
+}
+function pid(){
+  const rows=cmd('/bin/ps',['-axo','pid=,comm=']).split('\n').filter(r=>r.trim().replace(/^\d+\s+/,'')===app+'/Contents/MacOS/ChatGPT')
+  if(rows.length>1)throw Error('多个客户端进程，停止操作')
+  return rows[0]?.trim().split(/\s+/)[0]
+}
+async function quit(id){
+  if(!id||pid()!==id)throw Error('客户端进程发生变化，停止退出')
+  const result=cmd('/usr/bin/osascript',['-l','JavaScript','-e','ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier('+id+').terminate'])
+  if(result!=='true' && pid()) throw Error('正常退出请求未获接受')
+  for(let i=0;i<60&&pid()===id;i++)await wait(500)
+  if(pid())throw Error('客户端仍在运行，不强制退出')
+}
+async function freePort(){
+  const server=createServer()
+  await new Promise((ok,no)=>server.once('error',no).listen(0,'127.0.0.1',ok))
+  const port=String(server.address().port)
+  await new Promise(ok=>server.close(ok))
+  return port
+}
+function normal(){
+  if(!pid()) cmd('/usr/bin/open',[app])
+  try{unlinkSync('.port')}catch{}
+}
+const mode=process.argv[2]
+const original=pid()
+if(mode==='preflight'){
+  version()
+  console.log('客户端',original,'临时端口分配测试',await freePort())
+  process.exit(0)
+}
+if(!['start','return'].includes(mode))throw Error('参数不正确')
+let launched,port
+try{
+  if(mode==='return'){
+    port=readFileSync('.port','utf8').trim()
+    if(!original||owner(port)!==original)throw Error('当前不是本工具试用进程')
+    await quit(original)
+    normal()
+    log('已退出试用进程并请求正常启动')
+  }else{
+    const release=version()
+    if(original){
+      let attached=false
+      try {
+        const bound=owner(readFileSync('.port','utf8').trim())
+        attached=bound===original
+        if(!attached)log('主进程 '+original+' 与监听进程 '+bound+' 不匹配')
+      }catch(e){log('连接检查失败。'+e.message)}
+      if(!attached)throw Error('普通客户端仍在运行。为避免中断任务，请保存工作并完全退出后再打开「启动增强」。')
+      console.log(cmd(process.execPath,['session.mjs','on']))
+      process.exit(0)
+    }
+    port=await freePort()
+    writeFileSync('.port',port,{mode:0o600})
+    log('客户端 '+release+'，增强启动，回环端口 '+port)
+    cmd('/usr/bin/open',['-na',app,'--args','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port])
+    let ready=false
+    for(let i=0;i<30;i++){
+      await wait(1000)
+      if(!launched)launched=pid()
+      if(!launched)continue
+      if(pid()!==launched)throw Error('启动的客户端已退出')
+      try{ready=owner(port)===launched}catch{continue}
+      if(ready)break
+    }
+    if(!ready)throw Error('未能确认调试进程')
+    log(cmd(process.execPath,['session.mjs','on']))
+    log('请打开已有最终回复的对话。完全退出客户端即可结束增强会话。')
+  }
+}catch(e){
+  log('未完成。'+(e.stderr?.trim()||e.message))
+  process.exitCode=1
+  try{
+    if(launched && pid()===launched && cmd('/bin/ps',['-p',launched,'-o','args=']).split(/\s+/).includes('--remote-debugging-port='+port)){
+      await quit(launched)
+      normal()
+      log('已退出临时进程并请求普通启动')
+    }else if(launched&&!pid()){log('客户端已退出，未重新拉起')}
+    else log('没有强制退出。若仍处于调试状态，请完全退出后正常打开客户端。')
+  }catch{log('自动恢复未确认，请完全退出后正常打开客户端。')}
+}
+

@@ -1,0 +1,12 @@
+.DS_Store
+*.log
+*.sqlite*
+*.jsonl
+.env*
+.watch
+.port
+.last-launch
+实机验证.txt
+node_modules/
+dist/
+theme/visual.js

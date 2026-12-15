@@ -1,0 +1,14 @@
+{
+  "name": "codex-luma",
+  "version": "0.1.0",
+  "private": true,
+  "author": "asf5662004",
+  "license": "GPL-3.0-only",
+  "repository": "github:asf5662004/codex-luma",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "build": "node theme/rebuild.mjs",
+    "test": "node theme/rebuild.mjs && node --check theme/visual.js && node vendor-test.mjs && node --test tests/*.test.mjs",
+    "build:app": "zsh scripts/build-app.zsh"
+  }
+}

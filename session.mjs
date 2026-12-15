@@ -1,0 +1,132 @@
+import {monitorUsage} from './theme/usage.mjs'
+import {ensureVisual} from './theme/bridge.mjs'
+import {readFileSync,writeFileSync,unlinkSync,appendFileSync,watch} from 'node:fs'
+import {spawn,execFileSync} from 'node:child_process'
+import {setTimeout as wait} from 'node:timers/promises'
+import {fileURLToPath} from 'node:url'
+import {owner,identity,version} from './runtime.mjs'
+import {connect} from './connection.mjs'
+import {DISCOVERY_BACKOFF,nextDiscoveryDelayMs,discoveryLogIntervalMs} from './vendor/backoff.mjs'
+process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+const read=f=>readFileSync(f,'utf8').trim()
+const stateFile='.watch'
+function current(){
+  let state
+  try{state=JSON.parse(read(stateFile))}catch{return null}
+  return state.worker && identity(state.pid)===state.worker ? state : null
+}
+function report(message){
+  appendFileSync('实机验证.txt',new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+message+'\n')
+}
+async function stop(){
+  const state=current()
+  if(!state)return
+  unlinkSync(stateFile)
+  for(let i=0;i<100;i++){
+    if(identity(state.pid)!==state.worker)return
+    await wait(100)
+  }
+  throw Error('监测器未退出，暂停未确认')
+}
+async function monitor(port,appPid,start){
+  const worker=identity(process.pid)
+  if(!worker||!start||identity(appPid)!==start)throw Error('进程已变化')
+  const token=JSON.stringify({pid:process.pid,worker,appPid,start,port})
+  writeFileSync(stateFile,token,{flag:'wx',mode:0o600})
+  const active=()=>{try{return read(stateFile)===token&&read('.port')===port}catch{return false}}
+  let session,timer,resume,dirty=false,stopped=false
+  function wake(){
+    dirty=true
+    if(resume)resume()
+  }
+  const listener=watch('.',(_,name)=>{if(!name||name===stateFile||name==='.port')wake()})
+  const finish=()=>{stopped=true;wake()}
+  process.once('SIGTERM',finish)
+  process.once('SIGINT',finish)
+  let gap=DISCOVERY_BACKOFF.initialMs,outage=0,logged=0,previous=''
+  const stopUsage=monitorUsage(()=>session,report)
+  const code=read('reader.js')+'("ensure")'
+  try{
+    report('自动恢复监测已启动，绑定客户端进程 '+appPid)
+    process.send?.('ready')
+    process.disconnect?.()
+    while(!stopped&&active()&&identity(appPid)===start){
+      dirty=false
+      let delay=10000
+      try{
+        if(!session||session.closed){
+          if(owner(port)!==appPid)break
+          session=await connect(port,appPid)
+          session.wake=wake
+          try{await session.send('Page.enable')}catch{/* 旧版客户端仍可定时检查 */}
+        }
+        if(!active()||stopped)break
+        let result=await session.evaluate(code)
+        try{
+          result+=' · '+await ensureVisual(session)
+        }catch(error){
+          result+=' · 主题未加载 '+error.message.slice(0,100)
+        }
+        if(result!==previous||outage||result.startsWith('已启用重点增强'))report('自动恢复 · '+result)
+        previous=result
+        if(result.startsWith('等待'))delay=3000
+        gap=DISCOVERY_BACKOFF.initialMs
+        outage=0
+      }catch(e){
+        if(session){session.wake=null;session.close();session=null}
+        const now=Date.now()
+        if(!outage)outage=now
+        if(now-logged>=discoveryLogIntervalMs(gap)){
+          report('等待恢复 · '+e.message.slice(0,120))
+          logged=now
+        }
+        delay=gap
+        gap=nextDiscoveryDelayMs(gap,now-outage)
+      }
+      if(!dirty&&!stopped&&active())await new Promise(resolve=>{
+        resume=()=>{clearTimeout(timer);resume=null;resolve()}
+        timer=setTimeout(resume,delay)
+      })
+    }
+  }finally{
+    stopUsage()
+    listener.close()
+    session?.close()
+    try{if(read(stateFile)===token)unlinkSync(stateFile)}catch{}
+    report('监测已停止，未重新启动客户端')
+  }
+}
+async function start(port){
+  version()
+  const appPid=owner(port),start=identity(appPid)
+  const old=current()
+  if(old?.appPid===appPid&&old.start===start&&old.port===port)return '本次会话已开启自动恢复'
+  if(old)await stop()
+  else try{unlinkSync(stateFile)}catch(e){if(e.code!=='ENOENT')throw e}
+  const child=spawn(process.execPath,['session.mjs','watch',port,appPid,start],{detached:true,stdio:['ignore','ignore','ignore','ipc']})
+  await new Promise((ok,no)=>{
+    child.once('error',no)
+    child.once('exit',()=>no(Error('监测器启动失败，请检查已有会话')))
+    child.once('message',msg=>msg==='ready'?ok():no(Error(String(msg))))
+  })
+  child.unref()
+  return '已开启本次会话自动恢复'
+}
+try{
+  const [action,...args]=process.argv.slice(2)
+  if(action==='watch'){await monitor(...args);process.exit(0)}
+  else if(action==='off'){
+    await stop()
+    console.log('已停止自动恢复')
+    console.log(execFileSync(process.execPath,['control.mjs','off'],{encoding:'utf8'}).trim())
+  }else if(action==='check'){
+    console.log(current()?'自动恢复监测运行中':'自动恢复监测未运行')
+    console.log(execFileSync(process.execPath,['control.mjs','check'],{encoding:'utf8'}).trim())
+  }else if(action==='on')console.log(await start(read('.port')))
+  else throw Error('未知会话操作')
+}catch(e){
+  const reason=e.code==='ENOENT'?'尚无增强会话，请先运行「启动增强」':e.stderr?.trim()||e.message
+  if(process.connected)process.send(reason)
+  else console.error(reason)
+  process.exitCode=1
+}

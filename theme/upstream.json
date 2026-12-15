@@ -1,0 +1,16 @@
+{
+  "tag": "v1.1.0-beta.1",
+  "commit": "00eca8162671be2268034722de0cf06c7234dd6f",
+  "modules": {
+    "ripple-core.js": "f8e2525056e76c56db18f3cf64fe5e15e3b74afd693fafa3008c9c0692d370bb",
+    "conv-aura.js": "c5f40e1dec54cadcb91e16a7905df73914575a038461b924d9692d351e9d5e5a",
+    "vendor/wallpaper/webgl-stage.js": "d517f1e5d43704929136eabfbe86f9da01241dc249764a1c57507d93cb5c7599",
+    "vendor/wallpaper/optics-color.js": "c61c3327031bfe35c9eedde70403a64c16521da79ebc40993fceb9e7fb2766b4",
+    "vendor/wallpaper/optics-tokens.js": "a2826951b0b159ace78454e930487e2ce26c6c8156fc2ef9e3777a8aae8c2717",
+    "src/runtime/mascot-winter-decor.js": "d6c96331c1651a5683f919813ec242fe556b8efa9409cc3cabd091579a4fdaaa",
+    "src/runtime/mascot-bond-core.js": "74b03f655e4bc36bb2eb29066992f14796594d2bf0e17244404bc3de9450deb5",
+    "src/runtime/mascot-bond-i18n.js": "0e73fa4226911f46b2f3bb088940fb53838191d4fb40019cad61d38b56f4f514",
+    "src/runtime/mascot-codex-ui.js": "7a4ca0c074520aa58e9474f79d257bad70c4e877be07c42165ce76676d5f179c",
+    "dual-mascot-rig.js": "7d78f8269bb8f0a2a53f25eee7d6cb1898a06d506686137a4262b6823d467d04"
+  }
+}
