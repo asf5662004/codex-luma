@@ -1,27 +1,18 @@
 (function reader(action, options) {
   const key = Symbol.for('local.codex.reading.v1')
-  const root = '[data-local-conversation-final-assistant="true"] [data-markdown-text-style="assistant-message"]:not([data-markdown-text-tone="user-message"])'
+  const root = ':is([data-local-conversation-final-assistant=true],[data-turn-transcript] [data-response-update-host]) ' +
+    '[data-markdown-text-style=assistant-message]:not([data-markdown-text-tone=user-message],[data-markdown-text-tone=user-message] *,[data-conversation-role=user],[data-conversation-role=user] *,[data-user-message-bubble],[data-user-message-bubble] *)'
+  if (action === 'selector') return root
   if (action === 'off') {
     window[key]?.stop()
     return '已恢复原样'
   }
   const count = document.querySelectorAll(root).length
-  if (!count && action === 'ensure') {
-    if (document.querySelector('[data-local-conversation-final-assistant="true"]')) {
-      window[key]?.stop()
-      return '等待匹配助手正文，暂不应用'
-    }
-    return '等待最终回复'
-  }
-  if ([...document.querySelectorAll(root)].some(el=>el.closest('[data-conversation-role="user"],[data-markdown-text-tone="user-message"]'))) {
-    window[key]?.stop()
-    throw Error('助手正文与用户消息重叠，停止应用')
-  }
-  if (!count) throw Error('未找到最终回复，请打开已有回复的 Codex 对话，或检查版本兼容性')
+  if (!count && action === 'check') throw Error('未找到助手正文，请打开已有回复的 Codex 对话，或检查版本兼容性')
   if (!CSS.supports('color', 'light-dark(black, white)')) throw Error('当前版本不支持明暗配色')
   if (action === 'check') {
     const marks = document.querySelectorAll(root + ' [data-cr-mark]').length + (window[key]?.rangeCount?.() || 0)
-    return '匹配最终回复正文 ' + count + ' 处，' +
+    return '匹配助手正文 ' + count + ' 处，' +
       (window[key]?.healthy?.() ? '阅读引擎已启用，重点标记 ' + marks + ' 处' : '排版未生效')
   }
   if (action === 'ensure') {
@@ -47,6 +38,8 @@
       &::highlight(luma-${kind}), & *::highlight(luma-${kind}) {color:var(--cr-${kind});text-shadow:.25px 0 currentColor}
     `).join('')}
   }
+  html[data-cp-prism] ${root} {font-size:var(--cp-size)!important;color-scheme:dark!important;text-shadow:none!important}
+  html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) ${root} {color-scheme:light!important}
   ${readLayout ? `
   ${root} {
     --markdown-line-height:1.74em;
@@ -218,18 +211,17 @@
     changed.forEach(scan)
   })
   const body = document.body
-  observer.observe(body,{subtree:true,childList:true,characterData:true,attributeFilter:['data-local-conversation-final-assistant','data-markdown-text-style','data-markdown-text-tone']})
+  observer.observe(body,{subtree:true,childList:true,characterData:true,attributeFilter:['data-local-conversation-final-assistant','data-markdown-text-style','data-markdown-text-tone','data-turn-transcript','data-response-update-host','data-conversation-role','data-user-message-bubble']})
   window[key] = {
     configure(opt){
-      if(document.querySelector(root))reader('on',opt)
-      else this.stop()
+      reader('on',opt)
     },
     rangeCount:()=>[...highlights.values()].reduce((n,g)=>n+g.size,0),
     healthy(){
       const sample = document.querySelector(root)
       return document.body === body && document.adoptedStyleSheets.includes(sheet)
         && !sheet.disabled && sheet.cssRules.length > 0
-        && !!sample && !!getComputedStyle(sample).getPropertyValue('--cr-blue')
+        && (!sample || !!getComputedStyle(sample).getPropertyValue('--cr-blue'))
     },
     stop(){
       observer.disconnect()

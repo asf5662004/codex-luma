@@ -1,5 +1,6 @@
 import {monitorUsage} from './theme/usage.mjs'
-import {ensureVisual} from './theme/bridge.mjs'
+import {upgrade} from './upgrade.mjs'
+import {ensureVisual,bindUpgrade,showUpgrade} from './theme/bridge.mjs'
 import {readFileSync,writeFileSync,unlinkSync,appendFileSync,watch} from 'node:fs'
 import {spawn,execFileSync} from 'node:child_process'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -39,6 +40,19 @@ async function monitor(port,appPid,start){
     dirty=true
     if(resume)resume()
   }
+  let updating=false,notice='',pendingUpgrade
+  function progress(text){
+    notice=text
+    if(session&&!session.closed)showUpgrade(session,notice,updating).catch(wake)
+  }
+  async function requestUpgrade(){
+    if(updating||stopped||!active())return
+    updating=true
+    progress('正在检查正式版本…')
+    try{notice=await upgrade(progress)}
+    catch{notice='升级异常，请检查安装目录'}
+    finally{updating=false;progress(notice)}
+  }
   const listener=watch('.',(_,name)=>{if(!name||name===stateFile||name==='.port')wake()})
   const finish=()=>{stopped=true;wake()}
   process.once('SIGTERM',finish)
@@ -58,12 +72,18 @@ async function monitor(port,appPid,start){
           if(owner(port)!==appPid)break
           session=await connect(port,appPid)
           session.wake=wake
+          try{
+            await bindUpgrade(session,()=>{
+              if(!updating)pendingUpgrade=requestUpgrade()
+            })
+          }catch{report('升级按钮连接失败，阅读增强继续运行')}
           try{await session.send('Page.enable')}catch{/* 旧版客户端仍可定时检查 */}
         }
         if(!active()||stopped)break
         let result=await session.evaluate(code)
         try{
           result+=' · '+await ensureVisual(session)
+          await showUpgrade(session,notice,updating)
         }catch(error){
           result+=' · 主题未加载 '+error.message.slice(0,100)
         }
@@ -92,6 +112,7 @@ async function monitor(port,appPid,start){
     stopUsage()
     listener.close()
     session?.close()
+    await pendingUpgrade
     try{if(read(stateFile)===token)unlinkSync(stateFile)}catch{}
     report('监测已停止，未重新启动客户端')
   }

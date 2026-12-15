@@ -43,6 +43,31 @@ test('阅读增强：无格式指令、排除项、动态更新及恢复',{skip:
         el.parentElement.removeAttribute('data-local-conversation-final-assistant')
         await Promise.resolve()
         check(!phrases('error') && !el.querySelector('[data-cr-mark],[data-cr-lead]'),'role change')
+        reader('off')
+        document.documentElement.dataset.cpPrism='obsidian'
+        document.documentElement.style.setProperty('--cp-size','13px')
+        reader('ensure')
+        const turn=document.createElement('section')
+        turn.dataset.turnTranscript=''
+        turn.innerHTML='<div data-response-update-host><div data-markdown-text-style="assistant-message"><ol><li>已完成检查</li></ol><table><tr><td>通过</td></tr></table></div></div>'
+        document.body.append(turn)
+        await Promise.resolve()
+        const progress=turn.firstChild.firstChild, cell=progress.querySelector('td')
+        check(reader('check').includes('正文 1 处') && phrases('ok')==='已完成','progress only')
+        check([progress,progress.querySelector('li'),cell].every(n=>getComputedStyle(n).fontSize==='13px'),'progress size')
+        check(cell.dataset.crMark==='ok','progress table')
+        cell.firstChild.data='未通过'
+        await Promise.resolve()
+        check(cell.dataset.crMark==='error','streaming table')
+        turn.firstChild.dataset.conversationRole='user'
+        await Promise.resolve()
+        check(!cell.dataset.crMark && !phrases('ok') && !getComputedStyle(progress).getPropertyValue('--cr-blue'),'user excluded')
+        delete turn.firstChild.dataset.conversationRole
+        el.parentElement.dataset.localConversationFinalAssistant='true'
+        await Promise.resolve()
+        check(reader('check').includes('正文 2 处') && cell.dataset.crMark==='error','mixed')
+        reader('off')
+        check(!cell.dataset.crMark && !getComputedStyle(progress).getPropertyValue('--cr-blue'),'progress restore')
         document.querySelector('output').textContent='pass'
       })().catch(e=>document.querySelector('output').textContent=e.message)
       </script>`)

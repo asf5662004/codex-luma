@@ -6,7 +6,7 @@
   const defaults={...currentPrism,theme:'obsidian',followSystem:true,nightSidebar:100,enabled:true,motion:true,winter:false,camp:'gemini',habitat:'auto',typing:false,
     ambient:100,opacity:86.8,grain:28,exposure:112.5111,blur:source.blur,focalX:21,focalY:48,fit:'cover',
     sidebar:42.5,titlebar:100,composer:100,settings:47,font:'default',code:'jetbrains',ligatures:true,compact:false,
-    readLayout:true,readMeaning:true,readLead:true,readTable:true,
+    wideThread:false,readLayout:true,readMeaning:true,readLead:true,readTable:true,
     statSpeed:true,statFirst:true,statOutput:true,statTime:false,statDetails:true,statHistory:true,
     bubble:true,smooth:false,textSize:15,width:406,wallpaper:true,custom:false,picker:'native',slider:false}
   const opt={...defaults,...JSON.parse(localStorage.getItem('local-reader-prism-v1')||'{}'),image,version}
@@ -256,7 +256,9 @@
       draw(performance.now())
     }
     function place(){friends.hidden=true}
+    let panel
     function current(){
+      panel?.place()
       layoutTimer=0
       renderMetrics()
       const main=[...document.querySelectorAll('main[data-app-shell-main-surface]')].find(el=>el.clientWidth>0)
@@ -317,11 +319,11 @@
     resizeObserver=new ResizeObserver(fit)
     current()
     attachProjectCards(objects.signal)
-    const reflect=await mountPanel({opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
+    panel=await mountPanel({opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
       apply('followSystem',true)
-      reflect()
+      panel.reflect()
     })
     listen(mq,'change',()=>apply('motion',opt.motion))
     listen(document,'input',e=>{

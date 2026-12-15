@@ -26,3 +26,37 @@ export async function ensureVisual(connection){
     }catch(e){${removeVisual};throw e}finally{delete window[pending]}
   })()`)
 }
+
+// The page can request only a fixed operation. No paths, URLs or commands cross the bridge.
+export async function bindUpgrade(connection,notify){
+  const name='lumaUpgrade'+crypto.randomUUID().replaceAll('-','')
+  const token=crypto.randomUUID()
+  await connection.send('Runtime.addBinding',{name})
+  connection.onBinding=event=>{
+    if(event.name===name&&event.payload===token)notify()
+  }
+  connection.upgradeBinding={name,token}
+}
+export function showUpgrade(connection,message,busy){
+  return connection.evaluate(`(()=>{
+    const root=document.getElementById('cp-dock')?.shadowRoot
+    const button=root?.querySelector('#upgrade')
+    if(!button)return 'waiting'
+    button.disabled=${busy}
+    button.textContent=button.disabled?'升级中…':'升级'
+    root.querySelector('#upgrade-status').textContent=${JSON.stringify(message)}
+    const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
+    const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    button.onclick=event=>{
+      if(!event.isTrusted||button.disabled)return
+      if(typeof request!=='function'){
+        root.querySelector('#upgrade-status').textContent='请重新启动增强后重试'
+        return
+      }
+      button.disabled=true
+      root.querySelector('#upgrade-status').textContent='正在检查正式版本…'
+      request(token)
+    }
+    return 'ready'
+  })()`)
+}

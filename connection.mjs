@@ -36,6 +36,7 @@ export async function connect(port,pid) {
   socket.onmessage=({data})=>{
     let msg
     try{msg=JSON.parse(data)}catch{return}
+    if(msg.method==='Runtime.bindingCalled')connection.onBinding?.(msg.params)
     if(msg.method==='Page.loadEventFired')connection.wake?.()
     const request=pending.get(msg.id)
     if(!request)return

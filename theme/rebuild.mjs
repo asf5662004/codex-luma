@@ -10,5 +10,5 @@ const scripts=Object.entries(meta.modules).filter(([name])=>!name.includes('masc
 })
 const options={version:'v'+JSON.parse(read('../package.json')).version,image:null,blur:7,mascot:'off',aura:'balanced',spectrum:'neon',glow:true,ripples:true,conversation:true}
 const args=[JSON.stringify(options).replaceAll('":','": ').replaceAll(',"',', "'),JSON.stringify(read('theme.css')),read('panel.js'),JSON.stringify(read('panel.css'))]
-const code=read('render.js').split('\n')[0]+'\n(async()=>{\n'+read('project-card.js')+'\n'+read('metrics.js')+'\n;'+scripts.join('\n;\n')+'\n;await ('+read('render.js')+')('+args.join(',')+');return "Codex Luma 已启用"})()'
+const code=read('render.js').split('\n')[0]+'\n(async()=>{\n'+read('thread-width.js')+'\n'+read('project-card.js')+'\n'+read('metrics.js')+'\n;'+scripts.join('\n;\n')+'\n;await ('+read('render.js')+')('+args.join(',')+');return "Codex Luma 已启用"})()'
 writeFileSync(new URL('visual.js',import.meta.url),code)

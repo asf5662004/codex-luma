@@ -2,9 +2,9 @@ async function verify(reader){
   if(!location.href.startsWith('app://-/')) throw Error('页面已切换')
   const check=reader('check')
   const settings=JSON.parse(localStorage.getItem('local-reader-prism-v1')||'{}')
-  const selector='[data-local-conversation-final-assistant="true"] [data-markdown-text-style="assistant-message"]:not([data-markdown-text-tone="user-message"])'
+  const selector=reader('selector')
   const roots=[...document.querySelectorAll(selector)].filter(e=>e.getClientRects().length)
-  if(!roots.length)throw Error('没有可见最终回复')
+  if(!roots.length)throw Error('没有可见助手正文')
   const el=roots.at(-1)
   const size=()=>document.adoptedStyleSheets.length
   reader('off')

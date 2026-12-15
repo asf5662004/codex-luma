@@ -221,3 +221,12 @@ html[data-cp-prism] .cp-usage:is(:hover,:focus-visible){color:var(--color-text-l
   border:1px solid var(--color-border);border-radius:12px;pointer-events:none;
   color:var(--color-text);background:var(--color-surface-elevated);box-shadow:0 6px 24px #0003
 }
+
+/* The transcript and footer are translated together by half the side panel width. */
+html[data-cp-wide-thread] main[data-app-shell-main-surface] .thread-scroll-container
+:is([data-thread-user-message-navigation-content],[data-thread-composer-backdrop]) {
+  --cp-shift:var(--thread-wide-block-inline-shift,0px);
+  max-width:calc(100% - 2 * var(--cp-shift)) !important;
+  padding-inline:max(24px,calc(3% - .06 * var(--cp-shift))) !important;
+}
+#cp-thread-width {-webkit-app-region:no-drag}

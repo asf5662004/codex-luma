@@ -16,7 +16,8 @@
     <button id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}<span>Luma</span></button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
       <div id="grip" title="拖动调整面板宽度"></div>
-      <header>${glyph}<strong>Codex Luma</strong><small>${opt.version}</small><button id="close" aria-label="关闭面板">×</button></header>
+      <header>${glyph}<strong>Codex Luma</strong><small>${opt.version}</small><button id="upgrade" disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
+      <div id="upgrade-status" role="status"></div>
       <nav>${tabs.map((label,i)=>`<button data-tab="${i}">${label}</button>`).join('')}</nav>
       <div id="content">
         <article hidden>
@@ -50,6 +51,9 @@
         </article>
         <article hidden>
           <h3>阅读与布局</h3>
+          <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
+            <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
+          </div></div>
           ${range('sidebar','侧栏底色',10,95,'%')}
           ${range('titlebar','标题栏不透明度',0,100,'%')}
           ${range('composer','输入框不透明度',0,100,'%')}
@@ -94,7 +98,10 @@
     $('#saved').textContent='已在本机保存 · GPL-3.0'
     reflect()
   }
+  const width=attachThreadWidth(opt,save,signal)
   function reflect(){
+    width.reflect()
+    for(const b of all('[data-width]'))b.setAttribute('aria-pressed',(b.dataset.width==='wide')===opt.wideThread)
     for(const b of all('[data-theme]'))b.setAttribute('aria-pressed',activeTheme()===b.dataset.theme)
     const side=$('[name=sidebar],[name=nightSidebar]')
     const night=activeTheme()==='obsidian'
@@ -138,6 +145,7 @@
       b.setAttribute('aria-expanded',String(!credits.hidden))
     }
     if(b.id==='close')open(false)
+    if(d.width)save('wideThread',d.width==='wide')
     if(d.tab!==undefined)tab(+d.tab)
     if(d.theme){opt.followSystem=false;save('theme',d.theme);if(!opt.enabled)save('enabled',true)}
     if(b.id==='pick')$('#file').click()
@@ -184,5 +192,5 @@
   signal.addEventListener('abort',()=>{host.remove()},{once:true})
   reflect()
   tab(0)
-  return reflect
+  return {reflect,place:width.place}
 })
