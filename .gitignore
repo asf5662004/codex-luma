@@ -10,3 +10,8 @@
 node_modules/
 dist/
 theme/visual.js
+*.p12
+*.p8
+*.key
+*.pem
+*.keychain-db

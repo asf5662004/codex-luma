@@ -4,11 +4,11 @@ import {ensureVisual,bindUpgrade,showUpgrade} from './theme/bridge.mjs'
 import {readFileSync,writeFileSync,unlinkSync,appendFileSync,watch} from 'node:fs'
 import {spawn,execFileSync} from 'node:child_process'
 import {setTimeout as wait} from 'node:timers/promises'
-import {fileURLToPath} from 'node:url'
+import {state,logFile,resource} from './paths.mjs'
 import {owner,identity,version} from './runtime.mjs'
 import {connect} from './connection.mjs'
 import {DISCOVERY_BACKOFF,nextDiscoveryDelayMs,discoveryLogIntervalMs} from './vendor/backoff.mjs'
-process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+process.chdir(state)
 const read=f=>readFileSync(f,'utf8').trim()
 const stateFile='.watch'
 function current(){
@@ -17,7 +17,7 @@ function current(){
   return state.worker && identity(state.pid)===state.worker ? state : null
 }
 function report(message){
-  appendFileSync('实机验证.txt',new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+message+'\n')
+  appendFileSync(logFile,new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+message+'\n')
 }
 async function stop(){
   const state=current()
@@ -59,7 +59,7 @@ async function monitor(port,appPid,start){
   process.once('SIGINT',finish)
   let gap=DISCOVERY_BACKOFF.initialMs,outage=0,logged=0,previous=''
   const stopUsage=monitorUsage(()=>session,report)
-  const code=read('reader.js')+'("ensure")'
+  const code=read(resource('reader.js'))+'("ensure")'
   try{
     report('自动恢复监测已启动，绑定客户端进程 '+appPid)
     process.send?.('ready')
@@ -124,7 +124,7 @@ async function start(port){
   if(old?.appPid===appPid&&old.start===start&&old.port===port)return '本次会话已开启自动恢复'
   if(old)await stop()
   else try{unlinkSync(stateFile)}catch(e){if(e.code!=='ENOENT')throw e}
-  const child=spawn(process.execPath,['session.mjs','watch',port,appPid,start],{detached:true,stdio:['ignore','ignore','ignore','ipc']})
+  const child=spawn(process.execPath,[resource('session.mjs'),'watch',port,appPid,start],{detached:true,stdio:['ignore','ignore','ignore','ipc']})
   await new Promise((ok,no)=>{
     child.once('error',no)
     child.once('exit',()=>no(Error('监测器启动失败，请检查已有会话')))
@@ -139,10 +139,10 @@ try{
   else if(action==='off'){
     await stop()
     console.log('已停止自动恢复')
-    console.log(execFileSync(process.execPath,['control.mjs','off'],{encoding:'utf8'}).trim())
+    console.log(execFileSync(process.execPath,[resource('control.mjs'),'off'],{encoding:'utf8'}).trim())
   }else if(action==='check'){
     console.log(current()?'自动恢复监测运行中':'自动恢复监测未运行')
-    console.log(execFileSync(process.execPath,['control.mjs','check'],{encoding:'utf8'}).trim())
+    console.log(execFileSync(process.execPath,[resource('control.mjs'),'check'],{encoding:'utf8'}).trim())
   }else if(action==='on')console.log(await start(read('.port')))
   else throw Error('未知会话操作')
 }catch(e){

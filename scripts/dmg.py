@@ -1,0 +1,11 @@
+files = ["dist/standalone/Codex Luma.app"]
+symlinks = {"Applications": "/Applications"}
+icon_locations = {"Codex Luma.app": (137, 155), "Applications": (423, 155)}
+window_rect = ((200, 180), (560, 330))
+background = "dist/background.tiff"
+icon_size = 100
+text_size = 13
+format = "UDZO"
+show_status_bar = False
+show_toolbar = False
+show_sidebar = False

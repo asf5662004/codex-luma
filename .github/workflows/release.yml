@@ -1,0 +1,58 @@
+name: Build signed release draft
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: luma-release
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Validate release tag and test
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm test
+      - name: Sign and notarize on an ephemeral runner
+        env:
+          P12_BASE64: ${{ secrets.P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM: ${{ secrets.APPLE_TEAM }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          LUMA_ED_KEY: ${{ secrets.LUMA_ED_KEY }}
+        run: |
+          set -euo pipefail
+          : "${LUMA_ED_KEY:?Missing Sparkle key}"
+          keychain="$RUNNER_TEMP/luma.keychain-db"
+          certificate="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$certificate"; security delete-keychain "$keychain"' EXIT
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          printf '%s' "$P12_BASE64" | base64 -D > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          export LUMA_NOTARY_PROFILE=Codex-Luma
+          xcrun notarytool store-credentials "$LUMA_NOTARY_PROFILE" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM" --password "$APPLE_APP_PASSWORD"
+          LUMA_SIGN_ID=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ {print $2}')
+          export LUMA_SIGN_ID
+          unset P12_BASE64 P12_PASSWORD APPLE_APP_PASSWORD
+          npm run build:release
+      - run: npm run verify:release
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Codex Luma $GITHUB_REF_NAME" --generate-notes dist/release/*.{zip,dmg,xml,txt}

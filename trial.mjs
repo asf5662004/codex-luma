@@ -3,13 +3,12 @@ import {execFileSync} from 'node:child_process'
 import {createServer} from 'node:net'
 import {writeFileSync,appendFileSync,readFileSync,unlinkSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
-import {fileURLToPath} from 'node:url'
-process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const report='实机验证.txt'
+import {state,logFile,resource} from './paths.mjs'
+process.chdir(state)
 const cmd=(exe,args)=>execFileSync(exe,args,{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','pipe']}).trim()
 function log(msg){
   console.log(msg)
-  appendFileSync(report,new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+msg+'\n')
+  appendFileSync(logFile,new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+msg+'\n')
 }
 function pid(){
   const rows=cmd('/bin/ps',['-axo','pid=,comm=']).split('\n').filter(r=>r.trim().replace(/^\d+\s+/,'')===app+'/Contents/MacOS/ChatGPT')
@@ -60,7 +59,7 @@ try{
         if(!attached)log('主进程 '+original+' 与监听进程 '+bound+' 不匹配')
       }catch(e){log('连接检查失败。'+e.message)}
       if(!attached)throw Error('普通客户端仍在运行。为避免中断任务，请保存工作并完全退出后再打开「启动增强」。')
-      console.log(cmd(process.execPath,['session.mjs','on']))
+      console.log(cmd(process.execPath,[resource('session.mjs'),'on']))
       process.exit(0)
     }
     port=await freePort()
@@ -77,7 +76,7 @@ try{
       if(ready)break
     }
     if(!ready)throw Error('未能确认调试进程')
-    log(cmd(process.execPath,['session.mjs','on']))
+    log(cmd(process.execPath,[resource('session.mjs'),'on']))
     log('请打开已有最终回复的对话。完全退出客户端即可结束增强会话。')
   }
 }catch(e){
