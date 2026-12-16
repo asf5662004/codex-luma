@@ -14,7 +14,7 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
     const file=join(dir,'width.html')
     writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>
       *{box-sizing:border-box}
-      .thread-scroll-container{width:1476px;height:300px;overflow:auto;--thread-wide-block-inline-shift:154px}
+      .thread-scroll-container{width:1476px;height:300px;overflow:auto;scrollbar-width:none;--thread-wide-block-inline-shift:154px}
       section{width:100%;max-width:768px;margin:auto;padding-inline:16px}
       [data-thread-user-message-navigation-content]{width:calc(100% - 2 * var(--thread-wide-block-inline-shift))}
       ${read('theme.css')}
