@@ -1,7 +1,16 @@
 /* Codex Luma, 2026-12-15. Modified from RecursiveEcho/Codex Prism for scoped reading styles and visual controls. GPL-3.0-only. */
 /* Obsidian Dark + the muted-pastel palette measured in the active Prism scene. */
-html[data-cp-prism] {
-  color-scheme: dark;
+@keyframes cp-orbit-spin {
+  to { transform: rotate(360deg); }
+}
+html[data-cp-prism], html[data-cp-prism] [data-theme] {
+  color-scheme: dark !important;
+  --theme-variant: dark !important;
+  --cp-codex-spot: #f4f8fef0, #c0b1f9 20%, #7f9cf8 46%, #6176f6 72%, #2f26f500 100%;
+  --cp-codex-send-ring: conic-gradient(#2f26f5 0deg, #6176f6 78deg, #7f9cf8 145deg, #c0b1f9 205deg, #f4f8fe 236deg, #978ff9 276deg, #2f26f5 360deg);
+  --cp-send-core: radial-gradient(120% 120% at 50% 0, #232642, #121424);
+  --cp-send-fg: #f4f8fe;
+  --cp-send-glow: 0 0 14px -2px #6176f699, 0 0 26px -6px #978ff966, 0 2px 6px #0006;
   --app-color-text-foreground: #f2f2f5 !important;
   --app-color-text-secondary: #cdc5c0 !important;
   --app-color-background-surface: #161310 !important;
@@ -19,6 +28,10 @@ html[data-cp-prism] {
   --color-surface-elevated: #211a17 !important;
   --color-surface-secondary: #221c19 !important;
   --color-surface-tertiary: #352b25 !important;
+  /* Action controls keep a readable pair when the host marks them disabled. */
+  --cp-action-disabled-bg: #352b25;
+  --cp-action-disabled-fg: #fff1da;
+  --cp-action-disabled-border: #ffffff2e;
   --color-token-link: #ffae76 !important;
   --cp-rim: inset 0 1px #ffffff36,inset 0 0 0 1px #fd8d4024,0 0 12px -2px #fd8d4038,0 10px 28px -12px #0006;
   --cp-glass: 29 15 6;
@@ -51,7 +64,9 @@ html[data-cp-prism] {
   & .macos-window-backdrop {visibility:hidden}
   & #root,& :is([data-app-shell-frame],[data-app-shell-surface-backing],main[data-app-shell-main-surface],[data-app-shell-main-pane],[data-app-shell-workspace],.thread-scroll-container,[data-thread-scroll-footer],[data-thread-composer-backdrop],.thread-composer-column,[data-app-shell-fade]) {background:transparent!important;box-shadow:none!important}
   & [data-app-shell-frame] {--app-shell-content-fade:none;--app-shell-sidebar-docked-background:transparent;--app-shell-panel-background:rgb(var(--cp-glass) / .51)}
-  & main[data-app-shell-main-surface] {border-color:#fff1!important;color:#f2f2f5}
+  & main[data-app-shell-main-surface] {border-color:transparent!important;color:var(--color-text)}
+  & [data-app-shell-surface-backing]::after {box-shadow:none!important}
+  & :is([data-app-shell-surface-backing],[data-app-shell-main-pane],main[data-app-shell-main-surface],[data-app-shell-fade]) {border-start-start-radius:0!important;border-end-start-radius:0!important;border-top-left-radius:0!important;border-bottom-left-radius:0!important}
   & [data-settings-panel] {
     background:rgb(var(--cp-glass) / var(--cp-settings,.47))!important;
     backdrop-filter:blur(10px) saturate(112%);
@@ -62,13 +77,14 @@ html[data-cp-prism] {
   & [data-settings-panel] :is([class~="electron:bg-surface"],.bg-surface):not(button,input,select,[role=menu],[role=dialog]) {
     background-color:transparent!important
   }
-  & [data-settings-panel] :is(.sticky,[class~="sticky"]){background-color:rgb(var(--cp-glass) / .66)!important;backdrop-filter:blur(16px)}
-  & [data-settings-panel] :is(input,textarea,select){background-color:rgb(var(--cp-glass) / .42);border-color:#ffffff33}
+  & [data-settings-panel] :is(.sticky,[class~="sticky"]){background-color:rgb(var(--cp-glass) / .94)!important;backdrop-filter:blur(16px)}
+  & [data-settings-panel] :is(input,textarea,select){background-color:rgb(var(--cp-glass) / .42);border-color:color-mix(in oklab, var(--app-color-text-foreground) 54%, transparent)}
   & [data-settings-panel] :is(.bg-surface-raised,.bg-surface-secondary){background-color:rgb(var(--cp-glass) / .35)!important}
   & main[data-app-shell-main-surface]:has(.thread-scroll-container) {background-color:rgb(var(--cp-glass) / .174)!important}
   & :is([data-thread-scroll-footer],[data-thread-composer-backdrop],.thread-composer-column,[class*="footer-"]:has([data-thread-scroll-footer]))::before,
   & [class*="footer-"]:has([data-thread-scroll-footer])::after {background:none!important;box-shadow:none!important}
-  & aside.app-shell-left-panel {background:rgb(var(--cp-glass) / var(--cp-side,.425))!important;border-inline-end:1px solid #f9f3f016;backdrop-filter:blur(10px) saturate(112%)}
+  & aside.app-shell-left-panel {background:rgb(var(--cp-glass) / var(--cp-side,.425))!important;border-inline-end:1px solid var(--color-border);backdrop-filter:blur(10px) saturate(112%)}
+  & aside.app-shell-left-panel::after {display:none!important}
   & aside.app-shell-left-panel [data-sidebar-navigation-root] {color:#f2f2f5}
   & aside.app-shell-left-panel [data-sidebar-archive-thread-id] {border-radius:10px;transition:background .15s,box-shadow .15s}
   & aside.app-shell-left-panel [data-app-action-sidebar-thread-active="true"] {background:linear-gradient(112deg,#fd8d4028,#fd817318,#fd8bcd0b)!important;box-shadow:inset 0 1px #ffffff24,inset 0 0 0 1px #fd8d406b,0 0 16px -6px #fd8d4085}
@@ -79,13 +95,13 @@ html[data-cp-prism] {
   & :is(pre,code,kbd) {font-family:var(--cp-code);font-variant-ligatures:var(--cp-liga)}
   & :is([data-composer-surface-variant],[data-thread-composer-backdrop] aside) {
     background:rgb(var(--cp-tint,22 15 9) / var(--cp-input,1))!important;
-    border:1px solid #fd8d4070!important;box-shadow:var(--cp-rim)!important;
+    border:1px solid #fd8d40b8!important;box-shadow:var(--cp-rim)!important;
     border-radius:14px!important;backdrop-filter:blur(10px) saturate(112%);
     transition:box-shadow .24s,border-color .24s
   }
-  & [data-composer-surface-variant]:focus-within {border-color:#fd8d40aa!important;box-shadow:var(--cp-rim),0 0 28px -12px #fd817391!important}
+  & [data-composer-surface-variant]:focus-within {border-color:#ffa866e0!important;box-shadow:var(--cp-rim),0 0 28px -12px #fd817391!important}
   & [data-composer-body] {background:transparent!important}
-  & [data-composer-utility-rail] {background:rgba(22,15,9,.65)!important;border-color:#f9f3f020!important;backdrop-filter:blur(10px) saturate(112%)}
+  & [data-composer-utility-rail] {background:rgb(var(--cp-tint,22 15 9) / .88)!important;border-color:var(--color-border)!important;backdrop-filter:blur(10px) saturate(112%)}
   /* Native anchor hosts must not become containing blocks via backdrop-filter. */
   & :is([role=menu],[role=dialog],[role=listbox]):not(:where([popover]:has(> [data-anchor-positioning]))) {background-color:rgba(25,20,18,.96)!important;backdrop-filter:blur(16px);border-color:#fff2}
   & #root :is(button,[role=button]):not(:disabled):active {scale:.98}
@@ -98,10 +114,17 @@ html[data-cp-prism] {
 #cp-world [hidden] {display:none!important}
 #cp-world[data-source=plain] {background:radial-gradient(ellipse at 35% 100%,#64383c,transparent 71%),linear-gradient(135deg,#0b0b11,#201d31 68%,#433328)}
 html[data-cp-prism] [data-local-conversation-final-assistant=true] [data-markdown-text-style=assistant-message]{font-size:var(--cp-size)!important}
-html[data-cp-prism=warm]{--cp-glass:52 31 17;--cp-tint:60 37 24;--color-text:#fff1da!important}
+html[data-cp-prism=warm], html[data-cp-prism=warm] [data-theme]{--cp-glass:52 31 17;--cp-tint:60 37 24;--app-color-text-foreground:#fff1da!important;--color-token-foreground:#fff1da!important;--color-text:#fff1da!important;--cp-action-disabled-bg:#4a3324;--cp-action-disabled-fg:#fff1da;--cp-action-disabled-border:#fff1da55}
 html[data-cp-prism=warm] #cp-shade{background:linear-gradient(130deg,#d9803022,#73350034)}
-html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) {
-  color-scheme:light;
+html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]),
+html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) [data-theme] {
+  color-scheme:light !important;
+  --theme-variant:light !important;
+  --cp-codex-spot: #2f26f5eb, #6176f6 28%, #978ff9 58%, #c0b1f944 82%, #2f26f500 100%;
+  --cp-codex-send-ring: conic-gradient(#2f26f5 0deg, #4f5ef2 84deg, #7f9cf8 160deg, #c0b1f9 225deg, #6176f6 295deg, #2f26f5 360deg);
+  --cp-send-core: radial-gradient(120% 120% at 50% 0, #ffffff, #eef2ff);
+  --cp-send-fg: #2f26f5;
+  --cp-send-glow: 0 0 12px -2px #6176f670, 0 2px 8px #2f26f52e;
   --cp-glass:232 239 250;--cp-tint:248 251 255;
   --app-color-text-foreground:#1c2535!important;--app-color-text-secondary:#37425a!important;
   --app-color-background-surface:#eff3f9!important;--app-color-background-surface-under:#e8eef6!important;
@@ -112,27 +135,85 @@ html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) {
   --color-border:#242b421e!important;--color-border-subtle:#242b4216!important;
   --color-surface:#eff3f9!important;--color-surface-elevated:#fff!important;
   --color-surface-secondary:#e8eef6!important;--color-surface-tertiary:#d8e2ee!important;
+  --cp-action-disabled-bg:#d8e2ee;--cp-action-disabled-fg:#1c2535;--cp-action-disabled-border:#1c253533;
+}
+html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) {
   & #cp-world {background:linear-gradient(140deg,#dee8fa,#f7faff)}
   & #cp-shade {background:rgb(var(--cp-glass) / .61)}
-  & #root :is(main[data-app-shell-main-surface],aside.app-shell-left-panel,[data-sidebar-navigation-root],[data-settings-panel]){color:#1c2535;--color-text-secondary:#36435b;text-shadow:none}
+  & #root :is(main[data-app-shell-main-surface],aside.app-shell-left-panel,[data-sidebar-navigation-root],[data-settings-panel]){color:var(--color-text);--color-text-secondary:var(--app-color-text-secondary);text-shadow:none}
   & #root :is([data-markdown-text-style],[class*="Greeting-"],[data-sidebar-navigation-root]){text-shadow:none}
-  & #root [data-composer-utility-rail],& :is([role=menu],[role=dialog],[role=listbox]):not(:where([popover]:has(> [data-anchor-positioning]))){background:rgb(var(--cp-tint) / .94)!important;color:#1c2535}
+  & #root [data-user-message-bubble]{background:color-mix(in oklab, var(--color-text) 9%, transparent)!important;box-shadow:inset 0 1px #ffffffa0, 0 0 0 1px var(--color-border)!important}
+  & #root :is([data-composer-surface-variant],[data-thread-composer-backdrop] aside){border-color:#5c7399!important}
+  & #root [data-composer-surface-variant]:focus-within{border-color:#2b5aa0!important;box-shadow:var(--cp-rim)!important}
+  & #root [data-composer-utility-rail],& :is([role=menu],[role=dialog],[role=listbox]):not(:where([popover]:has(> [data-anchor-positioning]))){background:rgb(var(--cp-tint) / .94)!important;color:var(--color-text)}
   & pre {background:#ffffffce!important}
 }
-html[data-cp-prism=alabaster]{--cp-glass:255 243 219;--cp-tint:255 251 237;--color-text:#33261d!important;--color-surface:#f8f4ee!important}
+html[data-cp-prism=alabaster], html[data-cp-prism=alabaster] [data-theme]{--cp-glass:255 243 219;--cp-tint:255 251 237;--app-color-text-foreground:#33261d!important;--color-token-foreground:#33261d!important;--color-text:#33261d!important;--color-text-secondary:#5c4b3f!important;--app-color-text-secondary:#5c4b3f!important;--color-border:#33261d29!important;--color-border-subtle:#33261d1c!important;--color-surface:#f8f4ee!important;--app-color-background-surface:#f8f4ee!important;--color-surface-elevated:#fffdf8!important;--color-surface-secondary:#f2e8d9!important;--app-color-background-surface-under:#f2e8d9!important;--color-surface-tertiary:#e6d8c3!important;--cp-action-disabled-bg:#eadbc3;--cp-action-disabled-fg:#33261d;--cp-action-disabled-border:#33261d33}
 html[data-cp-prism=alabaster] #cp-world {background:linear-gradient(140deg,#f5e7ce,#fffaf2)}
+html[data-cp-prism=alabaster] #root :is([data-composer-surface-variant],[data-thread-composer-backdrop] aside){border-color:#9e5d28!important}
+html[data-cp-prism=alabaster] #root [data-composer-surface-variant]:focus-within{border-color:#7d4214!important}
 
 html[data-cp-prism] [data-local-conversation-final-assistant=true] [data-markdown-text-style=assistant-message]{color-scheme:dark!important;text-shadow:none!important}
 html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) [data-local-conversation-final-assistant=true] [data-markdown-text-style=assistant-message]{color-scheme:light!important}
 html[data-cp-prism=warm] #cp-world[data-source=plain]{background:linear-gradient(125deg,#211b18,#39271d 66%,#533422)}
 html[data-cp-prism=crystal] #cp-world[data-source=plain]{background:linear-gradient(140deg,#cee2ff,#f7faff)}
 html[data-cp-prism=alabaster] #cp-world[data-source=plain]{background:linear-gradient(140deg,#f5e7ce,#fffaf2)}
-html[data-cp-prism] {
+html[data-cp-prism], html[data-cp-prism] [data-theme] {
  --app-color-text-foreground-secondary:var(--app-color-text-secondary)!important;
  --app-color-text-foreground-tertiary:var(--app-color-text-secondary)!important;
  --app-color-icon-tertiary:var(--app-color-text-secondary)!important;
  --color-text-tertiary:var(--app-color-text-secondary)!important;
  --color-token-text-tertiary:var(--app-color-text-secondary)!important;
+ /* Popovers, hover cards, dropdowns, menus, tooltips */
+ --color-background-control-opaque:var(--color-surface-elevated)!important;
+ --app-color-background-control:color-mix(in oklab, var(--color-surface-elevated) 96%, transparent)!important;
+ --color-surface-elevated-secondary:var(--color-surface-elevated)!important;
+ --app-color-background-elevated-primary:var(--color-surface-elevated)!important;
+ --app-color-background-elevated-primary-opaque:var(--color-surface-elevated)!important;
+ --app-color-background-elevated-secondary:color-mix(in oklab, var(--app-color-text-foreground) 4%, transparent)!important;
+ --app-color-background-elevated-secondary-opaque:var(--color-surface-secondary)!important;
+ --app-color-background-elevated-tertiary-opaque:var(--color-surface-tertiary)!important;
+ --app-color-background-application-menu:var(--color-surface-elevated)!important;
+ --app-color-foreground-application-menu:var(--app-color-text-foreground)!important;
+ --color-background-tooltip:var(--color-surface-elevated)!important;
+ --color-background-tooltip-classic:var(--color-surface-elevated)!important;
+ --color-text-tooltip:var(--app-color-text-foreground)!important;
+ /* Fixed cards, settings panels, callouts */
+ --color-background-panel:var(--color-surface-secondary)!important;
+ --color-background-neutral-soft-alpha:color-mix(in oklab, var(--app-color-text-foreground) 6%, transparent)!important;
+ --app-color-background-card:var(--color-surface-elevated)!important;
+ --color-surface-card:var(--color-surface-elevated)!important;
+ --color-background-callout-surface:var(--color-surface-elevated)!important;
+ --color-background-security-recommendation:var(--color-surface-secondary)!important;
+ --app-color-background-editor-opaque:var(--color-surface-secondary)!important;
+ --color-background-composer-action-bar:var(--color-surface-secondary)!important;
+ --color-background-composer-primary:var(--color-surface-elevated)!important;
+ /* Buttons, segmented controls, icons, borders */
+ --app-color-background-button-primary:var(--app-color-text-foreground)!important;
+ --app-color-background-button-primary-hover:color-mix(in oklab, var(--app-color-text-foreground) 88%, var(--color-surface))!important;
+ --app-color-background-button-primary-active:color-mix(in oklab, var(--app-color-text-foreground) 80%, var(--color-surface))!important;
+ --app-color-background-button-primary-inactive:color-mix(in oklab, var(--app-color-text-foreground) 35%, var(--color-surface))!important;
+ --app-color-text-button-primary:var(--app-color-background-surface)!important;
+ --app-color-text-primary-solid:var(--app-color-background-surface)!important;
+ --app-color-background-button-secondary:color-mix(in oklab, var(--app-color-text-foreground) 8%, transparent)!important;
+ --app-color-background-button-secondary-hover:color-mix(in oklab, var(--app-color-text-foreground) 13%, transparent)!important;
+ --app-color-background-button-secondary-active:color-mix(in oklab, var(--app-color-text-foreground) 18%, transparent)!important;
+ --app-color-background-button-secondary-inactive:color-mix(in oklab, var(--app-color-text-foreground) 4%, transparent)!important;
+ --app-color-text-button-secondary:var(--app-color-text-foreground)!important;
+ --app-color-background-button-tertiary:transparent!important;
+ --app-color-background-button-tertiary-hover:color-mix(in oklab, var(--app-color-text-foreground) 10%, transparent)!important;
+ --app-color-background-button-tertiary-active:color-mix(in oklab, var(--app-color-text-foreground) 16%, transparent)!important;
+ --app-color-text-button-tertiary:var(--app-color-text-secondary)!important;
+ --color-background-mode-toggle-track:var(--color-surface-secondary)!important;
+ --color-background-mode-toggle-selected:var(--color-surface-elevated)!important;
+ --color-border-mode-toggle-selected:var(--color-border)!important;
+ --color-text-mode-toggle-primary:var(--app-color-text-foreground)!important;
+ --color-text-mode-toggle-inactive:var(--app-color-text-secondary)!important;
+ --app-color-icon-primary:var(--app-color-text-foreground)!important;
+ --app-color-icon-secondary:var(--app-color-text-secondary)!important;
+ --app-color-border:var(--color-border)!important;
+ --app-color-border-light:var(--color-border-subtle)!important;
+ --app-color-border-heavy:color-mix(in oklab, var(--app-color-text-foreground) 18%, transparent)!important;
 }
 html[data-cp-prism] #root [data-user-message-bubble],
 html[data-cp-prism] #root [data-user-message-bubble] [data-markdown-text-tone=user-message] {
@@ -163,9 +244,13 @@ html[data-cp-prism=alabaster] [popover] > [data-cr-project]{background:rgb(255 2
 
 /* Codex Luma · 2026-12-15. Independent conversation title bar opacity. */
 html[data-cp-prism] #root [data-app-shell-fade]:has(+ * .thread-scroll-container) {
-  background:rgb(var(--cp-tint,22 15 9) / var(--cp-titlebar,1))!important;
+  background:rgb(var(--cp-glass) / var(--cp-titlebar,1))!important;
   height:var(--height-toolbar,46px)!important;
   mask-image:none!important;
+  border-start-start-radius:0!important;
+  border-start-end-radius:0!important;
+  border-bottom:1px solid var(--color-border-subtle);
+  backdrop-filter:blur(12px) saturate(112%);
 }
 
 /* Keep the native summary and its sticky heading on the same palette. */
@@ -175,8 +260,9 @@ html[data-cp-prism] [data-summary-panel-variant] {
   & header {background:var(--color-surface-elevated)!important;color:var(--color-text-secondary)!important}
 }
 html[data-cp-prism] [role=dialog]:has([data-summary-panel-variant]) {background:transparent!important;backdrop-filter:none}
-html[data-cp-prism=obsidian] {
+html[data-cp-prism=obsidian], html[data-cp-prism=obsidian] [data-theme] {
   color-scheme:dark!important;
+  --theme-variant:dark!important;
   --cp-glass:17 17 20;--cp-tint:22 23 29;
   --cp-rim:inset 0 1px #ffffff0d,0 8px 26px #0004;
   --color-text-secondary:#bcbdc6!important;--app-color-text-secondary:#bcbdc6!important;
@@ -185,6 +271,9 @@ html[data-cp-prism=obsidian] {
   --app-color-background-surface-raised:#202126!important;
   --color-surface:#111114!important;--color-surface-elevated:#202126!important;
   --color-surface-secondary:#1d1e24!important;--color-surface-tertiary:#303139!important;
+  --cp-action-disabled-bg:#303139;--cp-action-disabled-fg:#f2f2f5;--cp-action-disabled-border:#ffffff38;
+}
+html[data-cp-prism=obsidian] {
   & #cp-world[data-source=plain] {background:#080809}
   & #cp-world[data-source=plain] #cp-shade {background:none}
   & #cp-world[data-source=plain]:has(#cp-glow:not([hidden]))::before {
@@ -198,10 +287,9 @@ html[data-cp-prism=obsidian] {
   & #cp-world #cp-waves {opacity:.32}
   & #root aside.app-shell-left-panel [data-sidebar-navigation-root] {color:#bcbdc6;text-shadow:none}
   & #root aside.app-shell-left-panel [data-app-action-sidebar-thread-active=true] {background:#303036!important;color:white;box-shadow:none}
-  & #root [data-app-shell-fade]:has(+ * .thread-scroll-container) {background:rgb(17 17 20 / var(--cp-titlebar,1))!important}
   & #root :is([data-composer-surface-variant],[data-thread-composer-backdrop] aside) {border-color:#ffffff21!important}
   & #root [data-composer-surface-variant]:focus-within {border-color:#708ec1!important;box-shadow:var(--cp-rim)!important}
-  & :is([role=menu],[role=dialog],[role=listbox],[data-composer-utility-rail]):not(:where([popover]:has(> [data-anchor-positioning]))) {background-color:#202126!important;color:#f2f2f5}
+  & :is([role=menu],[role=dialog],[role=listbox]):not(:where([popover]:has(> [data-anchor-positioning]))) {background-color:#202126!important;color:#f2f2f5}
 }
 html[data-cp-prism] [data-summary-panel-variant] button[class~="group/summary-panel-item"]:enabled {
   color:var(--color-text)!important;
@@ -230,3 +318,110 @@ html[data-cp-wide-thread] main[data-app-shell-main-surface] .thread-scroll-conta
   padding-inline:max(24px,calc(3% - .06 * var(--cp-shift))) !important;
 }
 #cp-thread-width {-webkit-app-region:no-drag}
+
+/* Codex official-logo proximity prism border & generating stop-button ring. */
+html[data-cp-prism] #root [data-composer-surface-variant] {
+  position: relative;
+  isolation: isolate;
+}
+html[data-cp-prism] #root [data-composer-surface-variant]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.75px;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background: radial-gradient(240px circle at var(--cp-px, -9999px) var(--cp-py, -9999px), var(--cp-codex-spot));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  transition: opacity .22s ease;
+}
+html[data-cp-prism] #root [data-composer-surface-variant][data-cp-glow="1"]::before {
+  opacity: 1;
+}
+
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+) {
+  position: relative !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: var(--cp-send-fg) !important;
+  box-shadow: var(--cp-send-glow) !important;
+  transition: transform .16s cubic-bezier(.34,1.4,.64,1), box-shadow .18s !important;
+}
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+)::before {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  background: var(--cp-codex-send-ring);
+  will-change: transform;
+  animation: cp-orbit-spin 1.9s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+)::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  background: var(--cp-send-core);
+  pointer-events: none;
+  z-index: 1;
+}
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+) > * {
+  position: relative;
+  z-index: 2;
+}
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+):hover {
+  transform: translateY(-1px);
+}
+html[data-cp-prism] #root [data-composer-surface-variant] :is(
+  button[aria-label="停止"],
+  button[aria-label^="停止生成"],
+  button[aria-label="Stop"],
+  button[aria-label^="Stop generating"],
+  [data-testid="stop-button"]
+):active {
+  transform: scale(.92) !important;
+}
+
+html[data-cp-still] #root [data-composer-surface-variant] :is([data-testid="stop-button"],button[aria-label="停止"],button[aria-label^="停止生成"],button[aria-label="Stop"],button[aria-label^="Stop generating"])::before {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-cp-prism] #root [data-composer-surface-variant] :is([data-testid="stop-button"],button[aria-label="停止"],button[aria-label^="停止生成"],button[aria-label="Stop"],button[aria-label^="Stop generating"])::before {
+    animation: none !important;
+  }
+}

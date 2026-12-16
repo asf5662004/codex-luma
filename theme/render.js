@@ -76,6 +76,12 @@
     world.remove()
     sheet.remove()
     root.removeAttribute('data-cp-prism')
+    root.removeAttribute('data-cp-still')
+    document.querySelectorAll('[data-composer-surface-variant]').forEach(el=>{
+      delete el.dataset.cpGlow
+      el.style.removeProperty('--cp-px')
+      el.style.removeProperty('--cp-py')
+    })
 
 
   }
@@ -185,6 +191,7 @@
       world.hidden=!opt.enabled
       if(opt.enabled)root.dataset.cpPrism=activeTheme()
       else root.removeAttribute('data-cp-prism')
+      root.toggleAttribute('data-cp-still',reduced)
       
       
       controls.textContent='html[data-cp-prism]{--cp-side:'+Number(activeTheme()==='obsidian'?opt.nightSidebar:opt.sidebar)/100+';--cp-titlebar:'+Number(opt.titlebar)/100+';--cp-input:'+Number(opt.composer)/100+
@@ -331,6 +338,39 @@
     })
     observer=new MutationObserver(refresh)
     observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-label','hidden','inert']})
+    let trackedComposer=null
+    function clearGlow(el){
+      if(!el)return
+      delete el.dataset.cpGlow
+      el.style.removeProperty('--cp-px')
+      el.style.removeProperty('--cp-py')
+    }
+    function trackComposer(e){
+      if(!opt.enabled||reduced){
+        clearGlow(trackedComposer)
+        trackedComposer=null
+        return
+      }
+      const box=(composer?.isConnected&&composer.matches?.('[data-composer-surface-variant]')?composer:null)
+        ||document.querySelector('main [data-composer-surface-variant]')
+      if(trackedComposer&&trackedComposer!==box)clearGlow(trackedComposer)
+      trackedComposer=box
+      if(!box)return
+      const r=box.getBoundingClientRect()
+      if(!r.width||!r.height){clearGlow(box);return}
+      const dx=Math.max(r.left-e.clientX,0,e.clientX-r.right)
+      const dy=Math.max(r.top-e.clientY,0,e.clientY-r.bottom)
+      if(Math.hypot(dx,dy)<=180){
+        box.style.setProperty('--cp-px',(e.clientX-r.left).toFixed(1)+'px')
+        box.style.setProperty('--cp-py',(e.clientY-r.top).toFixed(1)+'px')
+        box.dataset.cpGlow='1'
+      }else{
+        delete box.dataset.cpGlow
+      }
+    }
+    listen(window,'pointermove',trackComposer)
+    listen(document,'pointerleave',()=>{clearGlow(trackedComposer);trackedComposer=null})
+    listen(window,'blur',()=>{clearGlow(trackedComposer);trackedComposer=null})
     listen(window,'pointerdown',impulse)
     listen(window,'pointermove',impulse)
     listen(window,'resize',fit)

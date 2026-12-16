@@ -1,0 +1,177 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+
+const read=name=>readFileSync(new URL('../theme/'+name,import.meta.url),'utf8')
+
+test('主题对比度：4 套皮肤均覆盖 [data-theme] 子树与 color-scheme / --theme-variant',()=>{
+  const css=read('theme.css')
+  for(const selector of [
+    'html[data-cp-prism], html[data-cp-prism] [data-theme]',
+    'html[data-cp-prism=warm], html[data-cp-prism=warm] [data-theme]',
+    'html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]),\nhtml:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) [data-theme]',
+    'html[data-cp-prism=alabaster], html[data-cp-prism=alabaster] [data-theme]',
+    'html[data-cp-prism=obsidian], html[data-cp-prism=obsidian] [data-theme]',
+  ]){
+    assert.ok(css.includes(selector),`缺少作用域选择器: ${selector}`)
+  }
+  assert.match(css,/color-scheme:\s*dark\s*!important;[\s\S]*?--theme-variant:\s*dark\s*!important;/)
+  assert.match(css,/color-scheme:\s*light\s*!important;[\s\S]*?--theme-variant:\s*light\s*!important;/)
+})
+
+test('主题对比度：补齐 Codex 运行时弹窗、卡片与按钮变量且保留 anchor popover 排除',()=>{
+  const css=read('theme.css')
+  const requiredTokens=[
+    '--color-background-control-opaque:',
+    '--app-color-background-control:',
+    '--color-surface-elevated-secondary:',
+    '--app-color-background-elevated-primary:',
+    '--app-color-background-elevated-primary-opaque:',
+    '--app-color-background-elevated-secondary:',
+    '--app-color-background-elevated-secondary-opaque:',
+    '--app-color-background-elevated-tertiary-opaque:',
+    '--app-color-background-application-menu:',
+    '--app-color-foreground-application-menu:',
+    '--color-background-tooltip:',
+    '--color-background-tooltip-classic:',
+    '--color-text-tooltip:',
+    '--color-background-panel:',
+    '--color-background-neutral-soft-alpha:',
+    '--app-color-background-card:',
+    '--color-surface-card:',
+    '--color-background-callout-surface:',
+    '--color-background-security-recommendation:',
+    '--app-color-background-editor-opaque:',
+    '--color-background-composer-action-bar:',
+    '--color-background-composer-primary:',
+    '--app-color-background-button-primary:',
+    '--app-color-text-button-primary:',
+    '--app-color-text-primary-solid:',
+    '--app-color-background-button-secondary:',
+    '--app-color-text-button-secondary:',
+    '--app-color-background-button-tertiary:',
+    '--app-color-text-button-tertiary:',
+    '--color-background-mode-toggle-track:',
+    '--color-background-mode-toggle-selected:',
+    '--app-color-icon-primary:',
+    '--app-color-icon-secondary:',
+    '--app-color-border-heavy:',
+  ]
+  for(const token of requiredTokens){
+    assert.ok(css.includes(token),`缺少变量覆写: ${token}`)
+  }
+  assert.ok(css.includes(':not(:where([popover]:has(> [data-anchor-positioning])))'),'缺少原生 anchor popover 的 backdrop-filter 排除规则')
+  assert.ok(css.includes('rgb(var(--cp-glass) / .94)!important'),'设置页吸顶栏背景不透明度应为 .94')
+})
+
+test('主题对比度：warm 与 alabaster 同步定义前景色与表面色变量',()=>{
+  const css=read('theme.css')
+  const blockOf=selector=>{
+    const start=css.indexOf(selector)
+    assert.notEqual(start,-1,`缺少规则块: ${selector}`)
+    const open=css.indexOf('{',start)
+    const close=css.indexOf('}',open)
+    return css.slice(open+1,close)
+  }
+
+  const warm=blockOf('html[data-cp-prism=warm], html[data-cp-prism=warm] [data-theme]')
+  for(const decl of [
+    '--app-color-text-foreground:#fff1da!important',
+    '--color-token-foreground:#fff1da!important',
+    '--color-text:#fff1da!important',
+  ]){
+    assert.ok(warm.includes(decl),`warm 缺少变量声明: ${decl}`)
+  }
+
+  const alabaster=blockOf('html[data-cp-prism=alabaster], html[data-cp-prism=alabaster] [data-theme]')
+  for(const token of [
+    '--app-color-text-foreground:#33261d!important',
+    '--color-token-foreground:#33261d!important',
+    '--color-text:#33261d!important',
+    '--color-text-secondary:#5c4b3f!important',
+    '--app-color-text-secondary:#5c4b3f!important',
+    '--color-border:#33261d29!important',
+    '--color-border-subtle:#33261d1c!important',
+    '--color-surface:#f8f4ee!important',
+    '--app-color-background-surface:#f8f4ee!important',
+    '--color-surface-elevated:#fffdf8!important',
+    '--color-surface-secondary:#f2e8d9!important',
+    '--app-color-background-surface-under:#f2e8d9!important',
+    '--color-surface-tertiary:#e6d8c3!important',
+  ]){
+    assert.ok(alabaster.includes(token),`alabaster 缺少变量声明: ${token}`)
+  }
+
+  for(const rule of [
+    'border-color:color-mix(in oklab, var(--app-color-text-foreground) 54%, transparent)',
+    'border:1px solid #fd8d40b8!important',
+    'border-color:#ffa866e0!important',
+    'border-color:#5c7399!important',
+    'border-color:#2b5aa0!important',
+    'border-color:#9e5d28!important',
+    'border-color:#7d4214!important',
+  ]){
+    assert.ok(css.includes(rule),`缺少达标边框规则: ${rule}`)
+  }
+})
+
+test('主题产物：visual.js 与 theme.css 保持同步',()=>{
+  const css=read('theme.css')
+  const visual=read('visual.js')
+  assert.ok(visual.includes(JSON.stringify(css)),'theme/visual.js 未包含最新的 theme/theme.css，请运行 node theme/rebuild.mjs')
+})
+
+test('布局层叠：消除侧边栏 ::after 溢出并统一四区域色槽',()=>{
+  const css=read('theme.css')
+  for(const rule of [
+    'aside.app-shell-left-panel::after {display:none!important}',
+    '[data-app-shell-surface-backing]::after {box-shadow:none!important}',
+    ':is([data-app-shell-surface-backing],[data-app-shell-main-pane],main[data-app-shell-main-surface],[data-app-shell-fade]) {border-start-start-radius:0!important;border-end-start-radius:0!important;border-top-left-radius:0!important;border-bottom-left-radius:0!important}',
+    'border-inline-end:1px solid var(--color-border)',
+    'background:rgb(var(--cp-glass) / var(--cp-titlebar,1))!important',
+    'border-start-start-radius:0!important',
+    'border-start-end-radius:0!important',
+    '[data-composer-utility-rail] {background:rgb(var(--cp-tint,22 15 9) / .88)!important;border-color:var(--color-border)!important',
+  ]){
+    assert.ok(css.includes(rule),`缺少层叠/色槽修复规则: ${rule}`)
+  }
+  assert.ok(!css.includes('[data-composer-utility-rail]):not(:where([popover]:has(> [data-anchor-positioning])))'),'obsidian 不应单独覆盖 [data-composer-utility-rail] 背景')
+})
+
+test('流光动效：使用 Codex 官方主题色且具备近场感应边框、仅生成态停止按钮光环与动效降级',()=>{
+  const css=read('theme.css')
+  const renderJs=read('render.js')
+
+  for(const token of [
+    '@keyframes cp-orbit-spin',
+    '--cp-codex-spot:',
+    '--cp-codex-send-ring:',
+    '--cp-send-core:',
+    '[data-composer-surface-variant]::before',
+    '[data-composer-surface-variant][data-cp-glow="1"]::before',
+    'inset: 0;',
+    'padding: 1.75px;',
+    'opacity: 0;',
+    'mask: linear-gradient(#000 0 0) content-box exclude',
+    'html[data-cp-still]',
+    '@media (prefers-reduced-motion: reduce)',
+  ]){
+    assert.ok(css.includes(token),`theme.css 缺少流光规则: ${token}`)
+  }
+  assert.ok(!css.includes('cp-prism-flow'),'输入框不应常驻全边框旋转流光')
+  assert.ok(!css.includes('button.bg-composer-primary:not(:disabled)'),'未发送态的发送/继续按钮不应出现旋转光环')
+  assert.ok(!css.includes('button[type="submit"]:not(:disabled)'),'未发送态的提交按钮不应出现旋转光环')
+  assert.ok(!css.includes('-webkit-mask-composite: xor'),'不应使用会覆盖标准 mask 的 -webkit-mask-composite: xor')
+
+  for(const hex of ['#2f26f5','#6176f6','#7f9cf8','#978ff9','#c0b1f9','#f4f8fe']){
+    assert.ok(css.includes(hex),`theme.css 缺少 Codex 官方主题色: ${hex}`)
+  }
+
+  for(const googleHex of ['#4285F4','#EA4335','#FBBC04','#34A853']){
+    assert.ok(!css.toUpperCase().includes(googleHex),`theme.css 不应包含 Google 主题色: ${googleHex}`)
+  }
+
+  for(const snippet of ['data-cp-still','--cp-px','--cp-py','trackComposer','cpGlow','clearGlow','<=180']){
+    assert.ok(renderJs.includes(snippet),`render.js 缺少流光交互逻辑: ${snippet}`)
+  }
+})
