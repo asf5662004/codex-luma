@@ -2,6 +2,21 @@
 
 面向 macOS 的 Codex 桌面阅读增强工具，由 [@asf5662004](https://github.com/asf5662004) 独立维护。提供深浅主题、排版、壁纸、回复速度和首字时间统计。非官方项目，与 OpenAI 及上游作者无官方关联。
 
+## 功能截图
+
+下面用一段示例回复展示阅读增强效果。结论框突出摘要，颜色区分已完成、待确认和未通过等状态。
+
+![示例回复中的结论框、重点短语和回归测试表格](docs/screenshots/reading.png)
+
+<details>
+<summary>展开查看外观和工作区设置（⌥⇧P）</summary>
+
+| 外观 · 主题与光效 | 工作区 · 对话宽度与字体 |
+| --- | --- |
+| ![外观设置中的四种主题和光晕选项](docs/screenshots/appearance.png) | ![工作区设置中的宽窄屏切换、字号和字体选项](docs/screenshots/workspace.png) |
+
+</details>
+
 ## 安装版
 
 在 [正式发布页](https://github.com/asf5662004/codex-luma/releases/latest) 查看附件。只有附带 `.dmg` 的版本才提供安装包。v0.3.0 仅提供源码。
