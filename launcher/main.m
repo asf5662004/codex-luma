@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #ifdef STANDALONE
 #import "update.h"
+#import "assistant.h"
 #endif
 int main(int argc,const char **argv){
  @autoreleasepool {
@@ -13,6 +14,7 @@ int main(int argc,const char **argv){
     alert.messageText=@"请先将 Codex Luma 拖入「应用程序」，再从那里打开。";
     [alert runModal];return 1;
   }
+  if(argc==2 && !strcmp(argv[1],"--settings"))return showStartupSettings();
   if(argc==3 && !strcmp(argv[1],"--update"))return checkForUpdates(atoi(argv[2]), NO);
   if(argc==2 && !strcmp(argv[1],"--verify-updater"))return verifyUpdater();
 #else
@@ -45,6 +47,7 @@ int main(int argc,const char **argv){
      else message=err.localizedDescription;
      if (!message) {
 #ifdef STANDALONE
+      restoreHelper();
       return checkForUpdates(0, YES);
 #else
       NSString *entry=[NSString stringWithFormat:@"%@  %@\n",NSDate.date,log];

@@ -50,6 +50,11 @@
           <p>媒体只保存在本机当前配置中。视频静音循环，在后台自动暂停。</p>
         </article>
         <article hidden>
+          <div id="startup-group" hidden>
+            <h3>启动</h3>
+            <div class="actions two"><button id="startup">启动设置…</button></div>
+            <p>管理菜单栏助手、登录项和增强加载方式。直接打开官方客户端时会先询问。</p>
+          </div>
           <h3>阅读与布局</h3>
           <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
             <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>

@@ -1,5 +1,11 @@
 import {execFileSync as exec} from 'node:child_process'
 export const app='/Applications/ChatGPT.app'
+export function clientPid(table,uid=process.getuid()){
+  const clients=table.split('\n').map(line=>line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
+    .filter(row=>row&&Number(row[1])===uid&&row[3]===app+'/Contents/MacOS/ChatGPT')
+  if(clients.length>1)throw Error('当前用户有多个客户端进程，停止操作')
+  return clients[0]?.[2]
+}
 export function version(){
   const v=exec('/usr/bin/plutil',['-extract','CFBundleShortVersionString','raw',app+'/Contents/Info.plist'],{encoding:'utf8'}).trim()
   const bundle=exec('/usr/bin/plutil',['-extract','CFBundleIdentifier','raw',app+'/Contents/Info.plist'],{encoding:'utf8'}).trim()
@@ -22,6 +28,7 @@ export function owner(port){
     const addresses=records.filter(x=>x.startsWith('n'))
     if(!pids.length||addresses.length<pids.length||addresses.some(x=>x!=='n127.0.0.1:'+port))throw Error('监听地址不匹配')
     const ps=(id,key)=>exec('/bin/ps',['-p',id,'-o',key+'='],opts).trim()
+    if(pids.some(id=>ps(id,'uid')!==String(process.getuid())))throw Error('监听进程不属于当前用户')
     const mains=pids.filter(id=>ps(id,'comm')===app+'/Contents/MacOS/ChatGPT')
     if(mains.length!==1)throw Error('未匹配到唯一的 ChatGPT 主进程')
     const main=mains[0],args=ps(main,'args').split(/\s+/)
@@ -33,10 +40,14 @@ export function owner(port){
   if(rows.some(r=>r[3]!=='127.0.0.1.'+port)||ids.size!==1||ids.has(undefined))
     throw Error('监听地址或进程异常，监听数 '+rows.length+'，进程数 '+ids.size)
   const [pid]=ids
-  if(exec('/bin/ps',['-p',pid,'-o','comm='],opts).trim()!==app+'/Contents/MacOS/ChatGPT') throw Error('端口不属于 ChatGPT，拒绝连接')
+  if(clientPid(exec('/bin/ps',['-p',pid,'-o','uid=,pid=,comm='],opts))!==pid) throw Error('端口不属于当前用户的 ChatGPT，拒绝连接')
   return pid
 }
 export function identity(pid){
   if(!/^[1-9]\d*$/.test(String(pid)))return ''
-  try{return exec('/bin/ps',['-p',String(pid),'-o','lstart=,comm='],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{return ''}
+  try{
+    const row=exec('/bin/ps',['-p',String(pid),'-o','uid=,lstart=,comm='],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()
+    const match=row.match(/^(\d+)\s+(.+)$/)
+    return match&&Number(match[1])===process.getuid()?match[2]:''
+  }catch{return ''}
 }

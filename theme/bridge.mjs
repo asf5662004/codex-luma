@@ -28,14 +28,16 @@ export async function ensureVisual(connection){
 }
 
 // The page can request only a fixed operation. No paths, URLs or commands cross the bridge.
-export async function bindUpgrade(connection,notify){
+export async function bindUpgrade(connection,notify,settings){
   const name='lumaUpgrade'+crypto.randomUUID().replaceAll('-','')
   const token=crypto.randomUUID()
   await connection.send('Runtime.addBinding',{name})
   connection.onBinding=event=>{
-    if(event.name===name&&event.payload===token)notify()
+    if(event.name!==name)return
+    if(event.payload===token)notify()
+    if(settings&&event.payload===token+'/settings')settings()
   }
-  connection.upgradeBinding={name,token}
+  connection.upgradeBinding={name,token,settings:!!settings}
 }
 export function showUpgrade(connection,message,busy){
   return connection.evaluate(`(()=>{
@@ -47,6 +49,13 @@ export function showUpgrade(connection,message,busy){
     root.querySelector('#upgrade-status').textContent=${JSON.stringify(message)}
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    const group=root.querySelector('#startup-group')
+    if(group){
+      group.hidden=!${!!connection.upgradeBinding?.settings}||typeof request!=='function'
+      group.querySelector('#startup').onclick=event=>{
+        if(event.isTrusted&&!group.hidden)request(token+'/settings')
+      }
+    }
     button.onclick=event=>{
       if(!event.isTrusted||button.disabled)return
       if(typeof request!=='function'){

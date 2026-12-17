@@ -1,4 +1,4 @@
-import {app,owner,version} from './runtime.mjs'
+import {app,owner,version,clientPid,identity} from './runtime.mjs'
 import {execFileSync} from 'node:child_process'
 import {createServer} from 'node:net'
 import {writeFileSync,appendFileSync,readFileSync,unlinkSync} from 'node:fs'
@@ -11,12 +11,10 @@ function log(msg){
   appendFileSync(logFile,new Date().toLocaleTimeString('zh-CN',{hour12:false})+'  '+msg+'\n')
 }
 function pid(){
-  const rows=cmd('/bin/ps',['-axo','pid=,comm=']).split('\n').filter(r=>r.trim().replace(/^\d+\s+/,'')===app+'/Contents/MacOS/ChatGPT')
-  if(rows.length>1)throw Error('多个客户端进程，停止操作')
-  return rows[0]?.trim().split(/\s+/)[0]
+  return clientPid(cmd('/bin/ps',['-axww','-o','uid=,pid=,comm=']))
 }
-async function quit(id){
-  if(!id||pid()!==id)throw Error('客户端进程发生变化，停止退出')
+async function quit(id,expected){
+  if(!id||!expected||pid()!==id||identity(id)!==expected)throw Error('客户端进程发生变化，停止退出')
   const result=cmd('/usr/bin/osascript',['-l','JavaScript','-e','ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier('+id+').terminate'])
   if(result!=='true' && pid()) throw Error('正常退出请求未获接受')
   for(let i=0;i<60&&pid()===id;i++)await wait(500)
@@ -41,12 +39,13 @@ if(mode==='preflight'){
   process.exit(0)
 }
 if(!['start','return'].includes(mode))throw Error('参数不正确')
-let launched,port
+let launched,launchedIdentity,port
 try{
   if(mode==='return'){
+    const expected=original&&identity(original)
     port=readFileSync('.port','utf8').trim()
     if(!original||owner(port)!==original)throw Error('当前不是本工具试用进程')
-    await quit(original)
+    await quit(original,expected)
     normal()
     log('已退出试用进程并请求正常启动')
   }else{
@@ -69,9 +68,12 @@ try{
     let ready=false
     for(let i=0;i<30;i++){
       await wait(1000)
-      if(!launched)launched=pid()
+      if(!launched){
+        launched=pid()
+        if(launched)launchedIdentity=identity(launched)
+      }
       if(!launched)continue
-      if(pid()!==launched)throw Error('启动的客户端已退出')
+      if(pid()!==launched||!launchedIdentity||identity(launched)!==launchedIdentity)throw Error('启动的客户端已退出')
       try{ready=owner(port)===launched}catch{continue}
       if(ready)break
     }
@@ -84,7 +86,7 @@ try{
   process.exitCode=1
   try{
     if(launched && pid()===launched && cmd('/bin/ps',['-p',launched,'-o','args=']).split(/\s+/).includes('--remote-debugging-port='+port)){
-      await quit(launched)
+      await quit(launched,launchedIdentity)
       normal()
       log('已退出临时进程并请求普通启动')
     }else if(launched&&!pid()){log('客户端已退出，未重新拉起')}

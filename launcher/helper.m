@@ -1,0 +1,226 @@
+#import "assistant.h"
+#import <sys/stat.h>
+#import <unistd.h>
+#import <libproc.h>
+#import <sys/sysctl.h>
+
+// Inspect only argv of a verified same-user client. Never read past argc into environment.
+static BOOL ordinaryClient(NSRunningApplication *app){
+    struct proc_bsdinfo info={0};
+    pid_t pid=app.processIdentifier;
+    if(pid<=1 || app.terminated || ![app.bundleURL.path isEqual:@"/Applications/ChatGPT.app"] ||
+       ![app.executableURL.path isEqual:@"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"] ||
+       proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,sizeof(info))!=sizeof(info) || info.pbi_uid!=getuid())return NO;
+    int query[]={CTL_KERN,KERN_PROCARGS2,pid};
+    size_t size=0;
+    if(sysctl(query,3,NULL,&size,NULL,0)||size<=sizeof(int))return NO;
+    NSMutableData *data=[NSMutableData dataWithLength:size];
+    if(sysctl(query,3,data.mutableBytes,&size,NULL,0)||size<=sizeof(int))return NO;
+    const char *ptr=data.bytes,*end=ptr+size;
+    int argc=0;
+    memcpy(&argc,ptr,sizeof(argc));
+    if(argc<1)return NO;
+    ptr=memchr(ptr+sizeof(argc),0,size-sizeof(argc));
+    if(!ptr)return NO;
+    while(ptr<end&&!*ptr)ptr++;
+    for(int i=0;i<argc;i++){
+        const char *next=memchr(ptr,0,end-ptr);
+        if(!next || !strncmp(ptr,"--remote-debugging-",strlen("--remote-debugging-")))return NO;
+        ptr=next+1;
+    }
+    return !app.terminated;
+}
+
+// AppKit can report a launch while the client's startup RPC is still pending.
+// Inspect only visible window metadata, never window contents or titles.
+static CGWindowID visibleClientWindow(pid_t pid){
+    NSArray *windows=CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements,kCGNullWindowID));
+    for(NSDictionary *window in windows){
+        if([window[(NSString *)kCGWindowOwnerPID] intValue]!=pid ||
+           [window[(NSString *)kCGWindowLayer] intValue]!=0)continue;
+        CGRect rect;
+        if(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(NSString *)kCGWindowBounds],&rect)
+           && rect.size.width>=480 && rect.size.height>=300)
+            return [window[(NSString *)kCGWindowNumber] unsignedIntValue];
+    }
+    return kCGNullWindowID;
+}
+
+static BOOL readyToSwitch(NSTimeInterval elapsed,NSTimeInterval stable,CGWindowID window){
+    return window!=kCGNullWindowID && elapsed>=6 && stable>=2;
+}
+
+static BOOL foregroundUser(void){
+    struct stat info;
+    return stat("/dev/console",&info)==0 && info.st_uid==getuid();
+}
+static NSArray<NSRunningApplication *> *clients(void){
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"];
+}
+@interface Assistant:NSObject<NSApplicationDelegate,NSMenuDelegate>
+@property(strong) NSStatusItem *item;
+@property(strong) NSURL *parent;
+@property(strong) NSRunningApplication *seen;
+@property BOOL skip;
+@property(strong) NSRunningApplication *pending;
+@property(strong) NSAlert *prompt;
+@property(strong) NSTimer *deadline;
+@end
+
+@implementation Assistant
+- (void)applicationDidFinishLaunching:(NSNotification *)notification{
+    NSURL *url=NSBundle.mainBundle.bundleURL;
+    for(int i=0;i<4;i++)url=url.URLByDeletingLastPathComponent;
+    self.parent=url;
+    if(![[NSBundle bundleWithURL:url].bundleIdentifier isEqual:@"io.github.asf5662004.codex-luma"]){[NSApp terminate:nil];return;}
+    self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    self.item.button.image=[NSImage imageWithSystemSymbolName:@"sparkles" accessibilityDescription:@"Codex Luma"];
+    self.item.button.toolTip=@"Codex Luma";
+    NSMenu *menu=[NSMenu new];
+    menu.delegate=self;
+    self.item.menu=menu;
+    self.seen=clients().firstObject;
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(launched:) name:NSWorkspaceDidLaunchApplicationNotification object:nil];
+}
+- (void)menuNeedsUpdate:(NSMenu *)menu{
+    [menu removeAllItems];
+    BOOL enabled=[preferences() boolForKey:@"enabled"];
+    NSString *status=self.pending?@"正在切换…":!enabled?@"已暂停":([preferences() boolForKey:@"ask"]?@"B · 切换前询问":@"A · 自动加载");
+    [menu addItemWithTitle:[@"Codex Luma · " stringByAppendingString:status] action:nil keyEquivalent:@""];
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"打开 Codex" action:@selector(start:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:self.skip?@"取消下次使用原版":@"下次使用原版" action:@selector(skipOnce:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:enabled?@"暂停自动加载":@"恢复自动加载" action:@selector(toggle:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:@"启动设置…" action:@selector(settings:) keyEquivalent:@""].target=self;
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"退出助手" action:@selector(terminate:) keyEquivalent:@""].target=NSApp;
+}
+- (void)settings:(id)sender{openBundle(self.parent,@[@"--settings"],YES);}
+- (void)skipOnce:(id)sender{self.skip=!self.skip;}
+- (void)toggle:(id)sender{
+    NSUserDefaults *prefs=preferences();
+    [prefs setBool:![prefs boolForKey:@"enabled"] forKey:@"enabled"];
+    [prefs synchronize];
+}
+- (void)start:(id)sender{
+    if(!foregroundUser())return;
+    if(self.pending){
+        if(self.prompt)[self.prompt.window makeKeyAndOrderFront:nil];
+        else [self.pending activateWithOptions:0];
+        return;
+    }
+    NSRunningApplication *running=clients().firstObject;
+    if(running){[running activateWithOptions:0];return;}
+    if(self.skip||![preferences() boolForKey:@"enabled"]||[preferences() boolForKey:@"ask"]){
+        openBundle([NSURL fileURLWithPath:@"/Applications/ChatGPT.app"],@[],NO);
+    }else openBundle(self.parent,@[],YES);
+}
+- (BOOL)canSwitch:(NSRunningApplication *)app{
+    return foregroundUser() && [preferences() boolForKey:@"enabled"] &&
+        clients().count==1 && [clients().firstObject isEqual:app] && ordinaryClient(app);
+}
+- (void)clearPending{
+    [self.deadline invalidate];
+    self.deadline=nil;
+    self.pending=nil;
+}
+- (void)openEnhanced{
+    openBundle(self.parent,@[],YES);
+}
+- (void)waitForExit:(NSRunningApplication *)app{
+    NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:30];
+    self.deadline=[NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer){
+        if(!foregroundUser()||![preferences() boolForKey:@"enabled"]){
+            [self clearPending];return;
+        }
+        NSArray *remaining=clients();
+        if(app.terminated && !remaining.count){
+            [self clearPending];
+            [self openEnhanced];
+            return;
+        }
+        if((remaining.count && ![remaining containsObject:app])||limit.timeIntervalSinceNow<=0){
+            [self clearPending];
+            NSLog(@"Luma: switch cancelled, client changed or did not quit");
+        }
+    }];
+}
+- (BOOL)askForRestart:(NSRunningApplication *)app{
+    NSAlert *alert=[NSAlert new];
+    alert.icon=[NSImage imageNamed:@"Enhanced"];
+    alert.messageText=@"重启 Codex 并加载 Luma？";
+    alert.informativeText=@"请先保存工作。此次打开的文件、链接或未发送的内容可能无法恢复。";
+    [alert addButtonWithTitle:@"保持原版"];
+    NSButton *restart=[alert addButtonWithTitle:@"重启并加载"];
+    restart.enabled=NO;
+    NSString *warning=alert.informativeText;
+    alert.informativeText=@"正在等待 Codex 主窗口稳定，请稍候。可随时选择保持原版。";
+    NSTimeInterval began=NSProcessInfo.processInfo.systemUptime;
+    __block NSTimeInterval since=began;
+    __block CGWindowID observed=kCGNullWindowID;
+    self.prompt=alert;
+    NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:90];
+    NSTimer *timer=[NSTimer timerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t){
+        if(app.terminated||!foregroundUser()||limit.timeIntervalSinceNow<=0){
+            [NSApp abortModal];return;
+        }
+        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        CGWindowID window=app.finishedLaunching?visibleClientWindow(app.processIdentifier):kCGNullWindowID;
+        if(window!=observed){observed=window;since=now;}
+        BOOL ready=readyToSwitch(now-began,now-since,window);
+        if(ready!=restart.enabled){
+            restart.enabled=ready;
+            alert.informativeText=ready?warning:@"正在等待 Codex 主窗口稳定，请稍候。可随时选择保持原版。";
+            [alert layout];
+        }
+        if(!ready && now-began>=30){
+            NSLog(@"Luma: no stable client window, keeping original");
+            [NSApp abortModal];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSModalResponse response=[alert runModal];
+    [timer invalidate];
+    self.prompt=nil;
+    return response==NSAlertSecondButtonReturn && restart.enabled && observed!=kCGNullWindowID &&
+        !app.terminated && visibleClientWindow(app.processIdentifier)==observed;
+}
+- (void)launched:(NSNotification *)note{
+    NSRunningApplication *app=note.userInfo[NSWorkspaceApplicationKey];
+    if(![app.bundleIdentifier isEqual:@"com.openai.codex"]||![app.bundleURL.path isEqual:@"/Applications/ChatGPT.app"]||
+       [self.seen isEqual:app]||app.terminated)return;
+    if(self.pending){
+        if(self.prompt){
+            [NSApp abortModal];
+            dispatch_async(dispatch_get_main_queue(),^{[self launched:note];});
+            return;
+        }
+        [self clearPending];
+    }
+    self.seen=app;
+    if(self.skip){self.skip=NO;return;}
+    if(![self canSwitch:app])return;
+    self.pending=app;
+    if(![self askForRestart:app]||![self canSwitch:app]){
+        [self clearPending];return;
+    }
+    if(![app terminate]){
+        [self clearPending];
+        NSLog(@"Luma: quit request declined");
+        return;
+    }
+    [self waitForExit:app];
+}
+@end
+
+int main(void){
+    @autoreleasepool{
+        [NSApplication sharedApplication];
+        __attribute__((objc_precise_lifetime)) Assistant *delegate=[Assistant new];
+        NSApp.delegate=delegate;
+        [NSApp run];
+    }
+    return 0;
+}

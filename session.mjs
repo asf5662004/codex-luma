@@ -4,7 +4,7 @@ import {ensureVisual,bindUpgrade,showUpgrade} from './theme/bridge.mjs'
 import {readFileSync,writeFileSync,unlinkSync,appendFileSync,watch} from 'node:fs'
 import {spawn,execFileSync} from 'node:child_process'
 import {setTimeout as wait} from 'node:timers/promises'
-import {state,logFile,resource} from './paths.mjs'
+import {state,logFile,resource,installed} from './paths.mjs'
 import {owner,identity,version} from './runtime.mjs'
 import {connect} from './connection.mjs'
 import {DISCOVERY_BACKOFF,nextDiscoveryDelayMs,discoveryLogIntervalMs} from './vendor/backoff.mjs'
@@ -53,6 +53,16 @@ async function monitor(port,appPid,start){
     catch{notice='升级异常，请检查安装目录'}
     finally{updating=false;progress(notice)}
   }
+  let settingsTask
+  function settings(){
+    if(settingsTask||stopped||updating||!active())return
+    settingsTask=spawn('/usr/bin/open',['-n','-W',resource('../../..'),'--args','--settings'],{stdio:'ignore'})
+    settingsTask.once('error',()=>progress('无法打开启动设置'))
+    settingsTask.once('close',code=>{
+      settingsTask=null
+      if(code)progress('无法打开启动设置')
+    })
+  }
   const listener=watch('.',(_,name)=>{if(!name||name===stateFile||name==='.port')wake()})
   const finish=()=>{stopped=true;wake()}
   process.once('SIGTERM',finish)
@@ -75,7 +85,7 @@ async function monitor(port,appPid,start){
           try{
             await bindUpgrade(session,()=>{
               if(!updating)pendingUpgrade=requestUpgrade()
-            })
+            },installed?settings:undefined)
           }catch{report('升级按钮连接失败，阅读增强继续运行')}
           try{await session.send('Page.enable')}catch{/* 旧版客户端仍可定时检查 */}
         }

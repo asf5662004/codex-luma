@@ -30,6 +30,13 @@ plist="$app/Contents/Info.plist"
 archs=$(lipo -archs "$app/Contents/MacOS/CodexLuma")
 [[ $archs == *arm64* && $archs == *x86_64* ]]
 codesign --verify --deep --strict "$app"
+helper="$app/Contents/Library/LoginItems/Luma Helper.app"
+codesign --verify --strict "$helper"
+[[ $(plutil -extract LSUIElement raw "$helper/Contents/Info.plist") == true ]]
+[[ $(plutil -extract CFBundleShortVersionString raw "$helper/Contents/Info.plist") == "$version" ]]
+[[ -x "$helper/Contents/MacOS/LumaHelper" ]]
+[[ $(plutil -extract CFBundleIconFile raw "$helper/Contents/Info.plist") == Enhanced.icns ]]
+cmp "$app/Contents/Resources/Enhanced.icns" "$helper/Contents/Resources/Enhanced.icns"
 key=$(plutil -extract SUPublicEDKey raw "$plist")
 node scripts/verify-update.mjs "$out" "$version" "$key"
 if [[ $mode == release ]]; then

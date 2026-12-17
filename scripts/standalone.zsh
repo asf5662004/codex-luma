@@ -28,7 +28,20 @@ cp dist/sparkle/LICENSE "$res/Sparkle-LICENSE.txt"
 ditto dist/sparkle/Sparkle.framework "$contents/Frameworks/Sparkle.framework"
 clang -fobjc-arc -framework Cocoa launcher/icon.m -o dist/standalone/icon
 (cd dist/standalone && ./icon && iconutil -c icns Enhanced.iconset -o 'Codex Luma.app/Contents/Resources/Enhanced.icns')
-clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -DSTANDALONE -fobjc-arc -framework Cocoa -Fdist/sparkle -framework Sparkle -Wl,-rpath,@executable_path/../Frameworks launcher/{main,update}.m -o "$contents/MacOS/CodexLuma"
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -DSTANDALONE -fobjc-arc -framework Cocoa -Fdist/sparkle -framework Sparkle -Wl,-rpath,@executable_path/../Frameworks -framework ServiceManagement launcher/{main,update,settings}.m -o "$contents/MacOS/CodexLuma"
+helper="$contents/Library/LoginItems/Luma Helper.app"
+mkdir -p "$helper/Contents/MacOS"
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -framework Cocoa launcher/helper.m -o "$helper/Contents/MacOS/LumaHelper"
+hp="$helper/Contents/Info.plist"
+cp launcher/Info.plist "$hp"
+plutil -replace CFBundleIdentifier -string io.github.asf5662004.codex-luma.helper "$hp"
+plutil -replace CFBundleExecutable -string LumaHelper "$hp"
+plutil -replace CFBundleName -string "Luma Helper" "$hp"
+plutil -replace CFBundleDisplayName -string "Luma Helper" "$hp"
+plutil -replace CFBundleShortVersionString -string "$version" "$hp"
+plutil -replace CFBundleVersion -string "$version" "$hp"
+mkdir -p "$helper/Contents/Resources"
+cp "$res/Enhanced.icns" "$helper/Contents/Resources/"
 cp launcher/Info.plist "$plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$version" "$plist"
@@ -41,10 +54,11 @@ if [[ -n ${LUMA_SIGN_ID:-} ]]; then
   sign=(codesign --force --sign "$LUMA_SIGN_ID" --options runtime --timestamp)
   framework="$contents/Frameworks/Sparkle.framework"
   base="$framework/Versions/B"
-  for target in "$base"/XPCServices/*.xpc "$base/Autoupdate" "$base/Updater.app" "$framework" "$app"; do
+  for target in "$base"/XPCServices/*.xpc "$base/Autoupdate" "$base/Updater.app" "$framework" "$helper" "$app"; do
     "${sign[@]}" "$target"
   done
 else
+  codesign --force --sign - "$helper"
   codesign --force --sign - "$app"
 fi
 codesign --verify --deep --strict "$app"

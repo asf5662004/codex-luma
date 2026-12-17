@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Sparkle/Sparkle.h>
 #import "update.h"
+#import "assistant.h"
 
 @interface UpdateSession : NSObject <NSApplicationDelegate,SPUUpdaterDelegate>
 @property(nonatomic) int worker;
@@ -35,15 +36,19 @@
 }
 - (BOOL)updaterShouldPromptForPermissionToCheckForUpdates:(SPUUpdater *)updater { return NO; }
 - (BOOL)updater:(SPUUpdater *)updater shouldPostponeRelaunchForUpdate:(SUAppcastItem *)item untilInvokingBlock:(void (^)(void))install {
-    if(![NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count && ![self workerRunning]) return NO;
-    NSAlert *alert=[NSAlert new];
-    alert.messageText=@"请先保存工作并完全退出 Codex";
-    alert.informativeText=@"退出后将自动继续安装。Codex Luma 不会强制关闭客户端。";
-    [alert addButtonWithTitle:@"等待退出"];
-    [alert runModal];
+    NSArray *activeHelpers=helpers(NSBundle.mainBundle.bundleURL);
+    for(NSRunningApplication *app in activeHelpers)[app terminate];
+    if(![NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count && ![self workerRunning] && !activeHelpers.count) return NO;
+    if([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count){
+        NSAlert *alert=[NSAlert new];
+        alert.messageText=@"请先保存工作并完全退出 Codex";
+        alert.informativeText=@"退出后将自动继续安装。Codex Luma 不会强制关闭客户端。";
+        [alert addButtonWithTitle:@"等待退出"];
+        [alert runModal];
+    }
     [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){
         if([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count) return;
-        if([self workerRunning]) return;
+        if([self workerRunning]||helpers(NSBundle.mainBundle.bundleURL).count) return;
         [timer invalidate];
         install();
     }];
