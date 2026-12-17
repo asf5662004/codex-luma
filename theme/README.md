@@ -2,9 +2,9 @@
 
 2026-12-15，基于 [RecursiveEcho/Codex Prism](https://github.com/RecursiveEcho/codex-obsidian-prism/tree/d5478c4136249a1424aec89d473384e24bf3f5c7) 的本地非官方适配。原作 [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) 及作者 RMvdesi。按 GPL-3.0-only 提供源码，保留 LICENSE、NOTICE 和 THIRD_PARTY_NOTICES.md。独立制作，与原作者和 OpenAI 无官方关系。
 
-启动 Codex Luma 后，点窗口右侧星光图标或按 Option + Shift + P，按 Esc 收起。
+启动 Codex Luma 后，点击窗口右上角、侧栏切换按钮左侧的蓝色 Luma 图标，或按 Option + Shift + P 打开设置。再次点击图标或按 Esc 收起。找不到侧栏切换按钮时，入口会移到窗口右侧。
 
-- 外观可切换黑曜石、暖炭灰、日光水晶、雪花石膏，调节光晕、光谱和涟漪。关闭「启用 Luma 外观」保留阅读增强和右侧设置入口。再点任意配色即可重新启用。
+- 外观可切换黑曜石、暖炭灰、日光水晶、雪花石膏，调节光晕、光谱和涟漪。关闭「启用 Luma 外观」保留阅读增强和设置入口。再点任意配色即可重新启用。
 - 壁纸默认为内置渐变。自行选取的图片或视频存入当前客户端本地 IndexedDB，选择「还原默认壁纸」会清除自选媒体。「恢复默认」会一并重置主题参数。离线样例与客户端存储相互独立。
 - 工作区可调节侧栏、输入框、字号和玻璃气泡。保留原生模型菜单和推理控件。未加载宠物或额外的登录代理。
 - 运行上级目录的「恢复.command」可停止监测并清除阅读增强与主题。重新启动 Codex Luma可恢复。临时调试端口沿用原会话，需完全退出客户端才关闭。

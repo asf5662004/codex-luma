@@ -13,7 +13,7 @@
   const glyph=`<svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#4659c9"/><path d="m8 11 5 5-5 5m8 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 5Q22 10 26 11Q22 12 21 17Q20 12 16 11Q20 10 21 5" fill="#adfff6"/></svg>`
   const tabs=['外观','壁纸','工作区']
   root.innerHTML=`<style>${css}</style>
-    <button id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}<span>Luma</span></button>
+    <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
       <div id="grip" title="拖动调整面板宽度"></div>
       <header>${glyph}<strong>Codex Luma</strong><small>${opt.version}</small><button id="upgrade" disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
@@ -94,6 +94,29 @@
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
       </div>
     </section>`
+  // Keep the drawer outside the toolbar so native overflow cannot clip it.
+  const fallback=$('#prism')
+  const entry=document.createElement('span')
+  entry.id='cp-header-entry'
+  const inline=entry.attachShadow({mode:'open'})
+  const icon=fallback.cloneNode(true)
+  icon.removeAttribute('aria-controls')
+  icon.setAttribute('aria-haspopup','dialog')
+  const style=document.createElement('style')
+  style.textContent=css
+  inline.append(style,icon)
+  icon.onclick=()=>open($('#drawer').hidden)
+  function placeEntry(){
+    if(signal.aborted)return
+    const toggle=[...document.querySelectorAll('button[data-app-shell-workspace-layout-toggle="main"]')]
+      .find(b=>b.clientWidth && !b.closest('[hidden],[inert]'))
+    if(toggle){
+      const group=toggle.closest('[data-control-group]')
+      const anchor=group?.parentElement.matches('[data-app-shell-focus-area="main"]')?group:toggle
+      if(entry.nextElementSibling!==anchor)anchor.before(entry)
+    }else entry.remove()
+    fallback.hidden=!!toggle||!$('#drawer').hidden
+  }
   let restoreFocus
   const save=(k,v)=>{
     if(k!=='width')apply(k,v)
@@ -132,10 +155,10 @@
   }
   function open(show,focus=true){
     $('#drawer').hidden=!show
-    $('#prism').hidden=show
-    $('#prism').setAttribute('aria-expanded',show)
+    fallback.hidden=show||entry.isConnected
+    for(const button of [icon,fallback])button.setAttribute('aria-expanded',show)
     if(show){
-      restoreFocus=document.activeElement
+      restoreFocus=document.activeElement===entry?icon:document.activeElement
       $('#close').focus({preventScroll:true})
     }else if(focus&&restoreFocus?.isConnected)restoreFocus.focus({preventScroll:true})
   }
@@ -143,7 +166,7 @@
     const b=e.target.closest('button')
     if(!b)return
     const d=b.dataset
-    if(b.id==='prism')open(true)
+    if(b.id==='prism')open($('#drawer').hidden)
     if(b.id==='about'){
       const credits=$('#credits')
       credits.hidden=!credits.hidden
@@ -192,10 +215,12 @@
     }
   },{capture:true,signal})
   document.addEventListener('pointerdown',e=>{
-    if(!$('#drawer').hidden&&!e.composedPath().includes(host)&&!e.target.closest('#cp-friends'))open(false,false)
+    if(!$('#drawer').hidden&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
   },{capture:true,signal})
-  signal.addEventListener('abort',()=>{host.remove()},{once:true})
+  window.addEventListener('resize',placeEntry,{signal})
+  signal.addEventListener('abort',()=>{entry.remove();host.remove()},{once:true})
   reflect()
   tab(0)
-  return {reflect,place:width.place}
+  placeEntry()
+  return {reflect,place(){width.place();placeEntry()}}
 })

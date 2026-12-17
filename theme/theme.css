@@ -319,6 +319,15 @@ html[data-cp-wide-thread] main[data-app-shell-main-surface] .thread-scroll-conta
 }
 #cp-thread-width {-webkit-app-region:no-drag}
 
+/* Pair the voice waveform and its disc independently of the native light/dark mode. */
+html[data-cp-prism] #root [data-composer-surface-variant] button[data-composer-voice-start] {
+  color:var(--app-color-background-surface)!important;
+  background-color:var(--app-color-text-foreground)!important;
+  &:enabled:not([aria-disabled=true]):hover {background-color:var(--app-color-background-button-primary-hover)!important}
+  &:enabled:not([aria-disabled=true]):active {background-color:var(--app-color-background-button-primary-active)!important}
+  &:focus-visible {outline-color:var(--app-color-text-foreground)!important}
+}
+
 /* Codex official-logo proximity prism border & generating stop-button ring. */
 html[data-cp-prism] #root [data-composer-surface-variant] {
   position: relative;

@@ -175,3 +175,57 @@ test('流光动效：使用 Codex 官方主题色且具备近场感应边框、�
     assert.ok(renderJs.includes(snippet),`render.js 缺少流光交互逻辑: ${snippet}`)
   }
 })
+
+import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {execFileSync} from 'node:child_process'
+
+const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+test('语音圆钮：四主题的波形、圆底与输入框均可区分，保留听写与停止样式',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-voice-'))
+  try{
+    const file=join(dir,'voice.html')
+    writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>
+      .bg-composer-primary{background-color:var(--color-background-composer-primary)}
+      .text-composer-primary{color:var(--color-text-composer-primary)}
+      ${read('theme.css')}
+      *{transition:none!important}
+    </style><body><div id="root" data-theme="native"><main data-app-shell-main-surface>
+      <div data-composer-surface-variant>
+        <button aria-label="听写" style="color:#123456"></button>
+        <button data-composer-voice-start="true" class="bg-composer-primary text-composer-primary"><svg fill="currentColor"><path/></svg></button>
+        <button aria-label="停止"></button>
+      </div></main></div><output></output><script>
+      const box=document.querySelector('[data-composer-surface-variant]'),voice=box.children[1]
+      const rows=[]
+      for(const theme of ['obsidian','warm','crystal','alabaster']){
+        document.documentElement.dataset.cpPrism=theme
+        for(const color of ['#fff','#000']){
+          box.style.setProperty('--color-text-composer-primary',color)
+          rows.push([theme,getComputedStyle(voice.querySelector('path')).fill,getComputedStyle(voice).backgroundColor,
+            getComputedStyle(box).backgroundColor,getComputedStyle(box.firstElementChild).color,getComputedStyle(box.lastElementChild).backgroundColor])
+        }
+      }
+      document.querySelector('output').textContent=JSON.stringify(rows)
+    </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking',
+      '--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
+      {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+    const luminance=rgb=>rgb.match(/\d+/g).slice(0,3).reduce((sum,v,i)=>{
+      const c=Number(v)/255
+      return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+    },0)
+    const contrast=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+    const rows=JSON.parse(html.match(/<output>(.*?)<\/output>/)[1])
+    assert.equal(rows.length,8)
+    for(const [theme,fg,bg,surface,mic,stop] of rows){
+      assert.ok([fg,bg,surface].every(c=>c.startsWith('rgb(')),JSON.stringify({theme,fg,bg,surface}))
+      assert.ok(contrast(luminance(fg),luminance(bg))>=7,theme+' waveform')
+      assert.ok(contrast(luminance(bg),luminance(surface))>=3,theme+' disc')
+      assert.equal(mic,'rgb(18, 52, 86)')
+      assert.equal(stop,'rgba(0, 0, 0, 0)')
+    }
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})

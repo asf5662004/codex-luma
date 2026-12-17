@@ -11,8 +11,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 button:disabled{cursor:default;opacity:.4}
 button[aria-pressed=true]{background:#ffab7821;color:var(--accent);border-color:#ffba896e}
 #prism{position:absolute;right:0;top:44%;display:flex;align-items:center;gap:7px;padding:9px 7px;border-right:0;border-radius:14px 0 0 14px;background:#211817bd;box-shadow:0 5px 22px #0003,inset 1px 1px #ffffff1c;backdrop-filter:blur(18px);color:#ffe2c8}
-#prism span{display:none;font-weight:600}
-#prism:is(:hover,:focus-visible) span{display:inline-block}
+:host(#cp-header-entry){position:static;inset:auto;display:inline-flex;flex:none;width:32px;height:32px;-webkit-app-region:no-drag;pointer-events:auto;z-index:auto;color-scheme:normal}
+:host(#cp-header-entry) #prism{position:static;width:32px;height:32px;justify-content:center;padding:0;border:0;border-radius:9px;box-shadow:none;background:transparent;backdrop-filter:none}
+:host(#cp-header-entry) #prism svg{width:20px;height:20px}
+:host(#cp-header-entry) #prism:hover{background:var(--color-background-secondary, #8998b52b)}
+:host(#cp-header-entry) #prism[aria-expanded=true]{background:#7088ff40}
+:host(#cp-header-entry) #prism:focus-visible{outline-color:#8297ff;outline-offset:-2px}
 #drawer{max-width:calc(100vw - 24px);position:absolute;right:12px;top:52px;bottom:14px;max-height:820px;pointer-events:auto;display:flex;flex-direction:column;border-radius:22px;background:radial-gradient(ellipse 115% 62% at 0 0,#854d354d,transparent 78%),linear-gradient(142deg,#221d1bef,#141416f2);box-shadow:0 20px 100px #0007,inset 0 1px #fff2;border:1px solid #ffdfc82b;backdrop-filter:blur(36px) saturate(125%);-webkit-app-region:no-drag}
 #grip{position:absolute;inset:18px auto 18px -5px;width:11px;cursor:ew-resize;touch-action:none}
 #grip:hover:after{content:"";position:absolute;top:42%;left:4px;width:3px;height:16%;border-radius:5px;background:#ffc59e80}
@@ -51,7 +55,7 @@ footer a{color:var(--ink);text-decoration:none}footer a:hover{text-decoration:un
 
 #codex .ag-cs-codex-pets{grid-template-columns:repeat(2,minmax(0,1fr))}
 
-@media(max-width:460px){#drawer{top:8px;right:8px;bottom:8px;max-width:calc(100vw - 16px)}#palette{display:grid;grid-template-columns:1fr 1fr}header small{display:none}label{flex-wrap:wrap}#content{padding:0 14px}}
+@media(max-width:460px){#drawer{top:48px;right:8px;bottom:8px;max-width:calc(100vw - 16px)}#palette{display:grid;grid-template-columns:1fr 1fr}header small{display:none}label{flex-wrap:wrap}#content{padding:0 14px}}
 #about{padding:1px 2px;border:0;background:none;font-size:12px}
 #about:hover,#credits a{color:var(--accent);text-decoration:underline}
 #credits{max-height:40%;overflow:auto;padding:14px 20px;border-top:1px solid var(--line);font-size:13px}
