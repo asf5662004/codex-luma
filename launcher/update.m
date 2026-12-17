@@ -1,9 +1,13 @@
 #import <Cocoa/Cocoa.h>
 #import <Sparkle/Sparkle.h>
 #import "update.h"
+#import <libproc.h>
+#import <sys/stat.h>
+#import <unistd.h>
 #import "assistant.h"
 
 @interface UpdateSession : NSObject <NSApplicationDelegate,SPUUpdaterDelegate>
+@property(nonatomic,strong) NSTimer *waitTimer;
 @property(nonatomic) int worker;
 @property(nonatomic) BOOL background;
 @property(nonatomic,strong) SPUStandardUpdaterController *controller;
@@ -35,26 +39,98 @@
     return NO;
 }
 - (BOOL)updaterShouldPromptForPermissionToCheckForUpdates:(SPUUpdater *)updater { return NO; }
-- (BOOL)updater:(SPUUpdater *)updater shouldPostponeRelaunchForUpdate:(SUAppcastItem *)item untilInvokingBlock:(void (^)(void))install {
-    NSArray *activeHelpers=helpers(NSBundle.mainBundle.bundleURL);
-    for(NSRunningApplication *app in activeHelpers)[app terminate];
-    if(![NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count && ![self workerRunning] && !activeHelpers.count) return NO;
-    if([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count){
-        NSAlert *alert=[NSAlert new];
-        alert.messageText=@"请先保存工作并完全退出 Codex";
-        alert.informativeText=@"退出后将自动继续安装。Codex Luma 不会强制关闭客户端。";
-        [alert addButtonWithTitle:@"等待退出"];
-        [alert runModal];
+- (NSArray<NSRunningApplication *> *)clients {
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"];
+}
+- (NSArray<NSRunningApplication *> *)activeHelpers {
+    return helpers(NSBundle.mainBundle.bundleURL);
+}
+- (BOOL)canQuit:(NSRunningApplication *)client {
+    struct stat console;
+    struct proc_bsdinfo info={0};
+    pid_t pid=client.processIdentifier;
+    NSArray *active=[self clients];
+    return pid>1 && !client.terminated && client.finishedLaunching &&
+        active.count==1 && [active.firstObject isEqual:client] &&
+        [client.bundleURL.path isEqual:@"/Applications/ChatGPT.app"] &&
+        [client.executableURL.path isEqual:@"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"] &&
+        stat("/dev/console",&console)==0 && console.st_uid==getuid() &&
+        proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,sizeof(info))==sizeof(info) && info.pbi_uid==getuid();
+}
+- (NSAlert *)restartAlert:(NSString *)version {
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=[NSString stringWithFormat:@"Codex Luma %@ 已准备好安装",version];
+    alert.informativeText=@"请先保存工作。重启会退出 Codex，未发送的内容可能丢失。安装完成后，Luma 会自动打开 Codex 并加载新版。\n\n也可稍后按 ⌘Q 退出 Codex，届时会继续安装并重新打开。";
+    [alert addButtonWithTitle:@"重启 Codex 并加载新版"].keyEquivalent=@"";
+    [alert addButtonWithTitle:@"稍后手动退出"].keyEquivalent=@"\e";
+    return alert;
+}
+- (void)notifyManualExit:(NSString *)message {
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=message;
+    alert.informativeText=@"没有强制关闭任何应用。请保存工作，按 ⌘Q 退出 Codex。安装完成后，Luma 会自动打开 Codex 并加载新版。";
+    [alert addButtonWithTitle:@"知道了"];
+    [alert runModal];
+}
+- (BOOL)requestQuit:(NSRunningApplication *)client {
+    if(![self canQuit:client] || ![client terminate]){
+        if(self.clients.count)[self notifyManualExit:@"无法自动退出当前 Codex"];
+        return NO;
     }
-    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){
-        if([NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"].count) return;
-        if([self workerRunning]||helpers(NSBundle.mainBundle.bundleURL).count) return;
-        [timer invalidate];
-        install();
-    }];
+    return YES;
+}
+- (BOOL)updater:(SPUUpdater *)updater shouldPostponeRelaunchForUpdate:(SUAppcastItem *)item untilInvokingBlock:(void (^)(void))install {
+    return [self prepareUpdate:item.displayVersionString install:install];
+}
+- (BOOL)prepareUpdate:(NSString *)version install:(void (^)(void))install {
+    NSRunningApplication *client=self.clients.firstObject;
+    if(!client && !self.workerRunning && !self.activeHelpers.count)return NO;
+    // Return to Sparkle before presenting our own modal window.
+    dispatch_async(dispatch_get_main_queue(),^{
+        BOOL requested=NO;
+        if(client && self.clients.count){
+            [NSApp activateIgnoringOtherApps:YES];
+            NSAlert *alert=[self restartAlert:version];
+            if([alert runModal]==NSAlertFirstButtonReturn)requested=[self requestQuit:client];
+        }
+        __block BOOL waitingForQuit=requested;
+        __block BOOL stoppingHelpers=NO;
+        __block NSTimeInterval deadline=NSProcessInfo.processInfo.systemUptime+30;
+        self.waitTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){
+            NSArray *running=self.clients;
+            NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+            if(running.count){
+                if(waitingForQuit && (now>=deadline || ![running containsObject:client])){
+                    waitingForQuit=NO;
+                    [self notifyManualExit:@"Codex 仍在运行，更新正在等待退出"];
+                }
+                return;
+            }
+            if(!stoppingHelpers){
+                stoppingHelpers=YES;
+                deadline=now+30;
+                for(NSRunningApplication *helper in self.activeHelpers)[helper terminate];
+            }
+            if(self.workerRunning || self.activeHelpers.count){
+                if(now>=deadline){
+                    deadline=INFINITY;
+                    NSAlert *warning=[NSAlert new];
+                    warning.messageText=@"正在等待 Luma 后台进程退出";
+                    warning.informativeText=@"若菜单栏仍显示星光图标，请选择「退出助手」。如仍无法继续，请退出更新窗口后重新检查更新。";
+                    [warning runModal];
+                }
+                return;
+            }
+            [timer invalidate];
+            self.waitTimer=nil;
+            install();
+        }];
+    });
     return YES;
 }
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)check error:(NSError *)error {
+    [self.waitTimer invalidate];
+    self.waitTimer=nil;
     [NSApp terminate:nil];
 }
 @end
