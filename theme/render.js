@@ -326,7 +326,7 @@
     resizeObserver=new ResizeObserver(fit)
     current()
     attachProjectCards(objects.signal)
-    panel=await mountPanel({opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
+    panel=await mountPanel({development:lumaDevelopment,opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
       apply('followSystem',true)

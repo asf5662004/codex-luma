@@ -1,6 +1,7 @@
 /* Codex Luma, 2026-12-15. Modified from RecursiveEcho/Codex Prism for scoped reading styles and visual controls. GPL-3.0-only. */
 // Codex Prism • independent settings and local media, 2026-12-13
-(async function mountPanel({opt,defaults,apply,activeTheme,media,actors,css,signal}){
+(async function mountPanel({development,opt,defaults,apply,activeTheme,media,actors,css,signal}){
+  const versionLabel=development?opt.version+' · DEV':opt.version
   const host=document.createElement('div')
   host.id='cp-dock'
   document.body.append(host)
@@ -16,7 +17,7 @@
     <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
       <div id="grip" title="拖动调整面板宽度"></div>
-      <header>${glyph}<strong>Codex Luma</strong><small>${opt.version}</small><button id="upgrade" disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
+      <header>${glyph}<strong>Codex Luma</strong><small>${versionLabel}</small><button id="upgrade" disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
       <div id="upgrade-status" role="status"></div>
       <nav>${tabs.map((label,i)=>`<button data-tab="${i}">${label}</button>`).join('')}</nav>
       <div id="content">
@@ -88,7 +89,7 @@
       </div>
       <footer><div><a href="https://github.com/asf5662004/codex-luma" target="_blank" rel="noopener noreferrer">@asf5662004</a> · <button id="about" aria-expanded="false" aria-controls="credits">关于与许可</button><br><span id="saved" role="status">本机自动保存 · GPL-3.0</span></div><button id="reset">恢复默认</button></footer>
       <div id="credits" hidden>
-        <strong>Codex Luma ${opt.version}</strong>
+        <strong>Codex Luma ${versionLabel}</strong>
         <p>由 @asf5662004 独立维护。2026-12-15 修改了阅读排版、配色、设置面板和性能统计。与 OpenAI 或上游作者无官方关联。</p>
         <p>基于 <a href="https://github.com/RecursiveEcho/codex-obsidian-prism" target="_blank" rel="noopener noreferrer">Codex Prism · RecursiveEcho</a>，原作 <a href="https://github.com/RMvdesi/obsidian-prism" target="_blank" rel="noopener noreferrer">Obsidian Prism · © 2026 RMvdesi</a>。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。</p>
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>

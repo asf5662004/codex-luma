@@ -229,3 +229,98 @@ test('语音圆钮：四主题的波形、圆底与输入框均可区分，保�
     }
   }finally{rmSync(dir,{recursive:true,force:true})}
 })
+
+test('四主题按钮：发送、主操作、活动控件及禁用图标的实际合成对比度',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-actions-'))
+  try{
+    const file=join(dir,'actions.html')
+    writeFileSync(file,`<!doctype html><style>
+      [data-theme]{--color-text-composer-primary:black;--color-text-primary-soft:white}
+      .bg-composer-primary{background:var(--color-background-composer-primary);color:var(--color-text-composer-primary)}
+      .text-tertiary{color:var(--color-text-tertiary);background:transparent}
+      :disabled,[aria-disabled=true]{opacity:.4}
+      ${read('theme.css')}
+      *{transition:none!important}
+    </style><div id="root" data-theme="native"><main data-app-shell-main-surface>
+      <div data-composer-surface-variant><button class="bg-composer-primary"><svg fill="currentColor"><path/></svg></button></div>
+      <button class="bg-composer-primary"></button>
+      <button class="text-tertiary disabled:opacity-40 aria-disabled:opacity-40"></button>
+    </main></div><output></output><script>
+      const [send,action,icon]=document.querySelectorAll('button')
+      const ctx=document.createElement('canvas').getContext('2d'),rows=[]
+      function check(name,b,minimum){
+        const s=getComputedStyle(b),base=getComputedStyle(b.parentElement).backgroundColor
+        const surface=b===send?base:s.getPropertyValue('--color-surface')
+        function luminance(ink){
+          ctx.globalAlpha=1
+          ctx.fillStyle=surface
+          ctx.fillRect(0,0,1,1)
+          ctx.globalAlpha=Number(s.opacity)
+          ctx.fillStyle=ink
+          ctx.fillRect(0,0,1,1)
+          return [...ctx.getImageData(0,0,1,1).data].slice(0,3).reduce((sum,v,i)=>{
+            const c=v/255
+            return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+          },0)
+        }
+        const fg=luminance(b===send?getComputedStyle(b.querySelector('path')).fill:s.color),bg=luminance(s.backgroundColor)
+        rows.push([document.documentElement.dataset.cpPrism,name,(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05),minimum])
+      }
+      for(const theme of ['obsidian','warm','crystal','alabaster']){
+        document.documentElement.dataset.cpPrism=theme
+        send.disabled=false
+        check('send',send,7)
+        send.disabled=true
+        check('disabled send',send,4.5)
+        icon.disabled=true
+        check('attachment',icon,3)
+        icon.disabled=false
+        icon.ariaDisabled='true'
+        check('preview',icon,3)
+        icon.removeAttribute('aria-disabled')
+        action.removeAttribute('style')
+        check('composer primary',action,7)
+        for(const kind of ['primary-solid','neutral-solid','accent-action','activity-control']){
+          for(const state of ['','-hover','-active']){
+            const activity=kind==='activity-control'
+            const bg=activity&&state==='-active'?'activity-stop-hover':kind+state
+            action.style.backgroundColor='var(--color-background-'+bg+')'
+            action.style.color='var(--color-text-'+kind+(activity&&state?'-active':'')+')'
+            check(kind+state,action,4.5)
+          }
+        }
+      }
+      document.querySelector('output').textContent=JSON.stringify(rows)
+    </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking',
+      '--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
+      {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+    const rows=JSON.parse(html.match(/<output>(.*?)<\/output>/)[1])
+    assert.equal(rows.length,68)
+    for(const [theme,name,ratio,min] of rows)assert.ok(ratio>=min,`${theme} ${name}: ${ratio} < ${min}`)
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('助手回复操作栏同步原生可见性变量，避免非悬停时只剩分享图标',()=>{
+  const css=read('theme.css')
+  const footer=css.slice(css.indexOf('html[data-cp-prism] [data-response-update-host] {'),css.indexOf('html[data-cp-prism] .cp-usage {'))
+  assert.match(footer,/& > \.turn-action-controls\s*\{\s*--cp-footer-opacity:\.6;/)
+  assert.ok(footer.includes('& > [class~="opacity-(--actions-opacity)"]'))
+  assert.ok(footer.includes('--actions-opacity:var(--cp-footer-opacity)!important;'))
+  assert.ok(footer.includes(':is(:hover,:focus-within) > .turn-action-controls {--cp-footer-opacity:1}'))
+})
+
+test('侧栏运行环仅覆盖运行会话和折叠项目，沿用停止按钮渐变和转速',()=>{
+  const css=read('theme.css')
+  const sidebar=css.slice(css.indexOf('aside.app-shell-left-panel :is(\n  [data-app-action-sidebar-thread-row]'))
+  assert.ok(sidebar.includes('[data-sidebar-indicator="working"]'))
+  assert.ok(sidebar.includes('[data-app-action-sidebar-project-row][aria-expanded="false"]'))
+  assert.ok(sidebar.includes('[data-loading-indicator]'))
+  for(const rule of ['background: var(--cp-codex-send-ring);','animation: cp-orbit-spin 1.9s linear infinite;']){
+    assert.ok(sidebar.includes(rule) && css.indexOf(rule)<css.indexOf(sidebar))
+  }
+  assert.ok(sidebar.includes('transition: opacity 260ms ease-out, display 260ms allow-discrete'))
+  assert.match(sidebar,/display: block;\s*opacity: 1;\s*@starting-style\s*\{\s*opacity: 0;/)
+  assert.match(sidebar,/data-cp-still.*animation: none; transition: none/)
+  assert.match(sidebar,/prefers-reduced-motion: reduce[\s\S]*::after.*animation: none; transition: none/)
+})

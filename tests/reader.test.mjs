@@ -12,9 +12,9 @@ test('阅读增强：无格式指令、排除项、动态更新及恢复',{skip:
   try{
     const file=join(dir,'sample.html')
     const reader=readFileSync(new URL('../reader.js',import.meta.url),'utf8')
-    writeFileSync(file,`<!doctype html><meta charset="utf-8"><body>
+    writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>@layer components { .native-quote{background:transparent!important} }</style><body>
       <div data-local-conversation-final-assistant="true"><div data-markdown-text-style="assistant-message">
-      <p>最终结论：本次已完成。</p><ul><li>已完成检查</li><li><span>尚未完成</span></li><li>建议采用方案二</li></ul>
+      <p>最终结论：本次已完成。</p><blockquote class="native-quote">🟢 提示</blockquote><ul><li>已完成检查</li><li><span>尚未完成</span></li><li>建议采用方案二</li></ul>
       <p><strong><span>推荐方案二。</span></strong><span>先修复再上线。</span></p>
       <p>如果测试通过</p><p>是否已完成？</p><p>已完成吗？</p><p>测试通过率下降</p>
       <p>如果<strong>测试通过</strong></p><p>🔴 <strong>已完成</strong></p>
@@ -30,11 +30,18 @@ test('阅读增强：无格式指令、排除项、动态更新及恢复',{skip:
         const source=el.innerHTML
         const phrases=k=>[...CSS.highlights.get('luma-'+k)].map(String).join(',')
         reader('ensure')
+        const quote=el.querySelector('blockquote')
+        for(const [scheme,bg] of [['dark','rgb(41, 45, 53)'],['light','rgb(246, 248, 251)']]){
+          document.documentElement.style.colorScheme=scheme
+          check(getComputedStyle(quote).backgroundColor===bg,'quote '+scheme)
+        }
+        document.documentElement.style.removeProperty('color-scheme')
         check(el.firstElementChild.hasAttribute('data-cr-lead'),'lead')
         check(phrases('ok')==='已完成' && phrases('warn')==='尚未完成' && phrases('pick')==='推荐方案,建议采用','plain')
         check(document.querySelectorAll('strong[data-cr-mark]').length===1 && el.querySelector('[data-cr-mark=error]').tagName==='STRONG','explicit')
         check([...el.querySelectorAll('td')].map(n=>n.dataset.crMark).join(',')==='ok,,error,,warn,','cells')
         reader('off')
+        check(getComputedStyle(quote).backgroundColor==='rgba(0, 0, 0, 0)','quote restore')
         check(el.innerHTML===source && !CSS.highlights.has('luma-ok'),'restore')
         reader('on')
         el.querySelector('li').firstChild.data='执行失败'

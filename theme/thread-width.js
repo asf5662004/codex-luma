@@ -12,8 +12,9 @@ function attachThreadWidth(opt,save,signal){
   },{once:true})
 
   function place(){
+    if(signal.aborted)return
     const first=[...document.querySelectorAll('[data-app-shell-header-toolbar] [data-control-group] .conversation-header-control')]
-      .find(el=>el!==button&&el.clientWidth)
+      .find(el=>el.id!==button.id&&el.clientWidth)
     if(!first){button.remove();return}
     if(button.nextElementSibling!==first){
       button.className=first.className
@@ -36,6 +37,7 @@ function attachThreadWidth(opt,save,signal){
     if(bottom)scroll.scrollTo({top:scroll.scrollHeight,behavior:'instant'})
     else if(anchor)scroll.scrollBy({top:anchor.getBoundingClientRect().top-y,behavior:'instant'})
   }
+  if(!signal.aborted)document.querySelectorAll('#cp-thread-width').forEach(el=>el.remove())
   place()
   return {place,reflect}
 }

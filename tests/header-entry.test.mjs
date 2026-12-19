@@ -27,8 +27,15 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       const controller=new AbortController()
       const defaults={wideThread:false,width:406,enabled:false}
       const model=$('form button'),left=model.getBoundingClientRect().left
-      const panel=await mount({defaults,opt:{...defaults},apply:()=>{},activeTheme:()=>'',css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
+      const version='v1.2.3'
+      const release=new AbortController()
+      await mount({development:false,defaults,opt:{...defaults,version},apply:()=>{},activeTheme:()=>'',css:'',signal:release.signal})
+      const installed=$('#cp-dock').shadowRoot
+      check(installed.querySelector('header small').textContent===version&&installed.querySelector('#credits strong').textContent==='Codex Luma '+version,'安装版版本号')
+      release.abort()
+      const panel=await mount({development:true,defaults,opt:{...defaults,version},apply:()=>{},activeTheme:()=>'',css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
       const root=$('#cp-dock').shadowRoot,drawer=root.querySelector('#drawer'),fallback=root.querySelector('#prism')
+      check(root.querySelector('header small').textContent===version+' · DEV'&&root.querySelector('#credits strong').textContent==='Codex Luma '+version+' · DEV','开发版版本号')
       const entry=$('#cp-header-entry'),icon=entry.shadowRoot.querySelector('button')
       check(entry.nextElementSibling===$('[data-control-group]')&&entry.previousElementSibling.textContent==='续订'&&fallback.hidden,'位置')
       check(icon.offsetWidth===32&&icon.offsetHeight===32&&icon.querySelector('svg').getBoundingClientRect().width===20&&!icon.textContent.trim(),'图标尺寸')

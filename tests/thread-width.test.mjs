@@ -15,7 +15,7 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
     writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>
       *{box-sizing:border-box}
       .thread-scroll-container{width:1476px;height:300px;overflow:auto;scrollbar-width:none;--thread-wide-block-inline-shift:154px}
-      section{width:100%;max-width:768px;margin:auto;padding-inline:16px}
+      section{translate:calc(-1 * var(--thread-wide-block-inline-shift)) 0;width:100%;max-width:768px;margin:auto;padding-inline:16px}
       [data-thread-user-message-navigation-content]{width:calc(100% - 2 * var(--thread-wide-block-inline-shift))}
       ${read('theme.css')}
     </style><body>
@@ -42,11 +42,20 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
       check(width(body)===736&&button.nextElementSibling.textContent==='分享','native')
       scroll.scrollTop=scroll.scrollHeight
       button.click()
-      check(Math.abs(width(body)-1168*.94)<1&&width(body)===width(footer),'side panel')
+      function checkRail(available){
+        const left=n=>n.getBoundingClientRect().left-scroll.getBoundingClientRect().left
+        check(left(body)>=48&&left(body)===left(footer),'native navigation rail')
+        check(width(body)===width(footer)&&width(body)>736,'aligned wide content')
+        check(Math.abs(2*left(body)+body.clientWidth-available)<1,'centered in available pane')
+      }
+      checkRail(1168)
       check(scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-1,'bottom')
       check(dock.querySelector('[data-width=wide]').ariaPressed==='true','selection')
       scroll.style.setProperty('--thread-wide-block-inline-shift','0px')
-      check(Math.abs(width(body)-1476*.94)<1,'full')
+      checkRail(1476)
+      scroll.style.width='2400px'
+      checkRail(2400)
+      check(Math.abs(width(body)-2400*.94)<1,'large screen padding')
       scroll.style.width='420px'
       check(width(body)===372&&scroll.scrollWidth===420,'small')
       scroll.style.width='1476px'
@@ -61,8 +70,12 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
       button.remove();panel.place();panel.place()
       check(document.querySelectorAll('#cp-thread-width').length===1,'remount')
       controller.abort()
+      panel.place()
       check(!$('#cp-thread-width')&&width(body)===736,'remove')
+      $('.conversation-header-control').before(button)
       await start()
+      panel.place()
+      check(!button.isConnected&&document.querySelectorAll('#cp-thread-width').length===1,'replace stale width button')
       check(width(body)>1300,'restore')
       $('#cp-dock').shadowRoot.querySelector('#reset').click()
       check(width(body)===736&&!localStorage.getItem(key),'reset')

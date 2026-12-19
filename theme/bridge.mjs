@@ -1,4 +1,5 @@
 // Codex Luma integration, 2026-12-15. GPL-3.0-only.
+import {installed} from '../paths.mjs'
 import {readFileSync} from 'node:fs'
 const status=`(()=>{
   if(!document.querySelector('#root main[data-app-shell-main-surface]')) return '等待主界面'
@@ -19,6 +20,7 @@ export async function ensureVisual(connection){
     window[pending]=true
     try {
       ${removeVisual};
+      const lumaDevelopment=${!installed}
       await (${payload});
       const result=${status}
       if(result==='mount')throw Error('Codex Luma 样式或设置面板未就绪')

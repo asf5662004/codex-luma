@@ -54,7 +54,7 @@
     & p {margin:.65em 0}
     & li+li {margin-top:.55em}
     & :is(ol,ul)>li::marker {color:var(--cr-blue);font-weight:650}
-    & blockquote {border-inline-start:3px solid var(--cr-rule);padding:.5em 1em;background:light-dark(#f6f8fb,#292d35)}
+    & blockquote {border-inline-start:3px solid var(--cr-rule);padding:.5em 1em}
     & code:not(pre *,button *,[data-code-block] *,[data-code-block-source] *,[data-language]) {font: .91em ui-monospace,Menlo,monospace;background:light-dark(#eff1f5,#323843);border-radius:5px;padding:.15em .38em;overflow-wrap:anywhere}
     & :is(td,th) {padding:.52em .8em;border-bottom:1px solid var(--cr-rule);text-align:start}
     & th {background:light-dark(#f3f6fa,#2b3039);font-weight:600}
@@ -72,9 +72,13 @@
     & :is(h4,h5,h6) {font-size:calc(var(--cp-size) * 1.08)!important}
   }
   ` : ''}
+  /* Match the native layer: its important transparent background beats unlayered rules. */
+  @layer components {
+    ${readLayout ? `${root} blockquote {background-color:light-dark(#f6f8fb,#292d35)!important}` : ''}
+    ${root} > [data-cr-lead] {background-color:light-dark(#edf4ff,#233650)!important}
+  }
   ${root} > [data-cr-lead] {
     border:0;border-inline-start:3px solid #5285dc;border-radius:.55em;padding:.8em 1em;
-    background-color:light-dark(#edf4ff,#233650)!important;
   }
   ${root} > blockquote[data-cr-lead] p {margin:0}
   html.dark ${root}, html[data-theme=dark] ${root} {color-scheme:dark}

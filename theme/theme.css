@@ -187,7 +187,7 @@ html[data-cp-prism], html[data-cp-prism] [data-theme] {
  --color-background-security-recommendation:var(--color-surface-secondary)!important;
  --app-color-background-editor-opaque:var(--color-surface-secondary)!important;
  --color-background-composer-action-bar:var(--color-surface-secondary)!important;
- --color-background-composer-primary:var(--color-surface-elevated)!important;
+
  /* Buttons, segmented controls, icons, borders */
  --app-color-background-button-primary:var(--app-color-text-foreground)!important;
  --app-color-background-button-primary-hover:color-mix(in oklab, var(--app-color-text-foreground) 88%, var(--color-surface))!important;
@@ -204,6 +204,29 @@ html[data-cp-prism], html[data-cp-prism] [data-theme] {
  --app-color-background-button-tertiary-hover:color-mix(in oklab, var(--app-color-text-foreground) 10%, transparent)!important;
  --app-color-background-button-tertiary-active:color-mix(in oklab, var(--app-color-text-foreground) 16%, transparent)!important;
  --app-color-text-button-tertiary:var(--app-color-text-secondary)!important;
+ /* Native Codex controls also consume --color-* directly. Keep both sides paired. */
+ --color-background-composer-primary:var(--app-color-background-button-primary)!important;
+ --color-text-composer-primary:var(--app-color-text-button-primary)!important;
+ --color-background-primary-solid:var(--app-color-background-button-primary)!important;
+ --color-text-primary-solid:var(--app-color-text-button-primary)!important;
+ --color-background-neutral-solid:var(--app-color-background-button-primary)!important;
+ --color-text-neutral-solid:var(--app-color-text-button-primary)!important;
+ --color-background-accent-action:var(--app-color-background-button-primary)!important;
+ --color-text-accent-action:var(--app-color-text-button-primary)!important;
+ --color-text-primary-soft:var(--app-color-text-foreground)!important;
+ --color-text-primary-soft-alt:var(--app-color-text-foreground)!important;
+ --color-text-primary-surface:var(--app-color-text-foreground)!important;
+ --color-background-activity-control:var(--color-surface-tertiary)!important;
+ --color-text-activity-control:var(--app-color-text-secondary)!important;
+ --color-background-activity-control-hover:var(--app-color-background-button-primary-hover)!important;
+ --color-background-activity-stop-hover:var(--app-color-background-button-primary-active)!important;
+ --color-text-activity-control-active:var(--app-color-text-button-primary)!important;
+ --color-background-primary-solid-hover:var(--app-color-background-button-primary-hover)!important;
+ --color-background-primary-solid-active:var(--app-color-background-button-primary-active)!important;
+ --color-background-neutral-solid-hover:var(--app-color-background-button-primary-hover)!important;
+ --color-background-neutral-solid-active:var(--app-color-background-button-primary-active)!important;
+ --color-background-accent-action-hover:var(--app-color-background-button-primary-hover)!important;
+ --color-background-accent-action-active:var(--app-color-background-button-primary-active)!important;
  --color-background-mode-toggle-track:var(--color-surface-secondary)!important;
  --color-background-mode-toggle-selected:var(--color-surface-elevated)!important;
  --color-border-mode-toggle-selected:var(--color-border)!important;
@@ -295,6 +318,22 @@ html[data-cp-prism] [data-summary-panel-variant] button[class~="group/summary-pa
   color:var(--color-text)!important;
 }
 
+/* Keep the native actions, timestamp and Luma metrics at one opacity. */
+html[data-cp-prism] [data-response-update-host] {
+  & > .turn-action-controls {
+    --cp-footer-opacity:.6;
+    &:has([aria-haspopup="menu"][aria-expanded="true"]) {--cp-footer-opacity:1}
+    /* Codex also hides button contents when the native actions variable is zero. */
+    & > [class~="opacity-(--actions-opacity)"] {
+      --actions-opacity:var(--cp-footer-opacity)!important;
+    }
+    & > :is([class~="opacity-(--actions-opacity)"],.opacity-0,.cp-usage) {
+      opacity:var(--cp-footer-opacity)!important;
+    }
+  }
+  &:is(:hover,:focus-within) > .turn-action-controls {--cp-footer-opacity:1}
+}
+
 html[data-cp-prism] .cp-usage {
   display:inline-flex;align-items:center;flex-wrap:wrap;margin-inline-start:8px;
   font: 11.5px/1.65 var(--cp-font);font-variant-numeric:tabular-nums;
@@ -314,18 +353,35 @@ html[data-cp-prism] .cp-usage:is(:hover,:focus-visible){color:var(--color-text-l
 html[data-cp-wide-thread] main[data-app-shell-main-surface] .thread-scroll-container
 :is([data-thread-user-message-navigation-content],[data-thread-composer-backdrop]) {
   --cp-shift:var(--thread-wide-block-inline-shift,0px);
-  max-width:calc(100% - 2 * var(--cp-shift)) !important;
-  padding-inline:max(24px,calc(3% - .06 * var(--cp-shift))) !important;
+  /* Codex mounts its navigation rail only with >=48px outside the transcript.
+     Leave room for rounding and retain the original layout in small panes. */
+  --cp-available:calc(100% - 2 * var(--cp-shift));
+  --cp-gutter:clamp(0px, (var(--cp-available) - 420px) / 2, 50px);
+  max-width:calc(var(--cp-available) - 2 * var(--cp-gutter)) !important;
+  padding-inline:max(16px,calc(max(24px, .03 * var(--cp-available)) - var(--cp-gutter))) !important;
 }
 #cp-thread-width {-webkit-app-region:no-drag}
 
-/* Pair the voice waveform and its disc independently of the native light/dark mode. */
-html[data-cp-prism] #root [data-composer-surface-variant] button[data-composer-voice-start] {
-  color:var(--app-color-background-surface)!important;
-  background-color:var(--app-color-text-foreground)!important;
+/* The send arrow and voice waveform share a disc. Stop uses its own ring below. */
+html[data-cp-prism] :where(#root [data-composer-surface-variant]) button:is(.bg-composer-primary,[data-composer-voice-start]) {
+  color:var(--app-color-text-button-primary)!important;
+  background-color:var(--app-color-background-button-primary)!important;
   &:enabled:not([aria-disabled=true]):hover {background-color:var(--app-color-background-button-primary-hover)!important}
   &:enabled:not([aria-disabled=true]):active {background-color:var(--app-color-background-button-primary-active)!important}
   &:focus-visible {outline-color:var(--app-color-text-foreground)!important}
+}
+
+/* Avoid stacking native 40% opacity on already muted labels and icons. */
+html[data-cp-prism] :is(button,[role=button]):is(:disabled,[aria-disabled=true]) {
+  &:is(.bg-composer-primary,.bg-primary-solid,.bg-neutral-solid,[data-composer-voice-start]) {
+    background-color:var(--cp-action-disabled-bg)!important;
+    color:var(--cp-action-disabled-fg)!important;
+    box-shadow:inset 0 0 0 1px var(--cp-action-disabled-border)!important;
+    opacity:.78!important;
+  }
+  &:is(.text-tertiary,.text-secondary,.text-default):is([class~="disabled:opacity-40"],[class~="aria-disabled:opacity-40"]) {
+    opacity:.75!important;
+  }
 }
 
 /* Codex official-logo proximity prism border & generating stop-button ring. */
@@ -432,5 +488,45 @@ html[data-cp-still] #root [data-composer-surface-variant] :is([data-testid="stop
 @media (prefers-reduced-motion: reduce) {
   html[data-cp-prism] #root [data-composer-surface-variant] :is([data-testid="stop-button"],button[aria-label="停止"],button[aria-label^="停止生成"],button[aria-label="Stop"],button[aria-label^="Stop generating"])::before {
     animation: none !important;
+  }
+}
+
+/* The native spinner unmounts on completion. Keep the ring on the row
+   until opacity reaches zero, then discard its animation with display. */
+html[data-cp-prism] #root aside.app-shell-left-panel :is(
+  [data-app-action-sidebar-thread-row],
+  [data-app-action-sidebar-project-row][aria-expanded="false"]
+) {
+  &::after {
+    content: "";
+    display: none;
+    position: absolute;
+    /* Centre in the native 20px status slot after the 8px end padding. */
+    inset-inline-end: .625rem;
+    top: calc(50% - .5rem);
+    width: 1rem;
+    height: 1rem;
+    pointer-events: none;
+    background: var(--cp-codex-send-ring);
+    mask: radial-gradient(circle closest-side, transparent 20%, #0002 calc(66.67% - 1.8px), black calc(66.67% - 1.2px), black calc(66.67% - .3px), #0002 67%, transparent 95%);
+    opacity: 0;
+    transition: opacity 260ms ease-out, display 260ms allow-discrete;
+    animation: cp-orbit-spin 1.9s linear infinite;
+  }
+  &:is([data-sidebar-indicator="working"], [data-app-action-sidebar-project-row]):has([data-loading-indicator]) {
+    & [data-loading-indicator], & svg:has(+ [data-loading-indicator]) {
+      visibility: hidden;
+      animation: none !important;
+    }
+    &::after {
+      display: block;
+      opacity: 1;
+      @starting-style { opacity: 0; }
+    }
+  }
+  &:is(:hover, :focus-visible, :has(:focus-visible))::after { visibility: hidden; }
+  &:is(html[data-cp-still] *)::after { animation: none; transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    &::after { animation: none; transition: none; }
   }
 }
