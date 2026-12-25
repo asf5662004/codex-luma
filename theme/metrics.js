@@ -1,4 +1,7 @@
 // Per-turn footer. All response text stays inside the Codex page.
+function isFinalResponse(n){
+  return n.dataset.finalResponse==='true'||!!n.closest?.('[data-local-conversation-final-assistant="true"]')
+}
 function attachMetrics(opt,signal){
   const key=Symbol.for('local.reader.usage'),records=new Map()
   const selector='[data-response-update-thread][data-response-update-turn]'
@@ -65,9 +68,10 @@ function attachMetrics(opt,signal){
     const label=[],more=[]
     const a=m.answers?.find(v=>v.item===item)
     if(a){
-      const speed=(a.tokens*1000/a.ms).toFixed(1)+' tok/s'
+      const speed=(a.estimated?'≈ ':'')+(a.tokens*1000/a.ms).toFixed(1)+' tok/s'
       if(opt.statSpeed)label.push('正文 '+speed)
-      more.push('正文速度　'+speed,'正文　'+quantity(a.tokens,true)+' · '+(a.ms/1000).toFixed(3)+' 秒')
+      const estimated=a.estimated?'（估算）':''
+      more.push('正文速度'+estimated+'　'+speed,'正文'+estimated+'　'+quantity(a.tokens,true)+' · '+(a.ms/1000).toFixed(3)+' 秒')
     }else if(opt.statSpeed)more.push('缺少正文计时记录，未计算速度')
     if(m.first!=null){
       if(opt.statFirst)label.push('首字 '+time(m.first))
@@ -89,7 +93,7 @@ function attachMetrics(opt,signal){
     if(enabled())for(const n of nodes()){
       const row=n.querySelector('.turn-action-controls')
       const m=records.get(rowKey(n))
-      if(row&&n.dataset.finalResponse==='true'&&m&&(opt.statHistory||m.at>=since))keep.add(footer(row,m,n.dataset.responseUpdateItem))
+      if(row&&isFinalResponse(n)&&m&&(opt.statHistory||m.at>=since))keep.add(footer(row,m,n.dataset.responseUpdateItem))
     }
     for(const el of document.querySelectorAll('.cp-usage'))if(!keep.has(el))el.remove()
     if(owner&&(!owner.isConnected||!opt.statDetails))hide()
@@ -97,7 +101,7 @@ function attachMetrics(opt,signal){
   window[key]={
     request(){
       if((!enabled()&&!window[Symbol.for('local.luma.predictions')])||document.hidden)return null
-      const refs=nodes().filter(n=>n.dataset.finalResponse==='true'&&!records.has(rowKey(n)))
+      const refs=nodes().filter(n=>isFinalResponse(n)&&!records.has(rowKey(n)))
       if(!refs.length)return null
       const id=idOf(refs.at(-1))
       return {id,turns:[...new Set(refs.filter(n=>idOf(n)===id).map(turnOf))].reverse()}

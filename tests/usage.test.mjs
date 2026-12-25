@@ -20,6 +20,21 @@ test('Only the final answer contributes to text speed',()=>{
   assert.equal(rows.get('test').ms,70000)
 })
 
+test('New session records match the final AgentMessage and estimate its visible text',()=>{
+  const {emit,rows}=fixture()
+  emit('item_completed',{
+    started_at_ms:1000,completed_at_ms:2000,
+    item:{id:'commentary',type:'AgentMessage',content:[{type:'Text',text:'正在检查'}]}
+  })
+  const final='abcd中文'
+  emit('item_completed',{
+    started_at_ms:2000,completed_at_ms:4000,
+    item:{id:'final',type:'AgentMessage',content:[{type:'Text',text:final}]}
+  })
+  emit('task_complete',{last_agent_message:final,duration_ms:5000})
+  assert.deepEqual(rows.get('test').answers,[{item:'final',tokens:3,ms:2000,estimated:true}])
+})
+
 test('Repeated usage reports are counted once, missing timings stay absent',()=>{
   const {emit,rows}=fixture()
   const usage={input_tokens:200,output_tokens:110,reasoning_output_tokens:10}

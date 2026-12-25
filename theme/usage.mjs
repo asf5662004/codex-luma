@@ -8,6 +8,15 @@ const home=join(homedir(),'.codex')
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const count=n=>Number.isSafeInteger(n)&&n>=0
 const cache=new Map()
+function messageText(item){
+  if(Array.isArray(item?.content))return item.content.map(part=>typeof part?.text==='string'?part.text:'').join('')
+  return typeof item?.text==='string'?item.text:''
+}
+function estimateTokens(text){
+  let tokens=0
+  for(const char of text)tokens+=char.codePointAt(0)<128?.25:1
+  return Math.round(tokens)
+}
 function locate(id){
   const db=readdirSync(home).filter(f=>/^state_\d+\.sqlite$/.test(f)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).at(-1)
   if(!db||!uuid.test(id))return
@@ -36,11 +45,13 @@ export function record(state,event){
     t.input+=usage.input_tokens;t.output+=usage.output_tokens;t.reason+=usage.reasoning_output_tokens;t.calls++
   }
   if(!t||b.turn_id!==t.id)return
-  if(b.type==='item_completed'&&b.item?.type==='AgentMessage'&&b.item.phase==='final_answer'){
-    const {started_at_ms:start,completed_at_ms:end,content_token_count:tokens}=b
-    if(typeof b.item.id==='string'&&count(tokens)&&tokens>0&&count(start)&&start>0&&count(end)&&end>start){
-      t.answers??=[]
-      t.answers.push({item:b.item.id,tokens,ms:end-start})
+  if(b.type==='item_completed'&&b.item?.type==='AgentMessage'){
+    const {started_at_ms:start,completed_at_ms:end}=b
+    if(typeof b.item.id==='string'&&count(start)&&start>0&&count(end)&&end>start){
+      const tokens=count(b.content_token_count)&&b.content_token_count>0?b.content_token_count:
+        count(b.item.content_token_count)&&b.item.content_token_count>0?b.item.content_token_count:null
+      t.messages??=[]
+      t.messages.push({item:b.item.id,phase:b.item.phase,text:messageText(b.item),tokens,ms:end-start})
     }
     return
   }
@@ -53,7 +64,15 @@ export function record(state,event){
   if(t.calls&&!t.invalid&&t.output>=t.reason){
     Object.assign(row,{input:t.input,output:t.output,reason:t.reason,calls:t.calls})
   }
-  if(t.answers)row.answers=t.answers
+  const messages=t.messages??[]
+  let answer=messages.findLast(message=>message.phase==='final_answer')
+  if(!answer&&typeof b.last_agent_message==='string')answer=messages.findLast(message=>message.text===b.last_agent_message)
+  if(!answer&&messages.length===1)answer=messages[0]
+  if(answer){
+    const exact=answer.tokens
+    const tokens=exact??estimateTokens(answer.text)
+    if(tokens>0)row.answers=[{item:answer.item,tokens,ms:answer.ms,...(exact===null?{estimated:true}:{})}]
+  }
   state.rows.set(t.id,row)
 }
 export async function lookup(id,turns){

@@ -1,6 +1,7 @@
 // TOML parser: smol-toml 1.9.1, BSD-3-Clause (toml/LICENSE).
 import {execFileSync} from 'node:child_process'
 import toml from './toml/index.cjs'
+import {sortModels} from './model-sort.mjs'
 import {isDeepStrictEqual as equal} from 'node:util'
 import {readFileSync,writeFileSync,renameSync,unlinkSync,mkdirSync,existsSync,lstatSync,rmSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
@@ -79,7 +80,20 @@ export async function models(url,key){
   const data=(await res.json()).data
   const ids=[...new Set(data.map(x=>x.id).filter(x=>typeof x==='string'&&/^[\w./:-]{1,160}$/.test(x)))]
   if(!ids.length)throw Error('第三方 API 未返回可用模型')
-  return ids
+  return sortModels(ids)
+}
+function thirdPartyModel(entry,slug,priority){
+  const model={...entry,slug,display_name:entry?.display_name??slug,description:entry?.description??slug,visibility:'list',priority}
+  delete model.tool_mode
+  model.use_responses_lite=false
+  model.apply_patch_tool_type=null
+  return model
+}
+export function normalizeThirdPartyCatalog(data){
+  if(!Array.isArray(data?.models)||!data.models.length)return data
+  const slugs=data.models.map(model=>model?.slug).filter(slug=>typeof slug==='string')
+  const bySlug=new Map(data.models.map(model=>[model.slug,model]))
+  return {...data,models:sortModels(slugs).map((slug,index)=>thirdPartyModel(bySlug.get(slug),slug,100+index))}
 }
 export function catalog(root,ids){
   const known=new Map()
@@ -94,7 +108,7 @@ export function catalog(root,ids){
   }
   const first=known.values().next().value
   if(!first)throw Error('缺少模型目录模板，请检查 Codex 安装')
-  return JSON.stringify({models:ids.map((slug,i)=>({...known.get(slug)??{...first,slug,display_name:slug,description:slug},visibility:'list',priority:100+i}))},null,2)+'\n'
+  return JSON.stringify({models:sortModels(ids).map((slug,index)=>thirdPartyModel(known.get(slug)??{...first,slug,display_name:slug,description:slug},slug,100+index))},null,2)+'\n'
 }
 // Keep comments, unrelated providers and project settings. Reject unsupported layouts.
 export function rewrite(source,values,provider,exclude){
@@ -180,7 +194,7 @@ export function formState(root=home,defaults={}){
   let ids=[]
   if(saved)try{
     const list=JSON.parse(read(join(root,'model-catalog.json'))??'[]')
-    ids=(list.models??list).map(entry=>entry.slug).filter(id=>typeof id==='string')
+    ids=sortModels((list.models??list).map(entry=>entry.slug).filter(id=>typeof id==='string'))
   }catch{/* Missing or stale catalog is fetched on open. */}
   const first=state.mode==='official'&&!state.configured&&!state.model&&!!defaults.endpoint
   return {mode:state.mode,proxy:first||['legacy','proxy'].includes(state.mode),url,saved,ids,

@@ -1,11 +1,12 @@
 // Saved selections are private to Luma. Each Desktop launch pins one immutable revision.
 import {DatabaseSync} from 'node:sqlite'
 import {createHash,randomUUID} from 'node:crypto'
-import {existsSync,mkdirSync,readFileSync,writeFileSync,rmSync,readdirSync,chmodSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,writeFileSync,renameSync,rmSync,readdirSync,chmodSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import toml from './toml/index.cjs'
-import {home,formState,endpoint,catalog,ready as legacyReady} from './providers.mjs'
+import {sortModels} from './model-sort.mjs'
+import {home,formState,endpoint,catalog,normalizeThirdPartyCatalog,ready as legacyReady} from './providers.mjs'
 
 const directory=root=>join(root,'luma-routes')
 const read=file=>existsSync(file)?readFileSync(file,'utf8'):''
@@ -139,7 +140,7 @@ export function routeForm(root=home){
     const candidate=saved??input.external
     const fallback=input.legacy
     return {version,ready:!!saved,mode:saved?'proxy':fallback.mode,external:!saved&&!!input.external,
-      url:candidate?.url||(input.suggestedURL||fallback.url||''),model:candidate?.model??fallback.model??'',ids:saved?.ids??[],
+      url:candidate?.url||(input.suggestedURL||fallback.url||''),model:candidate?.model??fallback.model??'',ids:sortModels(saved?.ids??[]),
       saved:!!saved||(!input.external&&fallback.mode==='official'&&fallback.saved&&(!input.suggestedURL||input.suggestedURL===fallback.url)),blocked:false,
       selectedId:active?.id,good:recovery?revision(recovery,root).url:null,
       issue:active?'':input.issue||(row.chosen?'供应商配置已在外部修改，请重新确认。':'')}
@@ -150,6 +151,20 @@ export function routeKey(url,root=home){
   if(active&&active.url===endpoint(url))return read(join(active.dir,'cliproxyapi.key')).trim()
   if(!active&&input.legacy.saved&&input.legacy.url===endpoint(url))return read(join(root,'cliproxyapi.key')).trim()
   throw Error('新地址需要输入密钥')
+}
+function ensureNormalizedCatalog(route){
+  const file=join(route.dir,'model-catalog.json')
+  try{
+    const raw=readFileSync(file,'utf8')
+    const data=JSON.parse(raw)
+    if(!Array.isArray(data?.models)||!data.models.length)return
+    const next=normalizeThirdPartyCatalog(data)
+    const output=JSON.stringify(next,null,2)+'\n'
+    if(raw===output)return
+    const tmp=file+'.'+randomUUID()
+    try{writeFileSync(tmp,output,{flag:'wx',mode:0o600});renameSync(tmp,file)}
+    finally{rmSync(tmp,{force:true})}
+  }catch{}
 }
 export function selectRoute(action,expected,options={},root=home){
   const db=database(root,true)
@@ -162,7 +177,10 @@ export function selectRoute(action,expected,options={},root=home){
       const recovery=row.good===row.chosen?row.previous:row.good
       if(!recovery)throw Error('没有上次可用配置')
       next=revision(recovery,root)
-    }else if(action==='launch'&&active)next=active
+    }else if(action==='launch'&&active){
+      ensureNormalizedCatalog(active)
+      next=active
+    }
     else{
       const route=action==='adopt'?input.external:action==='launch'?input.old:options
       if(!route||action==='launch'&&row.chosen)throw Error('需要重新选择第三方 API')
