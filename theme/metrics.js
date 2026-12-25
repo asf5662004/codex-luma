@@ -1,6 +1,6 @@
 // Per-turn footer. All response text stays inside the Codex page.
 function attachMetrics(opt,signal){
-  const key=Symbol.for('local.reader.usage'),records=new Map(),samples=new WeakMap()
+  const key=Symbol.for('local.reader.usage'),records=new Map()
   const selector='[data-response-update-thread][data-response-update-turn]'
   const enabled=()=>opt.enabled&&(opt.statSpeed||opt.statFirst||opt.statOutput||opt.statTime)
   const stamp='local-reader-usage-since'
@@ -84,51 +84,115 @@ function attachMetrics(opt,signal){
     if(a)more.push('仅计最终正文，排除此前工具调用和等待。')
     return put(row,label.join('　·　'),more.join('\n'))
   }
-  function live(n){
-    const text=n.querySelector('[data-markdown-text-style=assistant-message]')?.textContent
-    if(!text)return
-    const now=performance.now()
-    let s=samples.get(n)
-    if(!s||s.id!==rowKey(n)||text.length<s.length||now-s.last>1200){
-      s={start:text.length,at:now,id:rowKey(n),last:now,length:text.length}
-      samples.set(n,s)
-    }
-    if(s.length!==text.length){
-      const delta=text.slice(s.start),ascii=delta.match(/[\x00-\x7f]/g)?.length||0
-      s.speed=(delta.length-ascii+ascii/4)*1000/Math.max(1,now-s.at)
-      s.length=text.length;s.last=now
-    }
-    if(now-s.last>1600||now-s.at<350||!s.speed)return
-    return put(n,'生成中　≈ '+s.speed.toFixed(1)+' tok/s','按本段可见文字增量估算，完成后用最终正文记录核算。')
-  }
   function render(){
     const keep=new Set()
     if(enabled())for(const n of nodes()){
       const row=n.querySelector('.turn-action-controls')
       const m=records.get(rowKey(n))
       if(row&&n.dataset.finalResponse==='true'&&m&&(opt.statHistory||m.at>=since))keep.add(footer(row,m,n.dataset.responseUpdateItem))
-      else if(opt.statSpeed&&!n.hasAttribute('data-completed-response-item')&&n.closest('[data-turn-transcript="live"]'))keep.add(live(n))
     }
     for(const el of document.querySelectorAll('.cp-usage'))if(!keep.has(el))el.remove()
     if(owner&&(!owner.isConnected||!opt.statDetails))hide()
   }
   window[key]={
     request(){
-      if(!enabled()||document.hidden)return null
+      if((!enabled()&&!window[Symbol.for('local.luma.predictions')])||document.hidden)return null
       const refs=nodes().filter(n=>n.dataset.finalResponse==='true'&&!records.has(rowKey(n)))
       if(!refs.length)return null
       const id=idOf(refs.at(-1))
       return {id,turns:[...new Set(refs.filter(n=>idOf(n)===id).map(turnOf))].reverse()}
     },
     receive(id,rows){
+      window[Symbol.for('local.luma.predictions')]?.completed(id,rows)
       for(const r of rows)records.set(id+'/'+r.id,r)
       render()
     }
   }
-  const timer=setInterval(()=>{if(!document.hidden&&opt.enabled&&opt.statSpeed&&document.querySelector('[data-turn-transcript="live"]'))render()},220)
+  attachLiveSpeed(opt,signal)
   signal.addEventListener('abort',()=>{
-    clearInterval(timer);hide();tip.remove();delete window[key]
+    hide();tip.remove();delete window[key]
     document.querySelectorAll('.cp-usage').forEach(el=>el.remove())
   },{once:true})
   return render
+}
+
+// Sample rendered text locally. Only the completed footer uses recorded token counts.
+function createLiveRate(){
+  let previous='',last=0,total=0,points=[]
+  return (text,now)=>{
+    if(!text||!previous||now-last>=1500||!text.startsWith(previous)){
+      points=[]
+      total=0
+      last=now
+    }else if(text.length>previous.length){
+      for(const char of text.slice(previous.length))total+=char.codePointAt(0)<128 ? .25 : 1
+      last=now
+    }
+    previous=text
+    points.push({at:now,total})
+    while(points.length>1&&points[1].at<=now-3000)points.shift()
+    const first=points[0],ms=now-first.at
+    return ms>=500&&total>first.total?(total-first.total)*1000/ms:null
+  }
+}
+
+function attachLiveSpeed(opt,signal){
+  const stopSelector='button[aria-label^="停止生成"],button[aria-label="停止"],button[aria-label="Stop"],button[aria-label^="Stop generating"],[data-testid="stop-button"]'
+  const badge=document.createElement('span')
+  badge.className='cp-live-speed'
+  badge.dataset.markdownCopy='exclude'
+  badge.title='按最近 3 秒新增的可见正文估算，完成后以正文统计为准'
+  let scope,turn,rate,painted,item,phase,phaseAt
+  function reset(){
+    scope=null
+    badge.remove()
+  }
+  function tick(){
+    if(!opt.enabled||!opt.statLive||document.hidden)return reset()
+    const stop=[...document.querySelectorAll('main [data-composer-surface-variant] :is('+stopSelector+')')].find(b=>b.offsetWidth)
+    const thread=stop?.closest('.thread-scroll-container')
+    const live=thread&&[...thread.querySelectorAll('[data-turn-transcript="live"]')].at(-1)
+    if(!live){
+      if(!scope)return
+      scope=null
+      badge.classList.remove('active')
+      if(!badge.getAnimations().length)badge.remove()
+      return
+    }
+    const now=performance.now()
+    const key=live.closest('[data-content-search-turn-key]')?.dataset.contentSearchTurnKey||live
+    if(thread!==scope||turn!==key){
+      reset()
+      scope=thread
+      turn=key
+      painted=-Infinity
+      item=phase=null
+      rate=createLiveRate()
+    }
+    const response=live.querySelector('[data-turn-response]')
+    const host=[...live.querySelectorAll('[data-response-update-host]:not([data-completed-response-item])')].at(-1)||response
+    const body=host?.querySelector('[data-markdown-text-style="assistant-message"]')
+    const id=host?.dataset.responseUpdateItem||host?.dataset.transcriptKey||host
+    if(item!==id){item=id;rate=createLiveRate()}
+    const text=body?.textContent||''
+    const speed=rate(text,now)
+    const running=response?.dataset.transcriptKey?.startsWith('activity-commands')
+    const state=text?'等待输出':running?'执行中':'思考中'
+    if(phase!==state){phase=state;phaseAt=now}
+    // Keep the label outside Markdown so it never enters the sample or copied text.
+    if(body){
+      if(body.nextElementSibling!==badge)body.after(badge)
+    }else if(badge.parentElement!==live)live.append(badge)
+    badge.classList.add('active')
+    if(now-painted<490&&badge.isConnected)return
+    painted=now
+    const seconds=Math.floor((now-phaseAt)/1000)
+    const label=speed?'≈ '+speed.toFixed(1)+' tok/s':text?state:state+' '+seconds+'s'
+    if(badge.textContent!==label)badge.textContent=label
+  }
+  badge.addEventListener('transitionend',()=>{if(!scope)badge.remove()})
+  const timer=setInterval(tick,250)
+  document.addEventListener('visibilitychange',tick,{signal})
+  signal.addEventListener('abort',()=>{clearInterval(timer);reset()},{once:true})
+  tick()
 }

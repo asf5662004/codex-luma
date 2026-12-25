@@ -3,7 +3,11 @@
 #define HELPER_PATH @"Contents/Library/LoginItems/Luma Helper.app"
 
 static inline NSUserDefaults *preferences(void) {
+#ifdef LUMA_DEV
+    return NSUserDefaults.standardUserDefaults;
+#else
     return [[NSUserDefaults alloc] initWithSuiteName:@"io.github.asf5662004.codex-luma.startup"];
+#endif
 }
 static inline NSArray<NSRunningApplication *> *helpers(NSURL *parent) {
     NSURL *url=[parent URLByAppendingPathComponent:HELPER_PATH];
@@ -22,5 +26,6 @@ static inline void openBundle(NSURL *url, NSArray *args, BOOL separate){
         if(error)dispatch_async(dispatch_get_main_queue(),^{[NSApp presentError:error];});
     }];
 }
+BOOL ensureHelper(NSURL *parent);
 void restoreHelper(void);
 int showStartupSettings(void);

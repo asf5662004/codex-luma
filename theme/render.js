@@ -1,14 +1,22 @@
 /* Codex Luma, 2026-12-15. Modified from RecursiveEcho/Codex Prism for scoped reading styles and visual controls. GPL-3.0-only. */
 (async (source,css,mountPanel,panelCSS)=>{
   const $=s=>document.querySelector(s)
-  if(!document.querySelector('main[data-app-shell-main-surface]') || location.protocol!=='app:' || window!==top) throw Error('外观仅适用于 Codex 主界面')
+  if((location.href!=='app://-/index.html' && location.href!=='app://-/index.html?restoreLastRoute=1') || window!==top) throw Error('外观仅适用于 Codex 主界面')
   const {image,version,...currentPrism}=source
   const defaults={...currentPrism,theme:'obsidian',followSystem:true,nightSidebar:100,enabled:true,motion:true,winter:false,camp:'gemini',habitat:'auto',typing:false,
     ambient:100,opacity:86.8,grain:28,exposure:112.5111,blur:source.blur,focalX:21,focalY:48,fit:'cover',
     sidebar:42.5,titlebar:100,composer:100,settings:47,font:'default',code:'jetbrains',ligatures:true,compact:false,
     wideThread:false,readLayout:true,readMeaning:true,readLead:true,readTable:true,
-    statSpeed:true,statFirst:true,statOutput:true,statTime:false,statDetails:true,statHistory:true,
+    statLive:true,statSpeed:true,statFirst:true,statOutput:true,statTime:false,statDetails:true,statHistory:true,
     bubble:true,smooth:false,textSize:15,width:406,wallpaper:true,custom:false,picker:'native',slider:false}
+  if(!$('#root main[data-app-shell-main-surface]')){
+    const controller=new AbortController()
+    const disposeKey=Symbol.for('local.reader.prism.dispose')
+    window[disposeKey]=()=>{controller.abort();delete window[disposeKey]}
+    await mountPanel({development:lumaDevelopment,setup:true,opt:{...defaults,version},defaults,
+      activeTheme:()=>defaults.theme,css:panelCSS,signal:controller.signal})
+    return
+  }
   const opt={...defaults,...JSON.parse(localStorage.getItem('local-reader-prism-v1')||'{}'),image,version}
   // Media selected in the panel stays in the private Electron profile.
   async function savedFile(value){
@@ -270,7 +278,7 @@
       renderMetrics()
       const main=[...document.querySelectorAll('main[data-app-shell-main-surface]')].find(el=>el.clientWidth>0)
       if (!main) {friends.hidden=true;return}
-      const conversation=!!main.querySelector('.thread-scroll-container')?.clientHeight
+      const conversation=[...main.querySelectorAll('.thread-scroll-container')].some(el=>el.clientHeight>0)
       const input=[...main.querySelectorAll('[data-composer-surface-variant],[data-thread-composer-backdrop] aside')].find(n=>n.clientWidth>200)
       const changed=surface!==main||thread!==conversation
       if(surface!==main || composer!==input){

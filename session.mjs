@@ -36,6 +36,7 @@ async function monitor(port,appPid,start){
   writeFileSync(stateFile,token,{flag:'wx',mode:0o600})
   const active=()=>{try{return read(stateFile)===token&&read('.port')===port}catch{return false}}
   let session,timer,resume,dirty=false,stopped=false
+  const dev=(await import('./scripts/dev-route.mjs')).devPanel(appPid,()=>session)
   function wake(){
     dirty=true
     if(resume)resume()
@@ -85,7 +86,7 @@ async function monitor(port,appPid,start){
           try{
             await bindUpgrade(session,()=>{
               if(!updating)pendingUpgrade=requestUpgrade()
-            },installed?settings:undefined)
+            },installed?settings:undefined,dev?.action)
           }catch{report('升级按钮连接失败，阅读增强继续运行')}
           try{await session.send('Page.enable')}catch{/* 旧版客户端仍可定时检查 */}
         }
@@ -94,6 +95,7 @@ async function monitor(port,appPid,start){
         try{
           result+=' · '+await ensureVisual(session)
           await showUpgrade(session,notice,updating)
+          await dev?.paint()
         }catch(error){
           result+=' · 主题未加载 '+error.message.slice(0,100)
         }

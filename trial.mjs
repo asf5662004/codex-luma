@@ -1,7 +1,7 @@
 import {app,owner,version,clientPid,identity} from './runtime.mjs'
 import {execFileSync} from 'node:child_process'
 import {createServer} from 'node:net'
-import {writeFileSync,appendFileSync,readFileSync,unlinkSync} from 'node:fs'
+import {writeFileSync,appendFileSync,readFileSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
 import {state,logFile,resource} from './paths.mjs'
 process.chdir(state)
@@ -27,10 +27,6 @@ async function freePort(){
   await new Promise(ok=>server.close(ok))
   return port
 }
-function normal(){
-  if(!pid()) cmd('/usr/bin/open',[app])
-  try{unlinkSync('.port')}catch{}
-}
 const mode=process.argv[2]
 const original=pid()
 if(mode==='preflight'){
@@ -42,12 +38,7 @@ if(!['start','return'].includes(mode))throw Error('参数不正确')
 let launched,launchedIdentity,port
 try{
   if(mode==='return'){
-    const expected=original&&identity(original)
-    port=readFileSync('.port','utf8').trim()
-    if(!original||owner(port)!==original)throw Error('当前不是本工具试用进程')
-    await quit(original,expected)
-    normal()
-    log('已退出试用进程并请求正常启动')
+    throw Error('不支持恢复原版启动')
   }else{
     const release=version()
     if(original){
@@ -58,13 +49,19 @@ try{
         if(!attached)log('主进程 '+original+' 与监听进程 '+bound+' 不匹配')
       }catch(e){log('连接检查失败。'+e.message)}
       if(!attached)throw Error('普通客户端仍在运行。为避免中断任务，请保存工作并完全退出后再打开「启动增强」。')
+      const routing=await import('./scripts/dev-route.mjs')
+      if(!routing.activeRoute(original))
+        throw Error('当前客户端未启用 第三方 API 保护。请保存任务并完全退出客户端，再启动 Luma。')
       console.log(cmd(process.execPath,[resource('session.mjs'),'on']))
       process.exit(0)
     }
+    const routing=await import('./scripts/dev-route.mjs')
+    const route=routing.protectedMode()?routing:null
+    const extra=route?route.launchOptions():[]
     port=await freePort()
     writeFileSync('.port',port,{mode:0o600})
     log('客户端 '+release+'，增强启动，回环端口 '+port)
-    cmd('/usr/bin/open',['-na',app,'--args','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port])
+    cmd('/usr/bin/open',['-na',app,...extra,'--args','--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port])
     let ready=false
     for(let i=0;i<30;i++){
       await wait(1000)
@@ -78,6 +75,14 @@ try{
       if(ready)break
     }
     if(!ready)throw Error('未能确认调试进程')
+    if(route){
+      for(let i=0;i<20&&!route.activeRoute(launched);i++)await wait(500)
+      const running=route.runningRoute(launched)
+      const expected=extra.find(arg=>arg.startsWith('LUMA_ROUTE_ID='))?.split('=')[1]
+      if(!running||running.id!==expected)throw Error('未确认本次启动选择的第三方 API，停止启动')
+      const {markLoaded}=await import('./scripts/route-profiles.mjs')
+      markLoaded(running.id)
+    }
     log(cmd(process.execPath,[resource('session.mjs'),'on']))
     log('请打开已有最终回复的对话。完全退出客户端即可结束增强会话。')
   }
@@ -87,8 +92,7 @@ try{
   try{
     if(launched && pid()===launched && cmd('/bin/ps',['-p',launched,'-o','args=']).split(/\s+/).includes('--remote-debugging-port='+port)){
       await quit(launched,launchedIdentity)
-      normal()
-      log('已退出临时进程并请求普通启动')
+      log('启动失败，未回退到普通模式')
     }else if(launched&&!pid()){log('客户端已退出，未重新拉起')}
     else log('没有强制退出。若仍处于调试状态，请完全退出后正常打开客户端。')
   }catch{log('自动恢复未确认，请完全退出后正常打开客户端。')}

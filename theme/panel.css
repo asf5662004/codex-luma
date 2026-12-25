@@ -63,3 +63,29 @@ footer a{color:var(--ink);text-decoration:none}footer a:hover{text-decoration:un
 #upgrade{padding:4px 9px;color:var(--accent);font-size:12px;white-space:nowrap}
 #upgrade-status:not(:empty){margin:0 20px 12px;color:var(--accent);font-size:12px}
 @media(max-width:380px){header{padding-inline:12px;gap:5px}header strong{font-size:15px}}
+#provider-form .actions{margin-bottom:10px}
+#provider-fields>label,#key-row{display:grid;grid-template-columns:4em minmax(0,1fr);align-items:center;gap:8px;font-size:12px}
+#provider-fields input,#provider-model{flex:1;max-width:none;min-width:0;font:inherit;border:1px solid var(--line);border-radius:8px;background:#0002;padding:8px;cursor:text}
+#provider-fields input::placeholder{color:var(--muted)}
+#provider-fields input:disabled{cursor:default}
+#provider-model{cursor:pointer}
+#provider-form button{font-size:13px}
+#provider-form .provider-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:13px}
+#provider-info{color:var(--muted);font-size:12px}
+#provider-form #provider-refresh{font-size:19px;line-height:20px;padding:4px 8px}
+#provider-save{width:100%;background:var(--accent);color:#302014;font-weight:600;margin-bottom:6px}
+#provider-form summary{cursor:pointer;color:var(--muted);font-size:12px;padding:10px 0}
+#provider-form p:empty{display:none}
+#provider-form .provider-error{color:#ffab99}
+
+#key-row{min-height:48px;border-bottom:1px solid #ffffff0f}
+#key-row label{min-height:0;border:0;font:inherit;white-space:nowrap}
+#key-field{position:relative;display:flex;align-items:center;flex:1;min-width:0}
+#key-field #provider-key{padding-right:66px}
+#key-field button{position:absolute;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--muted)}
+#key-field button:hover:not(:disabled){background:var(--glass);color:var(--ink)}
+#provider-view{right:33px}
+#provider-copy{right:3px}
+#key-field svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#provider-key[type=password]~button .slash{display:none}
+#provider-key[placeholder="********"]::placeholder{color:var(--ink);letter-spacing:2px}

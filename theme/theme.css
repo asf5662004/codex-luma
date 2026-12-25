@@ -65,6 +65,7 @@ html[data-cp-prism] {
   & #root,& :is([data-app-shell-frame],[data-app-shell-surface-backing],main[data-app-shell-main-surface],[data-app-shell-main-pane],[data-app-shell-workspace],.thread-scroll-container,[data-thread-scroll-footer],[data-thread-composer-backdrop],.thread-composer-column,[data-app-shell-fade]) {background:transparent!important;box-shadow:none!important}
   & [data-app-shell-frame] {--app-shell-content-fade:none;--app-shell-sidebar-docked-background:transparent;--app-shell-panel-background:rgb(var(--cp-glass) / .51)}
   & main[data-app-shell-main-surface] {border-color:transparent!important;color:var(--color-text)}
+  & [data-app-shell-surface-backing]::before {background:transparent!important}
   & [data-app-shell-surface-backing]::after {box-shadow:none!important}
   & :is([data-app-shell-surface-backing],[data-app-shell-main-pane],main[data-app-shell-main-surface],[data-app-shell-fade]) {border-start-start-radius:0!important;border-end-start-radius:0!important;border-top-left-radius:0!important;border-bottom-left-radius:0!important}
   & [data-settings-panel] {
@@ -529,4 +530,26 @@ html[data-cp-prism] #root aside.app-shell-left-panel :is(
   @media (prefers-reduced-motion: reduce) {
     &::after { animation: none; transition: none; }
   }
+}
+
+html[data-cp-prism] .cp-live-speed {
+  display: block;
+  width: fit-content;
+  margin-block-start: 4px;
+  color: var(--color-text-secondary);
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+  &.active {
+    opacity: 1;
+    @starting-style { opacity: 0; }
+  }
+}
+html[data-cp-still] .cp-live-speed { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-cp-prism] .cp-live-speed { transition: none; }
 }

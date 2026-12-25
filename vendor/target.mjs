@@ -10,7 +10,7 @@ export function classifyCodexTarget(target) {
     return "unknown";
   }
   if (type !== "page" || typeof value !== "string") return "unknown";
-  if (value === EXACT_MAIN_URL) return "main";
+  if (value === EXACT_MAIN_URL || value === EXACT_MAIN_URL + "?restoreLastRoute=1") return "main";
   if (value.includes("#")) return "unknown";
 
   let url;

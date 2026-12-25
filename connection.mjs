@@ -26,7 +26,7 @@ export async function connect(port,pid) {
       })
     },
     async evaluate(code){
-      const expression='(()=>{if(location.href!=="app://-/index.html")throw Error("页面已切换");return '+code+'})()'
+      const expression='(()=>{if(location.href!=="app://-/index.html"&&location.href!=="app://-/index.html?restoreLastRoute=1")throw Error("页面已切换");return '+code+'})()'
       const data=await connection.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})
       if(data.exceptionDetails)throw Error(data.exceptionDetails.exception?.description?.split('\n')[0]||'客户端执行失败')
       if(typeof data.result?.value!=='string')throw Error('未收到预期结果')

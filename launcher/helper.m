@@ -62,7 +62,6 @@ static NSArray<NSRunningApplication *> *clients(void){
 @property(strong) NSStatusItem *item;
 @property(strong) NSURL *parent;
 @property(strong) NSRunningApplication *seen;
-@property BOOL skip;
 @property(strong) NSRunningApplication *pending;
 @property(strong) NSAlert *prompt;
 @property(strong) NSTimer *deadline;
@@ -73,10 +72,19 @@ static NSArray<NSRunningApplication *> *clients(void){
     NSURL *url=NSBundle.mainBundle.bundleURL;
     for(int i=0;i<4;i++)url=url.URLByDeletingLastPathComponent;
     self.parent=url;
-    if(![[NSBundle bundleWithURL:url].bundleIdentifier isEqual:@"io.github.asf5662004.codex-luma"]){[NSApp terminate:nil];return;}
+#ifdef LUMA_DEV
+    NSString *parentID=@"io.github.asf5662004.codex-luma.dev";
+#else
+    NSString *parentID=@"io.github.asf5662004.codex-luma";
+#endif
+    if(![[NSBundle bundleWithURL:url].bundleIdentifier isEqual:parentID]){[NSApp terminate:nil];return;}
     self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     self.item.button.image=[NSImage imageWithSystemSymbolName:@"sparkles" accessibilityDescription:@"Codex Luma"];
+#ifdef LUMA_DEV
+    self.item.button.toolTip=@"Codex Luma · DEV";
+#else
     self.item.button.toolTip=@"Codex Luma";
+#endif
     NSMenu *menu=[NSMenu new];
     menu.delegate=self;
     self.item.menu=menu;
@@ -90,14 +98,25 @@ static NSArray<NSRunningApplication *> *clients(void){
     [menu addItemWithTitle:[@"Codex Luma · " stringByAppendingString:status] action:nil keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"打开 Codex" action:@selector(start:) keyEquivalent:@""].target=self;
-    [menu addItemWithTitle:self.skip?@"取消下次使用原版":@"下次使用原版" action:@selector(skipOnce:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:@"登录账号…" action:@selector(account:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:@"第三方 API…" action:@selector(provider:) keyEquivalent:@""].target=self;
+    [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:enabled?@"暂停自动加载":@"恢复自动加载" action:@selector(toggle:) keyEquivalent:@""].target=self;
+#ifdef LUMA_DEV
+    [menu addItemWithTitle:[preferences() boolForKey:@"ask"]?@"从助手直接加载开发版":@"从助手启动也询问" action:@selector(toggleAsk:) keyEquivalent:@""].target=self;
+#else
     [menu addItemWithTitle:@"启动设置…" action:@selector(settings:) keyEquivalent:@""].target=self;
+#endif
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"退出助手" action:@selector(terminate:) keyEquivalent:@""].target=NSApp;
 }
+#ifdef LUMA_DEV
+- (void)toggleAsk:(id)sender{[preferences() setBool:![preferences() boolForKey:@"ask"] forKey:@"ask"];}
+#else
 - (void)settings:(id)sender{openBundle(self.parent,@[@"--settings"],YES);}
-- (void)skipOnce:(id)sender{self.skip=!self.skip;}
+#endif
+- (void)account:(id)sender{openBundle(self.parent,@[@"--account"],YES);}
+- (void)provider:(id)sender{openBundle(self.parent,@[@"--provider"],YES);}
 - (void)toggle:(id)sender{
     NSUserDefaults *prefs=preferences();
     [prefs setBool:![prefs boolForKey:@"enabled"] forKey:@"enabled"];
@@ -110,11 +129,7 @@ static NSArray<NSRunningApplication *> *clients(void){
         else [self.pending activateWithOptions:0];
         return;
     }
-    NSRunningApplication *running=clients().firstObject;
-    if(running){[running activateWithOptions:0];return;}
-    if(self.skip||![preferences() boolForKey:@"enabled"]||[preferences() boolForKey:@"ask"]){
-        openBundle([NSURL fileURLWithPath:@"/Applications/ChatGPT.app"],@[],NO);
-    }else openBundle(self.parent,@[],YES);
+    [self openEnhanced];
 }
 - (BOOL)canSwitch:(NSRunningApplication *)app{
     return foregroundUser() && [preferences() boolForKey:@"enabled"] &&
@@ -149,7 +164,11 @@ static NSArray<NSRunningApplication *> *clients(void){
 - (BOOL)askForRestart:(NSRunningApplication *)app{
     NSAlert *alert=[NSAlert new];
     alert.icon=[NSImage imageNamed:@"Enhanced"];
+#ifdef LUMA_DEV
+    alert.messageText=@"重启 Codex 并加载 Luma 开发版？";
+#else
     alert.messageText=@"重启 Codex 并加载 Luma？";
+#endif
     alert.informativeText=@"请先保存工作。此次打开的文件、链接或未发送的内容可能无法恢复。";
     [alert addButtonWithTitle:@"保持原版"];
     NSButton *restart=[alert addButtonWithTitle:@"重启并加载"];
@@ -200,7 +219,6 @@ static NSArray<NSRunningApplication *> *clients(void){
         [self clearPending];
     }
     self.seen=app;
-    if(self.skip){self.skip=NO;return;}
     if(![self canSwitch:app])return;
     self.pending=app;
     if(![self askForRestart:app]||![self canSwitch:app]){

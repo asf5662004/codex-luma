@@ -3,6 +3,7 @@
 #import "update.h"
 #import "assistant.h"
 #endif
+#import "account.h"
 int main(int argc,const char **argv){
  @autoreleasepool {
   [NSApplication sharedApplication];
@@ -21,6 +22,14 @@ int main(int argc,const char **argv){
   BOOL preflight=NO;
   NSString *dir=[NSBundle.mainBundle objectForInfoDictionaryKey:@"LumaSourcePath"];
 #endif
+  if(!preflight && !accountFlow(dir,argc==2?@(argv[1]):@"")){
+#ifdef STANDALONE
+    ensureHelper(NSBundle.mainBundle.bundleURL);
+#endif
+    return 0;
+  }
+retryLaunch:
+  ;
   NSString *node=@"/Applications/ChatGPT.app/Contents/Resources/node";
   NSString *message=nil;
   NSFileManager *fm=NSFileManager.defaultManager;
@@ -41,10 +50,8 @@ int main(int argc,const char **argv){
     if(preflight){fputs(log.UTF8String,stdout);return p.terminationStatus;}
     if (p.terminationStatus!=0)message=log.length?log:@"请查看Codex Luma的实机验证记录。";
     else {
-     NSTask *show=[NSTask new];show.executableURL=[NSURL fileURLWithPath:@"/usr/bin/open"];
-     show.arguments=@[@"/Applications/ChatGPT.app"];
-     if([show launchAndReturnError:&err]) [show waitUntilExit];
-     else message=err.localizedDescription;
+     for(NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"])
+       [app activateWithOptions:0];
      if (!message) {
 #ifdef STANDALONE
       restoreHelper();
@@ -60,6 +67,18 @@ int main(int argc,const char **argv){
   }
   if(preflight){fprintf(stderr,"%s\n",message.UTF8String);return 1;}
   [NSApp activateIgnoringOtherApps:YES];
-  NSAlert *alert=[NSAlert new];alert.messageText=@"Codex Luma未能启动";alert.informativeText=message;[alert addButtonWithTitle:@"知道了"];[alert runModal];return 1;
+  NSDictionary *state=accountRequest(dir,@{@"action":@"state"});
+  NSMutableArray *buttons=[@[@"重试",@"配置第三方 API"] mutableCopy];
+  if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:@"恢复上次可用配置"];
+  [buttons addObject:@"关闭"];
+  NSModalResponse choice=[dialog(@"Codex Luma 未能启动",message,buttons) runModal];
+  if(choice==NSAlertFirstButtonReturn)goto retryLaunch;
+  if(choice==NSAlertSecondButtonReturn&&accountFlow(dir,@"--provider"))goto retryLaunch;
+  if(choice==NSAlertThirdButtonReturn&&buttons.count==4){
+      NSDictionary *result=accountRequest(dir,@{@"action":@"restore",@"version":state[@"version"]});
+      if([result[@"saved"] boolValue])goto retryLaunch;
+      [dialog(@"恢复未完成",result[@"error"],@[@"关闭"]) runModal];
+  }
+  return 1;
  }
 }

@@ -1,7 +1,7 @@
 #import "assistant.h"
 #import <ServiceManagement/ServiceManagement.h>
 
-static BOOL ensureHelper(NSURL *parent){
+BOOL ensureHelper(NSURL *parent){
     if(helpers(parent).count)return YES;
     NSTask *task=[NSTask new];
     task.executableURL=[NSURL fileURLWithPath:@"/usr/bin/open"];
@@ -27,6 +27,7 @@ void restoreHelper(void){
         [prefs setBool:YES forKey:@"introduced"];
         [prefs synchronize];
         showStartupSettings();
+        if(![prefs objectForKey:@"enabled"])ensureHelper(NSBundle.mainBundle.bundleURL);
     }else if([prefs boolForKey:@"enabled"])ensureHelper(NSBundle.mainBundle.bundleURL);
 }
 

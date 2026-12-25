@@ -35,3 +35,7 @@ npm run verify:release -- test
 | LUMA_ED_KEY | 与正式公钥匹配的 Sparkle 私钥，使用 Sparkle 导出格式 |
 
 发布草稿时核对附件与标签对应，确保 GitHub 可下载同标签完整源码及许可证。公开后将该版设为最新正式版，验证 `https://github.com/asf5662004/codex-luma/releases/latest/download/appcast.xml` 及其中 ZIP 地址均可匿名下载。若发现问题，先恢复到上一份已验证的更新清单，已升级用户需要发布更高版本修复。
+
+## 第三方 API
+
+所有用户使用同一份 GitHub 发布包。安装包不预置服务地址、默认模型或 API Key。首次使用时，在「第三方 API」填写兼容 OpenAI Responses API 的 HTTPS 服务地址和 API Key，获取模型并保存。ChatGPT 登录可选，不作为模型调用的备用通道。

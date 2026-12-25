@@ -1,0 +1,61 @@
+#!/bin/zsh -f
+set -eu
+# Desktop supplies feature flags and per-plugin MCP switches via -c.
+allowed='^(features\.[A-Za-z0-9_-]+|plugins\.[A-Za-z0-9_@-]+\.mcp_servers\.[A-Za-z0-9_-]+\.enabled)=(true|false)$'
+config=0
+for arg in "$@"; do
+  if (( config )); then
+    [[ "$arg" =~ $allowed ]] || exit 64
+    config=0
+    continue
+  fi
+  case "$arg" in
+    (-c|--config) config=1;;
+    (-c*|--config*|--profile*|-p*|--oss*|*model_provider*|*base_url*) exit 64;;
+  esac
+done
+(( !config )) || exit 64
+home=${CODEX_HOME:-$HOME/.codex}
+route_dir=$home
+route_args=()
+provider=cliproxyapi
+credential=LUMA_CLIPROXY_KEY
+if [[ -n ${LUMA_ROUTE_ID:-} ]]; then
+  [[ "$LUMA_ROUTE_ID" =~ '^[a-f0-9-]{36}$' ]] || exit 78
+  route_dir="$home/luma-routes/$LUMA_ROUTE_ID"
+  credential="LUMA_ROUTE_KEY_${LUMA_ROUTE_ID//-/_}"
+  record="$route_dir/route.json"
+  base=$(/usr/bin/plutil -extract url raw "$record")
+  model=$(/usr/bin/plutil -extract model raw "$record")
+  provider=$(/usr/bin/plutil -extract provider raw "$record")
+  [[ "$provider" =~ '^[a-zA-Z0-9_-]+$' ]] || exit 78
+  exclude=$(/Applications/ChatGPT.app/Contents/Resources/node "${0:A:h}/route-profiles.mjs") || exit 78
+  route_args+=(-c "shell_environment_policy.exclude=$exclude")
+  route_args+=(-c "model=\"$model\"" -c "model_catalog_json=\"$route_dir/model-catalog.json\"")
+  route_args+=(-c "model_providers.$provider.name=\"Third-party API\"" -c "model_providers.$provider.wire_api=\"responses\"")
+else
+  base=$(/usr/bin/plutil -extract endpoint raw "$home/luma-provider.json")
+fi
+[[ -s "$route_dir/model-catalog.json" && -s "$route_dir/cliproxyapi.key" ]] || exit 78
+secret="$(<"$route_dir/cliproxyapi.key")"
+[[ -n "$secret" && "$secret" != *[[:space:]]* ]] || exit 78
+export "$credential=$secret"
+unset secret
+[[ "$base" == https://* ]] || exit 78
+# Expose ChatGPT identity to app-server only when logged in. Inference still uses env_key.
+auth=false
+if [[ -r "$home/auth.json" && $(/usr/bin/plutil -extract auth_mode raw "$home/auth.json" 2>/dev/null) == chatgpt ]] &&
+   /usr/bin/plutil -extract tokens.access_token raw -expect string "$home/auth.json" 2>/dev/null | /usr/bin/grep -q .; then
+  auth=true
+fi
+unset OPENAI_API_KEY OPENAI_BASE_URL
+route_args+=(-c "model_providers.$provider.base_url=\"$base\"" -c "model_providers.$provider.env_key=\"$credential\"" -c "model_providers.$provider.requires_openai_auth=$auth")
+if [[ "$provider" == cliproxyapi ]]; then
+  route_args+=(-c 'model_providers.luma_cliproxyapi.name="Third-party API"' -c 'model_providers.luma_cliproxyapi.wire_api="responses"'
+    -c "model_providers.luma_cliproxyapi.base_url=\"$base\"" -c "model_providers.luma_cliproxyapi.env_key=\"$credential\"" -c "model_providers.luma_cliproxyapi.requires_openai_auth=$auth")
+fi
+exec /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex \
+  -c "model_provider=\"$provider\"" "${route_args[@]}" \
+  -c 'openai_base_url="file:///dev/null"' \
+  -c 'experimental_realtime_ws_base_url="http://127.0.0.1:0/v1"' \
+  -c 'experimental_realtime_webrtc_call_base_url="http://127.0.0.1:0/v1"' "$@"
