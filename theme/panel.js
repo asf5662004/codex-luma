@@ -18,7 +18,7 @@
     <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
       <div id="grip" title="拖动调整面板宽度"></div>
-      <header>${glyph}<strong>Codex Luma</strong><small>${versionLabel}</small><button id="upgrade" disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
+      <header>${glyph}<strong>Codex Luma</strong><small>${versionLabel}</small><button id="upgrade" hidden disabled>升级</button><button id="close" aria-label="关闭面板">×</button></header>
       <div id="upgrade-status" role="status"></div>
       <nav>${tabs.map((label,i)=>`<button data-tab="${i}">${label}</button>`).join('')}</nav>
       <div id="content">
@@ -110,11 +110,12 @@
           <p id="provider-impact"></p>
           <label>登录或保存后自动重启 Codex<input id="provider-restart" type="checkbox" role="switch" checked></label>
           <button id="provider-save" disabled>保存配置</button>
-          <button id="provider-reload">重新加载设置</button>
           <button id="provider-adopt" hidden>沿用当前外部配置</button>
-          <button id="provider-restore" hidden>恢复上次可用配置</button>
           <p id="dev-notice" role="status"></p>
-          <div class="provider-row"><span id="dev-account">正在读取账号…</span><button id="provider-account" disabled>登录</button></div>
+          <div id="provider-account-box">
+            <div class="provider-row"><span id="dev-account">正在读取账号…</span><button id="provider-account" disabled>登录</button></div>
+            <p id="account-hint">可选。用于启用 Codex 账号功能（如 Skydive 页面、新聊天与账号同步）；模型对话仍只走第三方 API，不消耗 ChatGPT 额度，官方额度用完也不影响使用。</p>
+          </div>
           <label>回复后自动建议下一句<input id="prediction-switch" type="checkbox" role="switch" disabled></label>
           <p id="dev-prediction" role="status">正在读取预测设置…</p>
           <details><summary>高级设置与诊断</summary>
@@ -125,7 +126,7 @@
       </div>
       <footer><div><a href="https://github.com/asf5662004/codex-luma" target="_blank" rel="noopener noreferrer">@asf5662004</a> · <button id="about" aria-expanded="false" aria-controls="credits">关于与许可</button><br><span id="saved" role="status">本机自动保存 · GPL-3.0</span></div><button id="reset">恢复默认</button></footer>
       <div id="credits" hidden>
-        <strong>Codex Luma ${versionLabel}</strong>
+        <div class="credits-head"><strong>Codex Luma ${versionLabel}</strong><button id="check-update" type="button">检查更新</button></div>
         <p>由 @asf5662004 独立维护。2026-12-15 修改了阅读排版、配色、设置面板和性能统计。与 OpenAI 或上游作者无官方关联。</p>
         <p>基于 <a href="https://github.com/RecursiveEcho/codex-obsidian-prism" target="_blank" rel="noopener noreferrer">Codex Prism · RecursiveEcho</a>，原作 <a href="https://github.com/RMvdesi/obsidian-prism" target="_blank" rel="noopener noreferrer">Obsidian Prism · © 2026 RMvdesi</a>。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。</p>
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
@@ -147,9 +148,7 @@
   function controls(){
     const allowed=!busy&&!initial.blocked
     const ready=!!url.value.trim()&&(reusable()||!!secret.value.trim())
-    for(const kind of ['adopt','restore','reload'])$('#provider-'+kind).disabled=busy
-    $('#provider-restore').hidden=!initial.good
-    if(initial.good)$('#provider-restore').textContent='恢复上次可用配置 · '+initial.good
+    $('#provider-adopt').disabled=busy
     $('#provider-adopt').hidden=!initial.external
     url.disabled=!allowed
     secret.disabled=!allowed
@@ -196,7 +195,7 @@
     if(kind==='save')notice.textContent='正在保存…'
     controls()
     const payload={kind,id:++seq,version:initial.version}
-    if(['login','save','adopt','restore'].includes(kind))payload.restart=$('#provider-restart').checked
+    if(['login','save','adopt'].includes(kind))payload.restart=$('#provider-restart').checked
     if(kind==='reveal'||kind==='copy'){
       revealing=kind==='reveal'
       payload.url=url.value.trim()
@@ -222,7 +221,7 @@
   }
   form.connect=(state,send)=>{
     initial=state;sendRequest=send;busy=false
-    form.prepend(account.parentElement)
+    form.prepend($('#provider-account-box'))
     submit.after($('#dev-route'))
     loadSettings()
   }
@@ -253,9 +252,7 @@
     }
     controls()
   }
-  for(const kind of ['reload','restore','adopt']){
-    $('#provider-'+kind).onclick=e=>{if(e.isTrusted)request(kind)}
-  }
+  $('#provider-adopt').onclick=e=>{if(e.isTrusted)request('adopt')}
   url.oninput=e=>{
     if(!e.isTrusted)return
     resetKey()

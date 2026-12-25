@@ -40,6 +40,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       const entry=$('#cp-header-entry'),icon=entry.shadowRoot.querySelector('button')
       check(entry.nextElementSibling===$('[data-control-group]')&&entry.previousElementSibling.textContent==='续订'&&fallback.hidden,'位置')
       check(icon.offsetWidth===32&&icon.offsetHeight===32&&icon.querySelector('svg').getBoundingClientRect().width===20&&!icon.textContent.trim(),'图标尺寸')
+      check(Math.abs(icon.getBoundingClientRect().top-entry.getBoundingClientRect().top)<1&&Math.abs(icon.getBoundingClientRect().left-entry.getBoundingClientRect().left)<1,'图标对齐')
       check(model.getBoundingClientRect().left===left,'原控件位置')
       icon.click()
       check(!drawer.hidden&&icon.ariaExpanded==='true','打开')

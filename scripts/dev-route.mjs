@@ -6,6 +6,7 @@ import {routeForm as settings,revision,selectRoute} from './route-profiles.mjs'
 import {configure} from './provider-settings.mjs'
 import {installed,resource} from '../paths.mjs'
 import {mountPredictions,suggestion} from './dev-predictions.mjs'
+import {mountQuotaGuard,sanitizeRateLimit} from './quota-guard.mjs'
 import {inspectSkydive} from './skydive.mjs'
 
 const home=process.env.CODEX_HOME||join(homedir(),'.codex')
@@ -97,6 +98,10 @@ export function devPanel(pid,current){
       root.querySelector('#dev-route').textContent=${JSON.stringify(route)}
       if(setup)return 'ready'
       root.querySelector('#dev-gate').textContent='Skydive 页面开关 · '+(report.status==='无法判断'?'待确认':report.value?'已开启':'已关闭')
+      const quotaKey=Symbol.for('local.luma.quotaGuard')
+      if(!${verified})window[quotaKey]?.dispose()
+      else if(window[quotaKey])window[quotaKey].refresh()
+      else try{(${mountQuotaGuard})(${sanitizeRateLimit})}catch{}
       const key=Symbol.for('local.luma.predictions')
       if(!${verified}){
         window[key]?.dispose()

@@ -14,7 +14,7 @@ const status=`(()=>{
       !document.getElementById('cp-styles')?.sheet || !document.getElementById('cp-options')) return 'mount'
   return world.hidden?'仅阅读增强':'Codex Luma '+document.documentElement.dataset.cpPrism
 })()`
-export const removeVisual=`(()=>{window[Symbol.for('local.luma.predictions')]?.dispose();window[Symbol.for('local.reader.prism.dispose')]?.();return '已移除 Codex Luma'})()`
+export const removeVisual=`(()=>{window[Symbol.for('local.luma.quotaGuard')]?.dispose();window[Symbol.for('local.luma.predictions')]?.dispose();window[Symbol.for('local.reader.prism.dispose')]?.();return '已移除 Codex Luma'})()`
 export async function ensureVisual(connection){
   const state=await connection.evaluate(status)
   if(state!=='mount')return state
@@ -35,13 +35,14 @@ export async function ensureVisual(connection){
 }
 
 // Only whitelisted actions and proxy form fields are accepted. Never log binding payloads.
-export async function bindUpgrade(connection,notify,settings,account){
+export async function bindUpgrade(connection,notify,settings,account,checkUpdate){
   const name='lumaUpgrade'+crypto.randomUUID().replaceAll('-','')
   const token=crypto.randomUUID()
   await connection.send('Runtime.addBinding',{name})
   connection.onBinding=event=>{
     if(event.name!==name)return
     if(event.payload===token)notify()
+    if(checkUpdate&&event.payload===token+'/check-update')checkUpdate()
     if(account&&typeof event.payload==='string'&&event.payload.startsWith(token+'/provider/')&&event.payload.length<8192){
       let form
       try{form=JSON.parse(event.payload.slice(token.length+10))}catch{return}
@@ -56,16 +57,52 @@ export async function bindUpgrade(connection,notify,settings,account){
   }
   connection.upgradeBinding={name,token,settings:!!settings}
 }
-export function showUpgrade(connection,message,busy){
+export function showUpgrade(connection,message,busy,update=null){
+  const available=!!update?.available
+  const version=typeof update?.version==='string'?update.version:''
+  const notesUrl=typeof update?.notesUrl==='string'&&/^https:\/\/github\.com\/asf5662004\/codex-luma\/releases\/tag\/v\d+\.\d+\.\d+$/.test(update.notesUrl)?update.notesUrl:''
+  const checking=!!update?.checking
   return connection.evaluate(`(()=>{
     const root=document.getElementById('cp-dock')?.shadowRoot
     const button=root?.querySelector('#upgrade')
     if(!button)return 'waiting'
-    button.disabled=${busy}
-    button.textContent=button.disabled?'升级中…':'升级'
-    root.querySelector('#upgrade-status').textContent=${JSON.stringify(message)}
+    button.hidden=${!busy&&!available}
+    button.disabled=${!!busy}
+    button.textContent=${JSON.stringify(busy?'升级中…':(version?'升级 '+version:'升级'))}
+    const status=root.querySelector('#upgrade-status')
+    if(status){
+      status.textContent=''
+      const text=${JSON.stringify(message||(available&&version?'发现新版本 '+version:''))}
+      if(text)status.append(document.createTextNode(text))
+      if(${available}&&${JSON.stringify(notesUrl)}){
+        const link=document.createElement('a')
+        link.href=${JSON.stringify(notesUrl)}
+        link.target='_blank'
+        link.rel='noopener noreferrer'
+        link.textContent='查看更新内容 ↗'
+        status.append(link)
+      }
+    }
+    for(const entry of [root.querySelector('#prism'),document.getElementById('cp-header-entry')?.shadowRoot?.querySelector('#prism')]){
+      entry?.toggleAttribute?.('data-update',${available})
+    }
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    const checkBtn=root.querySelector('#check-update')
+    if(checkBtn){
+      checkBtn.disabled=${!!(busy||checking)}
+      checkBtn.textContent=${JSON.stringify(checking?'检查中…':'检查更新')}
+      checkBtn.onclick=event=>{
+        if(!event.isTrusted||checkBtn.disabled)return
+        if(typeof request!=='function'){
+          if(status)status.textContent='请重新启动增强后重试'
+          return
+        }
+        checkBtn.disabled=true
+        checkBtn.textContent='检查中…'
+        request(token+'/check-update')
+      }
+    }
     const group=root.querySelector('#startup-group')
     if(group){
       group.hidden=!${!!connection.upgradeBinding?.settings}||typeof request!=='function'
@@ -76,11 +113,11 @@ export function showUpgrade(connection,message,busy){
     button.onclick=event=>{
       if(!event.isTrusted||button.disabled)return
       if(typeof request!=='function'){
-        root.querySelector('#upgrade-status').textContent='请重新启动增强后重试'
+        if(status)status.textContent='请重新启动增强后重试'
         return
       }
       button.disabled=true
-      root.querySelector('#upgrade-status').textContent='正在检查正式版本…'
+      if(status)status.textContent='正在检查正式版本…'
       request(token)
     }
     return 'ready'

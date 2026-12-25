@@ -48,7 +48,7 @@ static CGWindowID visibleClientWindow(pid_t pid){
 }
 
 static BOOL readyToSwitch(NSTimeInterval elapsed,NSTimeInterval stable,CGWindowID window){
-    return window!=kCGNullWindowID && elapsed>=6 && stable>=2;
+    return window!=kCGNullWindowID && elapsed>=3 && stable>=2;
 }
 
 static BOOL foregroundUser(void){
@@ -161,7 +161,7 @@ static NSArray<NSRunningApplication *> *clients(void){
         }
     }];
 }
-- (BOOL)askForRestart:(NSRunningApplication *)app{
+- (BOOL)askForRestart:(NSRunningApplication *)app window:(CGWindowID)observed{
     NSAlert *alert=[NSAlert new];
     alert.icon=[NSImage imageNamed:@"Enhanced"];
 #ifdef LUMA_DEV
@@ -171,30 +171,11 @@ static NSArray<NSRunningApplication *> *clients(void){
 #endif
     alert.informativeText=@"请先保存工作。此次打开的文件、链接或未发送的内容可能无法恢复。";
     [alert addButtonWithTitle:@"保持原版"];
-    NSButton *restart=[alert addButtonWithTitle:@"重启并加载"];
-    restart.enabled=NO;
-    NSString *warning=alert.informativeText;
-    alert.informativeText=@"正在等待 Codex 主窗口稳定，请稍候。可随时选择保持原版。";
-    NSTimeInterval began=NSProcessInfo.processInfo.systemUptime;
-    __block NSTimeInterval since=began;
-    __block CGWindowID observed=kCGNullWindowID;
+    [alert addButtonWithTitle:@"重启并加载"];
     self.prompt=alert;
     NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:90];
     NSTimer *timer=[NSTimer timerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t){
         if(app.terminated||!foregroundUser()||limit.timeIntervalSinceNow<=0){
-            [NSApp abortModal];return;
-        }
-        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
-        CGWindowID window=app.finishedLaunching?visibleClientWindow(app.processIdentifier):kCGNullWindowID;
-        if(window!=observed){observed=window;since=now;}
-        BOOL ready=readyToSwitch(now-began,now-since,window);
-        if(ready!=restart.enabled){
-            restart.enabled=ready;
-            alert.informativeText=ready?warning:@"正在等待 Codex 主窗口稳定，请稍候。可随时选择保持原版。";
-            [alert layout];
-        }
-        if(!ready && now-began>=30){
-            NSLog(@"Luma: no stable client window, keeping original");
             [NSApp abortModal];
         }
     }];
@@ -203,8 +184,42 @@ static NSArray<NSRunningApplication *> *clients(void){
     NSModalResponse response=[alert runModal];
     [timer invalidate];
     self.prompt=nil;
-    return response==NSAlertSecondButtonReturn && restart.enabled && observed!=kCGNullWindowID &&
+    return response==NSAlertSecondButtonReturn && observed!=kCGNullWindowID &&
         !app.terminated && visibleClientWindow(app.processIdentifier)==observed;
+}
+- (void)promptAndSwitch:(NSRunningApplication *)app window:(CGWindowID)observed{
+    if(![self canSwitch:app]||![self askForRestart:app window:observed]||![self canSwitch:app]){
+        [self clearPending];return;
+    }
+    if(![app terminate]){
+        [self clearPending];
+        NSLog(@"Luma: quit request declined");
+        return;
+    }
+    [self waitForExit:app];
+}
+- (void)waitForStableWindow:(NSRunningApplication *)app{
+    NSTimeInterval began=NSProcessInfo.processInfo.systemUptime;
+    __block NSTimeInterval since=began;
+    __block CGWindowID observed=kCGNullWindowID;
+    self.deadline=[NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *timer){
+        if(![self canSwitch:app]){
+            [self clearPending];return;
+        }
+        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        CGWindowID window=app.finishedLaunching?visibleClientWindow(app.processIdentifier):kCGNullWindowID;
+        if(window!=observed){observed=window;since=now;}
+        if(readyToSwitch(now-began,now-since,window)){
+            [self.deadline invalidate];
+            self.deadline=nil;
+            [self promptAndSwitch:app window:observed];
+            return;
+        }
+        if(now-began>=30){
+            NSLog(@"Luma: no stable client window, keeping original");
+            [self clearPending];
+        }
+    }];
 }
 - (void)launched:(NSNotification *)note{
     NSRunningApplication *app=note.userInfo[NSWorkspaceApplicationKey];
@@ -221,15 +236,7 @@ static NSArray<NSRunningApplication *> *clients(void){
     self.seen=app;
     if(![self canSwitch:app])return;
     self.pending=app;
-    if(![self askForRestart:app]||![self canSwitch:app]){
-        [self clearPending];return;
-    }
-    if(![app terminate]){
-        [self clearPending];
-        NSLog(@"Luma: quit request declined");
-        return;
-    }
-    [self waitForExit:app];
+    [self waitForStableWindow:app];
 }
 @end
 

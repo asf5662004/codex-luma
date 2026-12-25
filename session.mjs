@@ -1,5 +1,6 @@
 import {monitorUsage} from './theme/usage.mjs'
 import {upgrade} from './upgrade.mjs'
+import {checkForUpdate} from './scripts/update-check.mjs'
 import {ensureVisual,bindUpgrade,showUpgrade} from './theme/bridge.mjs'
 import {readFileSync,writeFileSync,unlinkSync,appendFileSync,watch} from 'node:fs'
 import {spawn,execFileSync} from 'node:child_process'
@@ -41,11 +42,38 @@ async function monitor(port,appPid,start){
     dirty=true
     if(resume)resume()
   }
-  let updating=false,notice='',pendingUpgrade
+  const currentVersion=JSON.parse(read(resource('package.json'))).version
+  let updating=false,notice='',pendingUpgrade,updateCheckInFlight=false
+  let updateInfo={available:false,version:null,notesUrl:null,checking:false}
   function progress(text){
     notice=text
-    if(session&&!session.closed)showUpgrade(session,notice,updating).catch(wake)
+    if(session&&!session.closed)showUpgrade(session,notice,updating,updateInfo).catch(wake)
   }
+  async function runUpdateCheck(manual=false){
+    if(updateCheckInFlight||updating||stopped||!active())return
+    updateCheckInFlight=true
+    if(manual){
+      updateInfo={...updateInfo,checking:true}
+      progress('正在检查更新…')
+    }
+    try{
+      const result=await checkForUpdate(currentVersion)
+      updateInfo={available:!!result.available,version:result.version??null,notesUrl:result.notesUrl??null,checking:false}
+      if(result.available){
+        notice=''
+      }else if(manual){
+        notice=result.error||(result.checked?'已是最新版本 · v'+currentVersion:'')
+      }
+    }catch{
+      updateInfo={...updateInfo,checking:false}
+      if(manual)notice='无法连接 GitHub，请检查网络后重试'
+    }finally{
+      updateCheckInFlight=false
+      if(session&&!session.closed)showUpgrade(session,notice,updating,updateInfo).catch(wake)
+    }
+  }
+  const initialUpdateTimer=setTimeout(()=>{runUpdateCheck(false)},5000)
+  const periodicUpdateTimer=setInterval(()=>{runUpdateCheck(false)},6*60*60*1000)
   async function requestUpgrade(){
     if(updating||stopped||!active())return
     updating=true
@@ -86,7 +114,7 @@ async function monitor(port,appPid,start){
           try{
             await bindUpgrade(session,()=>{
               if(!updating)pendingUpgrade=requestUpgrade()
-            },installed?settings:undefined,dev?.action)
+            },installed?settings:undefined,dev?.action,()=>{runUpdateCheck(true)})
           }catch{report('升级按钮连接失败，阅读增强继续运行')}
           try{await session.send('Page.enable')}catch{/* 旧版客户端仍可定时检查 */}
         }
@@ -94,7 +122,7 @@ async function monitor(port,appPid,start){
         let result=await session.evaluate(code)
         try{
           result+=' · '+await ensureVisual(session)
-          await showUpgrade(session,notice,updating)
+          await showUpgrade(session,notice,updating,updateInfo)
           await dev?.paint()
         }catch(error){
           result+=' · 主题未加载 '+error.message.slice(0,100)
@@ -121,6 +149,8 @@ async function monitor(port,appPid,start){
       })
     }
   }finally{
+    clearTimeout(initialUpdateTimer)
+    clearInterval(periodicUpdateTimer)
     stopUsage()
     listener.close()
     session?.close()

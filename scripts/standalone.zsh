@@ -24,7 +24,7 @@ cp trial.mjs session.mjs paths.mjs control.mjs connection.mjs runtime.mjs reader
 cp launcher/installed-upgrade.mjs "$engine/upgrade.mjs"
 cp theme/{visual.js,bridge.mjs,usage.mjs,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md} "$engine/theme/"
 mkdir -p "$engine/scripts"
-cp scripts/{activity.mjs,launcher-account.mjs,dev-route.mjs,dev-predictions.mjs,providers.mjs,route-profiles.mjs,provider-settings.mjs,skydive.mjs,managed-codex,dev-login.command,dev-logout.command} "$engine/scripts/"
+cp scripts/{activity.mjs,launcher-account.mjs,dev-route.mjs,dev-predictions.mjs,quota-guard.mjs,update-check.mjs,providers.mjs,route-profiles.mjs,provider-settings.mjs,skydive.mjs,managed-codex,dev-login.command,dev-logout.command} "$engine/scripts/"
 cp -R scripts/toml "$engine/scripts/"
 cp -R vendor "$engine/"
 cp dist/sparkle/LICENSE "$res/Sparkle-LICENSE.txt"
