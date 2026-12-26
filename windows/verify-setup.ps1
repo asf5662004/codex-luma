@@ -21,7 +21,7 @@ foreach ($v in @('0.0.1',$version)) {
   $setup = "dist\Codex-Luma-Windows-x64-v$v-Setup.exe"
   $info = (Get-Item $setup).VersionInfo
   Write-Host "Setup $v file=$($info.FileVersion) product=$($info.ProductVersion) numeric=$($info.FileVersionRaw)"
-  if ($info.FileVersionRaw -ne [version]"$v.0" -or $info.ProductVersion -ne $v) { throw 'Wrong installer version' }
+  if ($info.FileVersionRaw -ne [version]"$v.0" -or $info.ProductVersion.Trim() -ne $v -or $info.ProductVersionRaw -ne [version]"$v.0") { throw 'Wrong installer version' }
   Invoke-Checked $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
   if ((Get-ItemProperty $entry).DisplayVersion -ne $v -or !(Test-Path $link)) { throw 'Registration failed' }
   if ((Get-ItemProperty $run).'Codex Luma' -ne "`"$dir\CodexLuma.exe`" --tray") { throw 'Startup migration failed' }
