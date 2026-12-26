@@ -27,7 +27,7 @@ foreach ($v in @('0.0.1',$version)) {
   if ((Get-ItemProperty $run).'Codex Luma' -ne "`"$dir\CodexLuma.exe`" --tray") { throw 'Startup migration failed' }
   if ((Get-Item "$dir\CodexLuma.exe").VersionInfo.FileVersionRaw -ne [version]"$v.0") { throw 'Wrong launcher version' }
   Invoke-Checked "$dir\CodexLuma.exe" '--self-test'
-  if ((Get-FileHash "$dir\engine\theme\visual.js").Hash -ne (Get-FileHash theme/visual.js).Hash) { throw 'Theme mismatch' }
+  if ((Get-FileHash "$dir\engine\theme\visual.js").Hash -ne (Get-FileHash "dist/theme-$v.js").Hash) { throw 'Theme mismatch' }
   Write-Host "Verified installed version $v"
 }
 Invoke-Checked "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'

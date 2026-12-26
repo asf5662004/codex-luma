@@ -33,10 +33,12 @@ jobs:
           node windows/build.mjs
           if ($LASTEXITCODE) { throw 'Baseline failed' }
           ./windows/setup.ps1
+          Copy-Item theme/visual.js "dist/theme-$((Get-Content package.json -Raw | ConvertFrom-Json).version).js"
           Set-Content package.json $original -NoNewline
           node windows/build.mjs
           if ($LASTEXITCODE) { throw 'Build failed' }
           ./windows/setup.ps1
+          Copy-Item theme/visual.js "dist/theme-$((Get-Content package.json -Raw | ConvertFrom-Json).version).js"
           ./windows/verify-setup.ps1
           Remove-Item dist/Codex-Luma-Windows-x64-v0.0.1-Setup.exe
       - name: Verify ZIP and launch extracted engine
