@@ -165,6 +165,22 @@ test('输入增强：模型建议、折叠、预览、还原、切换与卸载',
     draft('只分析原因，暂不修改');run();page.receive(calls.at(-1).id,{text:'修改'});check(get('actions').childElementCount===3,'限制变化强制预览')
     controller.abort();check(!host.isConnected&&!icon.isConnected,'卸载')
     const again=new AbortController();mountWriting(panel,again.signal);check(document.querySelectorAll('#luma-writing').length===1&&document.querySelectorAll('#luma-optimize').length===1,'重挂载');page.connectAssistant(msg=>calls.push(msg));page.setProvider(provider);row.dataset.responseUpdateThread='a';draft('');check(document.getElementById('luma-writing').shadowRoot.getElementById('ideas').lastChild?.offsetWidth,'热重载记住展开偏好');again.abort()
+    const hasCount=n=>['luma-writing','luma-optimize'].every(id=>document.querySelectorAll('#'+id).length===n)
+    ui.refresh();check(hasCount(0),'卸载后延迟刷新不得重新插入图标')
+    const box=editor.closest('[data-composer-surface-variant]')
+    for(let i=0;i<2;i++){box.append(icon.cloneNode());box.before(host.cloneNode())}
+    const one=new AbortController(),two=new AbortController(),three=new AbortController()
+    const a=mountWriting(panel,one.signal);check(hasCount(1),'接管旧版残留入口')
+    const b=mountWriting(panel,two.signal),c=mountWriting(panel,three.signal)
+    a.refresh();b.refresh();one.abort();two.abort();c.refresh()
+    check(hasCount(1)&&page.setProvider&&page.querySelectorAll('#assistant-actions').length===1,'连续挂载三次只有最新实例')
+    const replacement=box.cloneNode(true);box.replaceWith(replacement);c.refresh()
+    check(hasCount(1)&&replacement.querySelector('#luma-optimize')?.shadowRoot?.getElementById('run'),'切换输入框清理复制的旧入口')
+    replacement.replaceWith(box);c.refresh();check(hasCount(1),'返回原会话仍为单个入口')
+    page.connectAssistant(msg=>calls.push(msg));page.setProvider(provider);draft('请检查图标')
+    const requestsBefore=calls.length;document.getElementById('luma-optimize').shadowRoot.getElementById('run').onclick({isTrusted:true})
+    check(calls.length===requestsBefore+1&&calls.at(-1).kind==='optimize','单次点击仅优化一次')
+    three.abort();c.refresh();check(hasCount(0),'最后卸载无残留')
     document.querySelector('output').textContent='pass'
   }catch(e){document.querySelector('output').textContent=e.message}
   </script>`)

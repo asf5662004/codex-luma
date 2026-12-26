@@ -157,7 +157,14 @@ function requiresPreview(before,after){
   const tokens=text=>text.match(/```[\s\S]*?```|`[^`]+`|(?:https?:\/\/|[.~]?\/)[^\s，。]+|[\w.-]+\.[a-zA-Z]+\b|\d+(?:\.\d+)*|只读|只分析|仅分析|不(?:要|得|允许|修改|执行)|禁止|暂不|未经|必须|严禁|do not|never/gi)||[]
   return JSON.stringify(tokens(before))!==JSON.stringify(tokens(after))
 }
-function mountWriting(panel,signal){
+function mountWriting(panel,parentSignal){
+  if(parentSignal.aborted)return
+  // Only one composer owns the document listeners, even across injected bundles.
+  const owner=Symbol.for('local.luma.writing.owner')
+  window[owner]?.abort()
+  const controller=window[owner]=new AbortController()
+  const signal=AbortSignal.any([parentSignal,controller.signal])
+  signal.addEventListener('abort',()=>{if(window[owner]===controller)delete window[owner]},{once:true})
   const page=panel.writing,key='local.luma.writing.v1'
   const prefs={enhanced:true,contextTurns:0,aiSuggest:false,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
   try{Object.assign(prefs,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
@@ -531,6 +538,11 @@ function mountWriting(panel,signal){
     undo=null
   }
   function refresh(){
+    if(signal.aborted)return
+    // Older bundles and restored composer trees can leave detached owners' nodes.
+    for(const node of document.querySelectorAll('#luma-optimize,#luma-writing')){
+      if(node!==entry&&node!==host)node.remove()
+    }
     const visible=[...document.querySelectorAll('main [data-composer-surface-variant] .ProseMirror[contenteditable=true]')].filter(e=>e.offsetWidth)
     const current=visible.length===1?visible[0]:null
     if(editor!==current){invalidate();editor=current;composing=false;entry.remove();host.remove();suggestions.refresh(null);get('hint').textContent=''}
@@ -554,7 +566,7 @@ function mountWriting(panel,signal){
     if(event!=='input')composing=event==='compositionstart'
     invalidate();refresh()
   },{signal,capture:true})
-  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);entry.remove();host.remove();delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
+  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);entry.remove();host.remove();delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
   restoreFields();refresh()
   return {refresh}
 }

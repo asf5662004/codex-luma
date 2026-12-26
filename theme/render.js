@@ -146,6 +146,7 @@
       if(area)optics()
     }
     try {await media(opt.custom?await savedFile():null,false)}catch{opt.custom=false;await media(null,false)}
+    if(objects.signal.aborted)return
     const palette={ink:[146,148,156],wave:[214,218,228],dark:true,fontFamily:'ui-monospace,Menlo,monospace',
       prismStrength:1,ambientIntensity:1,spectrum:opt.spectrum}
     const colors=[[253,141,64],[253,129,115],[253,139,205],[117,227,151]]
@@ -275,6 +276,7 @@
     function place(){friends.hidden=true}
     let panel,writing
     function current(){
+      if(objects.signal.aborted)return
       panel?.place()
       writing?.refresh()
       layoutTimer=0
@@ -338,6 +340,7 @@
     current()
     attachProjectCards(objects.signal)
     panel=await mountPanel({development:lumaDevelopment,opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
+    if(objects.signal.aborted)return
     writing=mountWriting(panel,objects.signal)
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
