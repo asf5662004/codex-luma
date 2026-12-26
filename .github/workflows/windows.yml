@@ -20,7 +20,8 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
-      - run: node --test tests/windows.test.mjs
+      - run: node --test --test-force-exit tests/windows.test.mjs
+        timeout-minutes: 3
       - name: Build isolated baseline and current installer
         shell: pwsh
         run: |

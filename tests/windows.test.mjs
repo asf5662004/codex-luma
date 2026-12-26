@@ -132,6 +132,7 @@ test('原启动并启用增强按钮使用主入口，无需登录或调试端�
   const done=once(p,'close'),lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   assert.match((await lines.next()).value,/已检测到 ChatGPT 桌面入口/)
   p.stdin.write('start-native\n')
+  if(process.platform==='win32')assert.equal((await lines.next()).value,'ui:managed:'+p.pid)
   assert.match((await lines.next()).value,/^progress:ChatGPT 窗口已打开/)
   assert.match((await lines.next()).value,/^ChatGPT 窗口已打开，增强未连接/)
   p.stdin.end();assert.equal((await done)[0],0)
@@ -168,7 +169,11 @@ test('Windows 登录页、登录前设置、加载中切回登录和定时复检
   const p=spawn(process.execPath,['worker.mjs','--run'],{cwd:root})
   t.after(()=>p.kill())
   const done=once(p,'close'),lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
-  const next=async()=> (await lines.next()).value
+  const next=async()=>{
+    const line=(await lines.next()).value
+    if(line==='ui:managed:'+p.pid)return (await lines.next()).value
+    return line
+  }
   const start=mode=>{put('page',mode);p.stdin.write('start-native\n');return next()}
   const calls=()=>readFileSync(join(root,'calls'),'utf8')
   assert.match(await next(),/桌面入口/)
