@@ -9,12 +9,14 @@
     wideThread:false,readLayout:true,readMeaning:true,readLead:true,readTable:true,
     statLive:true,statSpeed:true,statFirst:true,statOutput:true,statTime:false,statDetails:true,statHistory:true,
     bubble:true,smooth:false,textSize:15,width:406,wallpaper:true,custom:false,picker:'native',slider:false}
+  const systemDark=matchMedia('(prefers-color-scheme: dark)')
   if(!$('#root main[data-app-shell-main-surface]')){
     const controller=new AbortController()
     const disposeKey=Symbol.for('local.reader.prism.dispose')
     window[disposeKey]=()=>{controller.abort();delete window[disposeKey]}
-    await mountPanel({development:lumaDevelopment,setup:true,opt:{...defaults,version},defaults,
-      activeTheme:()=>defaults.theme,css:panelCSS,signal:controller.signal})
+    const setupPanel=await mountPanel({development:lumaDevelopment,setup:true,opt:{...defaults,version},defaults,
+      activeTheme:()=>systemDark.matches?'obsidian':'crystal',css:panelCSS,signal:controller.signal})
+    systemDark.addEventListener('change',setupPanel.reflect,{signal:controller.signal})
     return
   }
   const opt={...defaults,...JSON.parse(localStorage.getItem('local-reader-prism-v1')||'{}'),image,version}
@@ -52,7 +54,6 @@
   friends.className='ag-cs-dual-stage'
   const rc=globalThis.__agCsRippleCore
   const aura=globalThis.__agPrismConvAura
-  const systemDark=matchMedia('(prefers-color-scheme: dark)')
   const activeTheme=()=>opt.followSystem?(systemDark.matches?'obsidian':'crystal'):opt.theme
   const mq=matchMedia('(prefers-reduced-motion: reduce)')
   let reduced=mq.matches||!opt.motion,video,blobURL,photo,light
@@ -190,6 +191,7 @@
         readingRect:thread?[(mid-half)/innerWidth,r.top/innerHeight,(mid+half)/innerWidth,r.bottom/innerHeight]:[0,0,0,0]})
       stage.renderOnce()
     }
+    attachVoiceHistory(objects.signal)
     const renderMetrics=attachMetrics(opt,objects.signal)
     function style(){
       light=['crystal','alabaster'].includes(activeTheme())
@@ -271,9 +273,10 @@
       draw(performance.now())
     }
     function place(){friends.hidden=true}
-    let panel
+    let panel,writing
     function current(){
       panel?.place()
+      writing?.refresh()
       layoutTimer=0
       renderMetrics()
       const main=[...document.querySelectorAll('main[data-app-shell-main-surface]')].find(el=>el.clientWidth>0)
@@ -335,6 +338,7 @@
     current()
     attachProjectCards(objects.signal)
     panel=await mountPanel({development:lumaDevelopment,opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
+    writing=mountWriting(panel,objects.signal)
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
       apply('followSystem',true)
@@ -345,7 +349,7 @@
       if(opt.typing&&e.target.closest('main [contenteditable=true]'))mascots?.onUserType(/[!！?？]/.test(e.data?.slice(-1))?e.data.slice(-1):'')
     })
     observer=new MutationObserver(refresh)
-    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-label','hidden','inert']})
+    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-label','hidden','inert','data-final-response','data-local-conversation-final-assistant','data-turn-transcript','data-response-update-thread','data-response-update-turn']})
     let trackedComposer=null
     function clearGlow(el){
       if(!el)return

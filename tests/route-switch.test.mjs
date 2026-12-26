@@ -31,6 +31,9 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
    calls.push({vendor,method,authorized,model:body&&JSON.parse(body).model})
    if(!authorized||vendor==='B'&&failB){res.writeHead(401);return res.end('{"error":{"message":"fixture rejected"}}')}
    if(method==='models'){res.setHeader('content-type','application/json');return res.end(JSON.stringify({data:[{id:'gpt-5.5'}]}))}
+   if(method==='responses'&&JSON.parse(body).input==='Reply OK.'){
+     res.setHeader('content-type','application/json');return res.end(JSON.stringify({status:'completed',output_text:'OK'}))
+   }
    res.writeHead(200,{'content-type':'text/event-stream'})
    const response={id:'resp_1',object:'response',status:'completed',output:[],usage:{input_tokens:1,output_tokens:1,total_tokens:2}}
    for(const type of ['response.created','response.completed'])res.write('event: '+type+'\ndata: '+JSON.stringify({type,response})+'\n\n')
@@ -54,17 +57,18 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
    p.stdin.end(JSON.stringify({action,...form}))
  })
  assert.equal((await request('state')).external,true)
- assert.equal((await request('adopt',{version:state().version})).saved,true)
+ assert.equal((await request('startup')).adopted,true)
+ assert.equal((await request('startup')).adopted,undefined)
+ assert.equal(readFileSync(config,'utf8').trim(),'# Codex 基础配置')
  const updated='# user changed this after setup\nmodel_reasoning_effort="medium"\n'+source
- writeFileSync(config,updated)
- assert.equal((await request('state')).ready,true)
+
  let originalThread
  const servers=new Set()
- t.after(()=>{for(const p of servers)p.kill()})
- async function launch(expected){
-   const options=launchOptions(),env={...process.env,HOME:root,CODEX_CA_CERTIFICATE:cert,SSL_CERT_FILE:cert,NO_PROXY:'127.0.0.1',HTTPS_PROXY:'http://127.0.0.1:1'}
+ t.after(()=>{for(const p of servers){p.stdin.destroy();p.kill('SIGKILL')}})
+ async function launch(expected,plain=false){
+   const options=plain?[]:launchOptions(),env={...process.env,HOME:root,CODEX_CA_CERTIFICATE:cert,SSL_CERT_FILE:cert,NO_PROXY:'127.0.0.1',HTTPS_PROXY:'http://127.0.0.1:1'}
    for(let i=1;i<options.length;i+=2){const a=options[i],n=a.indexOf('=');env[a.slice(0,n)]=a.slice(n+1)}
-   const p=spawn(resolve('scripts/managed-codex'),['app-server','--stdio'],{env,cwd:root})
+   const p=spawn(plain?cli:resolve('scripts/managed-codex'),['app-server','--stdio'],{env,cwd:root})
    servers.add(p)
    const pending=new Map();let seq=0,err=''
    p.stderr.on('data',d=>err=(err+d).slice(-1500))
@@ -81,22 +85,30 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
    })
    await rpc('initialize',{clientInfo:{name:'luma_test',version:'1'},capabilities:{experimentalApi:true}})
    const running=runningRoute(p.pid)
-   assert.equal(running?.url,base+'/'+expected)
+   if(expected==='chatgpt')assert.equal(running?.id,'chatgpt')
+   else if(!plain)assert.equal(running?.url,base+'/'+expected)
    const label=()=>routeLabel(runningRoute(p.pid),state())
    async function turn(resume=false){
      const params={cwd:root,approvalPolicy:'never',sandbox:'read-only'}
      const thread=resume?await rpc('thread/resume',{...params,threadId:originalThread}):
-       await rpc('thread/start',{...params,ephemeral:!!originalThread})
-     originalThread??=thread.thread.id
+       await rpc('thread/start',{...params,ephemeral:plain||!!originalThread})
+     if(!plain)originalThread??=thread.thread.id
      const done=new Promise(ok=>pending.set('turn',ok))
      await rpc('turn/start',{threadId:thread.thread.id,input:[{type:'text',text:'reply OK'}]})
      const completed=await done
      return completed.turn.status
    }
-   return {id:running.id,turn,label,stop:async()=>{const done=once(p,'close');p.kill();await done;servers.delete(p)}}
+   return {id:running?.id,turn,label,rpc,stop:async()=>{const done=once(p,'close');p.kill();await done;servers.delete(p)}}
  }
+ const plain=await launch('openai',true)
+ const clean=(await plain.rpc('config/read',{includeLayers:false})).config
+ assert.ok(!clean.model_provider||clean.model_provider==='openai')
+ assert.ok(!clean.model_providers?.custom)
+ await plain.stop()
  const a=await launch('A')
  assert.equal(await a.turn(),'completed')
+ writeFileSync(config,updated)
+ assert.equal((await request('state')).ready,true)
  markLoaded(a.id)
  const version=state().version
  const edit={version,url:base+'/B',key:'fixture-B',model:'gpt-5.5'}
@@ -110,6 +122,14 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
  assert.match((await request('save',edit)).error,/配置已变化/)
  assert.equal(calls.filter(c=>c.method==='responses').at(-1).vendor,'A')
  await a.stop()
+ assert.equal(readFileSync(config,'utf8'),updated)
+ // The ordinary CLI must still call A after Luma has switched to B.
+ const global=await launch('A',true)
+ assert.equal(await global.turn(),'completed')
+ await global.stop()
+ assert.equal(calls.at(-1).vendor,'A')
+ assert.ok(calls.at(-1).authorized)
+ calls.pop()
  const b=await launch('B')
  markLoaded(b.id)
  assert.match(b.label(),/当前默认 API：.*\/B /)
@@ -133,6 +153,33 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
  assert.equal((await request('restore',{version:state().version})).saved,true)
  assert.equal(state().selectedId,a.id)
  assert.equal(readFileSync(config,'utf8'),updated)
+ const auth=join(root,'auth.json')
+ writeFileSync(auth,JSON.stringify({auth_mode:'chatgpt',tokens:{access_token:'sample'}}))
+ const mixed=await launch('A')
+ assert.equal(await mixed.turn(),'completed')
+ assert.equal(calls.at(-1).vendor,'A');assert.ok(calls.at(-1).authorized)
+ await mixed.stop()
+ assert.ok((await request('chatgpt',{version:state().version})).saved)
+ const before=calls.length
+ const official=await launch('chatgpt')
+ const resumed=await official.rpc('thread/resume',{threadId:originalThread,cwd:root})
+ // Codex pins the old provider name. Its effective URL and auth must now point to ChatGPT.
+ const effective=(await official.rpc('config/read',{includeLayers:false})).config
+ const alias=effective.model_providers[resumed.modelProvider]
+ assert.equal(alias.base_url,'https://chatgpt.com/backend-api/codex')
+ assert.equal(alias.requires_openai_auth,true);assert.equal(alias.env_key,null)
+ assert.equal(effective.model_providers.custom.base_url,'file:///dev/null')
+ await official.stop()
+ assert.equal(calls.length,before)
+ const tested=await request('probe',{version:state().version,url:state().url,key:'',model:state().model})
+ assert.match(tested.notice,/连接正常/);assert.equal(calls.at(-1).vendor,'A');assert.ok(calls.at(-1).authorized)
+ assert.equal(state().mainMode,'chatgpt');assert.equal(state().selectedId,a.id)
+ assert.ok((await request('proxy',{version:state().version})).saved)
+ rmSync(auth)
+ assert.equal((await request('detach',{version:state().version})).saved,true)
+ assert.equal(readFileSync(config,'utf8'),updated)
+ assert.equal(readFileSync(join(root,'.env'),'utf8'),'LUMA_CLIPROXY_KEY=unrelated-old-key\n')
+ assert.equal((await request('startup')).native,true)
 })
 
 test('用户编辑配置与两个设置窗口交错时，保留外部修改并识别过期表单',async t=>{
@@ -158,7 +205,7 @@ test('用户编辑配置与两个设置窗口交错时，保留外部修改并�
  assert.notEqual(c.id,b.id)
  assert.equal(inspect().good,edit.url)
  writeFileSync(config,'model_provider="replacement"\n')
- assert.equal(inspect().ready,false)
+ assert.equal(inspect().selectedId,c.id)
  assert.equal(selectRoute('restore',inspect().version,{},root).id,a.id)
  assert.equal(readFileSync(config,'utf8'),'model_provider="replacement"\n')
  writeFileSync(config,'model_provider = [\n')
@@ -168,7 +215,7 @@ test('用户编辑配置与两个设置窗口交错时，保留外部修改并�
  assert.equal(inspect().blocked,false)
 })
 
-test('用户更改外部 API 地址时要求新密钥，支持保留独立的供应商定义',async t=>{
+test('外部地址和密钥变更不能覆盖独立绑定，解除后需手动导入',async t=>{
  const root=mkdtempSync(join(tmpdir(),'luma-route-external-'))
  t.after(()=>rmSync(root,{recursive:true,force:true}))
  const {routeForm,selectRoute}=await import('../scripts/route-profiles.mjs')
@@ -181,7 +228,15 @@ test('用户更改外部 API 地址时要求新密钥，支持保留独立的供
  assert.notEqual(a.provider,'cliproxyapi')
  writeFileSync(join(root,'config.toml'),source.replace('a.invalid','b.invalid'))
  assert.equal(routeForm(root).external,false)
- assert.equal(routeForm(root).ready,false)
+ assert.equal(routeForm(root).selectedId,a.id)
  writeFileSync(join(root,'.env'),'MY_PROVIDER=fixture-two\n')
+ assert.equal(routeForm(root).url,'https://a.invalid/v1')
+ assert.equal(routeForm(root).external,false)
+ selectRoute('detach',routeForm(root).version,{},root)
+ writeFileSync(join(root,'.env'),'MY_PROVIDER=fixture-three\n')
+ assert.equal(routeForm(root).native,true)
  assert.equal(routeForm(root).external,true)
+ const b=selectRoute('adopt',routeForm(root).version,{},root)
+ assert.equal(b.url,'https://b.invalid/v1')
+ assert.equal(readFileSync(join(b.dir,'cliproxyapi.key'),'utf8'),'fixture-three')
 })

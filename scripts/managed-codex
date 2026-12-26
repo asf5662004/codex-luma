@@ -11,11 +11,35 @@ for arg in "$@"; do
   fi
   case "$arg" in
     (-c|--config) config=1;;
-    (-c*|--config*|--profile*|-p*|--oss*|*model_provider*|*base_url*) exit 64;;
+    (--forced-login-method*|--startup-sign-out|-c*|--config*|--profile*|-p*|--oss*|*model_provider*|*base_url*) exit 64;;
   esac
 done
 (( !config )) || exit 64
 home=${CODEX_HOME:-$HOME/.codex}
+cli=/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+if [[ ${LUMA_ROUTE_ID:-} == chatgpt ]]; then
+  [[ -r "$home/auth.json" && $(/usr/bin/plutil -extract auth_mode raw "$home/auth.json" 2>/dev/null) == chatgpt ]] || exit 78
+  /usr/bin/plutil -extract tokens.access_token raw -expect string "$home/auth.json" 2>/dev/null | /usr/bin/grep -q . || exit 78
+  unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY LUMA_CLIPROXY_KEY
+  overrides=$(/Applications/ChatGPT.app/Contents/Resources/node "${0:A:h}/route-profiles.mjs") || exit 78
+  official_args=()
+  for option in "${(@f)overrides}"; do official_args+=(-c "$option"); done
+  # Keep Desktop history, plugins and permissions. Replace any custom model catalog for this launch only.
+  umask 077
+  /bin/mkdir -p "$home/luma-routes"
+  tmp=$(/usr/bin/mktemp -d "$home/luma-routes/official.XXXXXXXX")
+  trap '/bin/rm -rf -- "$tmp"' EXIT
+  CODEX_HOME="$tmp" "$cli" debug models --bundled > "$tmp/catalog.json"
+  model=$(/usr/bin/plutil -extract models.0.slug raw "$tmp/catalog.json")
+  [[ "$model" =~ '^[a-zA-Z0-9._-]+$' ]] || exit 78
+  catalog="$home/luma-routes/official-models.json"
+  /bin/mv -f "$tmp/catalog.json" "$catalog"
+  /bin/rm -rf -- "$tmp"
+  trap - EXIT
+  exec "$cli" "${official_args[@]}" -c 'model_provider="openai"' -c 'forced_login_method="chatgpt"' \
+    -c 'openai_base_url="https://chatgpt.com/backend-api/codex"' -c 'chatgpt_base_url="https://chatgpt.com/backend-api/"' \
+    -c "model_catalog_json=\"$catalog\"" -c "model=\"$model\"" "$@"
+fi
 route_dir=$home
 route_args=()
 provider=cliproxyapi
@@ -54,8 +78,12 @@ if [[ "$provider" == cliproxyapi ]]; then
   route_args+=(-c 'model_providers.luma_cliproxyapi.name="Third-party API"' -c 'model_providers.luma_cliproxyapi.wire_api="responses"'
     -c "model_providers.luma_cliproxyapi.base_url=\"$base\"" -c "model_providers.luma_cliproxyapi.env_key=\"$credential\"" -c "model_providers.luma_cliproxyapi.requires_openai_auth=$auth")
 fi
-exec /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex \
-  -c "model_provider=\"$provider\"" "${route_args[@]}" \
-  -c 'openai_base_url="file:///dev/null"' \
-  -c 'experimental_realtime_ws_base_url="http://127.0.0.1:0/v1"' \
-  -c 'experimental_realtime_webrtc_call_base_url="http://127.0.0.1:0/v1"' "$@"
+# Desktop negotiates WebRTC with ChatGPT. Never let app-server create a call
+# with the third-party key. Only relay the existing call's control channel.
+route_args+=(-c 'openai_base_url="file:///dev/null"' -c 'experimental_realtime_webrtc_call_base_url="http://127.0.0.1:0/v1"')
+if [[ $auth == true && ${argv[(Ie)app-server]} != 0 ]]; then
+  exec /Applications/ChatGPT.app/Contents/Resources/node "${0:A:h}/voice-relay.mjs" "$cli" "$home" "$credential" \
+    -c "model_provider=\"$provider\"" "${route_args[@]}" "$@"
+fi
+exec "$cli" -c "model_provider=\"$provider\"" "${route_args[@]}" \
+  -c 'experimental_realtime_ws_base_url="http://127.0.0.1:0/v1"' "$@"

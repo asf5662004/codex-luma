@@ -1,2 +1,2 @@
-int checkForUpdates(int worker, BOOL background);
+int checkForUpdates(int worker, NSRunningApplication *client);
 int verifyUpdater(void);

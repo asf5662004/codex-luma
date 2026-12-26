@@ -1,4 +1,12 @@
 /* Codex Luma, 2026-12-15. Modified from RecursiveEcho/Codex Prism for scoped reading styles and visual controls. GPL-3.0-only. */
+/* Dot navigation can include a per-account suffix. */
+body:has(> #cp-dock[data-hide-dot]) :is(
+  [data-sidebar-destination="builtin:orbit"],
+  [data-sidebar-destination^="builtin:orbit:"],
+  [data-sidebar-destination="builtin:dot-hub"],
+  [data-sidebar-destination^="builtin:dot-hub:"],
+  [data-dot-sidebar]
+) { display: none !important; }
 /* Obsidian Dark + the muted-pastel palette measured in the active Prism scene. */
 @keyframes cp-orbit-spin {
   to { transform: rotate(360deg); }
@@ -60,6 +68,16 @@ html[data-cp-prism] body {isolation:isolate;font-family:var(--cp-font)}
 #cp-friends .ag-v2-mascot-actor::after,#cp-friends .ag-v2-mascot-canvas,#cp-friends .ag-v2-mini-pile {pointer-events:none}
 #cp-friends :is(.ag-v2-mascot-actor,.ag-v2-mini-crab-canvas):is([data-direct="1"],:active) {transition:none!important;cursor:grabbing!important;will-change:transform}
 #cp-friends[data-ag-mascot-sb-yield="1"] * {pointer-events:none!important}
+/* The absolute footer is positioned against the outer layout. End the native
+   scrollport above it, replacing the equivalent spacer inside the transcript. */
+html[data-cp-prism] .thread-scroll-container:has(> * > [data-thread-scroll-footer]) {
+  --cp-footer-height:max(0px,calc(var(--thread-scroll-padding-bottom, 0px) - 4 * var(--spacing)));
+  height:calc(100% - var(--cp-footer-height))!important;
+  & > :has([data-thread-find-target]) > .pointer-events-none:last-child[class*="--thread-scroll-padding-bottom"] {
+    height:0!important;
+  }
+}
+
 html[data-cp-prism] {
   & .macos-window-backdrop {visibility:hidden}
   & #root,& :is([data-app-shell-frame],[data-app-shell-surface-backing],main[data-app-shell-main-surface],[data-app-shell-main-pane],[data-app-shell-workspace],.thread-scroll-container,[data-thread-scroll-footer],[data-thread-composer-backdrop],.thread-composer-column,[data-app-shell-fade]) {background:transparent!important;box-shadow:none!important}
@@ -126,20 +144,20 @@ html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) [data-theme] {
   --cp-send-core: radial-gradient(120% 120% at 50% 0, #ffffff, #eef2ff);
   --cp-send-fg: #2f26f5;
   --cp-send-glow: 0 0 12px -2px #6176f670, 0 2px 8px #2f26f52e;
-  --cp-glass:232 239 250;--cp-tint:248 251 255;
+  --cp-glass:255 255 255;--cp-tint:255 255 255;
   --app-color-text-foreground:#1c2535!important;--app-color-text-secondary:#37425a!important;
-  --app-color-background-surface:#eff3f9!important;--app-color-background-surface-under:#e8eef6!important;
+  --app-color-background-surface:#fff!important;--app-color-background-surface-under:#f5f5f5!important;
   --app-color-background-surface-raised:#fff!important;
   --color-text:#1c2535!important;--color-text-secondary:#37425a!important;--color-text-emphasis:#10151c!important;
   --color-token-foreground:#1c2535!important;--wallpaper-sidebar-text:#202b3e!important;
   --color-text-link:#235695!important;--color-token-link:#235695!important;
   --color-border:#242b421e!important;--color-border-subtle:#242b4216!important;
-  --color-surface:#eff3f9!important;--color-surface-elevated:#fff!important;
-  --color-surface-secondary:#e8eef6!important;--color-surface-tertiary:#d8e2ee!important;
-  --cp-action-disabled-bg:#d8e2ee;--cp-action-disabled-fg:#1c2535;--cp-action-disabled-border:#1c253533;
+  --color-surface:#fff!important;--color-surface-elevated:#fff!important;
+  --color-surface-secondary:#f5f5f5!important;--color-surface-tertiary:#e5e5e5!important;
+  --cp-action-disabled-bg:#e5e5e5;--cp-action-disabled-fg:#1c2535;--cp-action-disabled-border:#1c253533;
 }
 html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) {
-  & #cp-world {background:linear-gradient(140deg,#dee8fa,#f7faff)}
+  & #cp-world {background:#fff}
   & #cp-shade {background:rgb(var(--cp-glass) / .61)}
   & #root :is(main[data-app-shell-main-surface],aside.app-shell-left-panel,[data-sidebar-navigation-root],[data-settings-panel]){color:var(--color-text);--color-text-secondary:var(--app-color-text-secondary);text-shadow:none}
   & #root :is([data-markdown-text-style],[class*="Greeting-"],[data-sidebar-navigation-root]){text-shadow:none}
@@ -157,7 +175,7 @@ html[data-cp-prism=alabaster] #root [data-composer-surface-variant]:focus-within
 html[data-cp-prism] [data-local-conversation-final-assistant=true] [data-markdown-text-style=assistant-message]{color-scheme:dark!important;text-shadow:none!important}
 html:is([data-cp-prism=crystal],[data-cp-prism=alabaster]) [data-local-conversation-final-assistant=true] [data-markdown-text-style=assistant-message]{color-scheme:light!important}
 html[data-cp-prism=warm] #cp-world[data-source=plain]{background:linear-gradient(125deg,#211b18,#39271d 66%,#533422)}
-html[data-cp-prism=crystal] #cp-world[data-source=plain]{background:linear-gradient(140deg,#cee2ff,#f7faff)}
+html[data-cp-prism=crystal] #cp-world[data-source=plain] #cp-grain{display:none}
 html[data-cp-prism=alabaster] #cp-world[data-source=plain]{background:linear-gradient(140deg,#f5e7ce,#fffaf2)}
 html[data-cp-prism], html[data-cp-prism] [data-theme] {
  --app-color-text-foreground-secondary:var(--app-color-text-secondary)!important;
@@ -319,6 +337,14 @@ html[data-cp-prism] [data-summary-panel-variant] button[class~="group/summary-pa
   color:var(--color-text)!important;
 }
 
+html[data-cp-prism=crystal] {
+  & [data-composer-surface-variant] .ProseMirror .placeholder::before {color:var(--color-text-secondary)!important;opacity:.75!important}
+  & [data-composer-surface-variant] .ProseMirror-focused .placeholder::before {color:var(--color-text)!important;opacity:.8!important}
+  & .text-codex-git-added {color:#16723b!important}
+  & :is([data-code-block-source],pre) .hljs-attr {color:#895600!important}
+  & :is([data-code-block-source],pre) .hljs-string {color:#286b35!important}
+}
+
 /* Keep the native actions, timestamp and Luma metrics at one opacity. */
 html[data-cp-prism] [data-response-update-host] {
   & > .turn-action-controls {
@@ -334,6 +360,8 @@ html[data-cp-prism] [data-response-update-host] {
   }
   &:is(:hover,:focus-within) > .turn-action-controls {--cp-footer-opacity:1}
 }
+
+html[data-cp-prism=crystal] [data-response-update-host] > .turn-action-controls {--cp-footer-opacity:.8}
 
 html[data-cp-prism] .cp-usage {
   display:inline-flex;align-items:center;flex-wrap:wrap;margin-inline-start:8px;
@@ -553,3 +581,17 @@ html[data-cp-still] .cp-live-speed { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   html[data-cp-prism] .cp-live-speed { transition: none; }
 }
+
+/* Voice conversation, independent of the selected wallpaper. */
+[data-cp-voice-original] { display:none !important; }
+.cp-voice-history { display:flex; flex-direction:column; gap:18px; margin:16px 0; min-width:0; line-height:1.65; overflow-wrap:anywhere; user-select:text; }
+.cp-voice-user,.cp-voice-assistant { white-space:pre-wrap; }
+.cp-voice-user { align-self:flex-end; max-width:85%; border-radius:18px; padding:8px 16px; background:color-mix(in srgb,currentColor 8%,transparent); }
+.cp-voice-document { overflow-x:auto; }
+.cp-voice-document :is(h1,h2,h3,h4) { font-size:1.1em; font-weight:650; margin:12px 0 6px; }
+.cp-voice-document :is(p,ul,ol,pre) { margin:8px 0; }
+.cp-voice-document :is(ul,ol) { list-style:revert; padding-left:1.5em; }
+.cp-voice-document table { border-collapse:collapse; width:100%; font-size:.94em; }
+.cp-voice-document :is(th,td) { padding:7px 10px; text-align:left; vertical-align:top; border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent); }
+.cp-voice-document th { white-space:nowrap; font-weight:600; }
+.cp-voice-document pre { white-space:pre-wrap; }

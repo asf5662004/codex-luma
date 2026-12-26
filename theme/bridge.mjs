@@ -39,19 +39,32 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
   const name='lumaUpgrade'+crypto.randomUUID().replaceAll('-','')
   const token=crypto.randomUUID()
   await connection.send('Runtime.addBinding',{name})
+  const {assistantService}=await import('../scripts/assistant-model.mjs')
+  const assistant=assistantService()
   connection.onBinding=event=>{
     if(event.name!==name)return
+    if(typeof event.payload==='string'&&event.payload.startsWith(token+'/assistant/')&&event.payload.length<260000){
+      let form
+      try{form=JSON.parse(event.payload.slice(token.length+11))}catch{return}
+      if(!form||!['test','optimize','suggest','cancel'].includes(form.kind)||!/^[-a-f0-9]{36}$/.test(form.id))return
+      const id=form.id
+      assistant(form).then(result=>{
+        if(connection.closed||form.kind==='cancel')return
+        return connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.querySelector('#writing')?.receive?.(${JSON.stringify(id)},${JSON.stringify(result)});return 'ok'})()`)
+      }).catch(()=>{})
+      return
+    }
     if(event.payload===token)notify()
     if(checkUpdate&&event.payload===token+'/check-update')checkUpdate()
     if(account&&typeof event.payload==='string'&&event.payload.startsWith(token+'/provider/')&&event.payload.length<8192){
       let form
       try{form=JSON.parse(event.payload.slice(token.length+10))}catch{return}
-      if(!form||!['login','logout','list','save','copy','reveal','reload','restore','adopt'].includes(form.kind)||!Number.isSafeInteger(form.id))return
+      if(!form||!['login','logout','list','save','copy','reveal','reload','restore','adopt','chatgpt','proxy','probe'].includes(form.kind)||!Number.isSafeInteger(form.id))return
       const {kind,id,mode,url,key,model}=form
-      if(['list','save'].includes(kind)&&(mode!=='proxy'||![url,key,model].every(v=>typeof v==='string')))return
+      if(['list','save','probe'].includes(kind)&&(mode!=='proxy'||![url,key,model].every(v=>typeof v==='string')))return
       if(['copy','reveal'].includes(kind)&&(typeof url!=='string'||typeof key!=='string'))return
-      if(['save','restore','adopt'].includes(kind)&&typeof form.version!=='string')return
-      account(kind,{id,mode,url,key,model,version:form.version,restart:form.restart===true})
+      if(['save','restore','adopt','chatgpt','proxy','probe'].includes(kind)&&typeof form.version!=='string')return
+      account(kind,{id,mode,url,key,model,importId:typeof form.importId==='string'?form.importId:undefined,version:form.version,restart:form.restart===true})
     }
     if(settings&&event.payload===token+'/settings')settings()
   }
@@ -88,6 +101,8 @@ export function showUpgrade(connection,message,busy,update=null){
     }
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    const writing=root.querySelector('#writing')
+    if(typeof request==='function')writing?.connectAssistant?.(form=>request(token+'/assistant/'+JSON.stringify(form)))
     const checkBtn=root.querySelector('#check-update')
     if(checkBtn){
       checkBtn.disabled=${!!(busy||checking)}

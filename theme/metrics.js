@@ -100,14 +100,13 @@ function attachMetrics(opt,signal){
   }
   window[key]={
     request(){
-      if((!enabled()&&!window[Symbol.for('local.luma.predictions')])||document.hidden)return null
+      if(!enabled()||document.hidden)return null
       const refs=nodes().filter(n=>isFinalResponse(n)&&!records.has(rowKey(n)))
       if(!refs.length)return null
       const id=idOf(refs.at(-1))
       return {id,turns:[...new Set(refs.filter(n=>idOf(n)===id).map(turnOf))].reverse()}
     },
     receive(id,rows){
-      window[Symbol.for('local.luma.predictions')]?.completed(id,rows)
       for(const r of rows)records.set(id+'/'+r.id,r)
       render()
     }

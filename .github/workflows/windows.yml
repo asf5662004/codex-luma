@@ -1,0 +1,59 @@
+name: Windows installer and upgrade checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/windows-*']
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
+      - run: node --test tests/windows.test.mjs
+      - name: Build isolated baseline and current installer
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.4.3 -y --no-progress }
+          $original = Get-Content package.json -Raw
+          $baseline = $original | ConvertFrom-Json
+          $baseline.version = '0.0.1'
+          $baseline | ConvertTo-Json -Depth 10 | Set-Content package.json
+          node windows/build.mjs
+          if ($LASTEXITCODE) { throw 'Baseline failed' }
+          ./windows/setup.ps1
+          Set-Content package.json $original -NoNewline
+          node windows/build.mjs
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          ./windows/setup.ps1
+          ./windows/verify-setup.ps1
+          Remove-Item dist/Codex-Luma-Windows-x64-v0.0.1-Setup.exe
+      - name: Verify ZIP and launch extracted engine
+        shell: pwsh
+        run: |
+          $zip = 'dist/Codex-Luma-windows-x64.zip'
+          $expected = (Get-Content "$zip.sha256").Split(' ')[0]
+          if ((Get-FileHash $zip).Hash -ne $expected) { throw 'Invalid ZIP checksum' }
+          $folder = Join-Path $env:RUNNER_TEMP 'Luma 中文路径'
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $p = Start-Process (Join-Path $folder 'CodexLuma.exe') -ArgumentList '--self-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Launcher smoke test failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Codex-Luma-windows-x64
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/Codex-Luma-windows-x64.zip
+            dist/Codex-Luma-windows-x64.zip.sha256
+            dist/*-Setup.exe

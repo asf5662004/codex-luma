@@ -77,7 +77,9 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
       panel.place()
       check(!button.isConnected&&document.querySelectorAll('#cp-thread-width').length===1,'replace stale width button')
       check(width(body)>1300,'restore')
-      $('#cp-dock').shadowRoot.querySelector('#reset').click()
+      const reset=$('#cp-dock').shadowRoot.querySelector('#reset')
+      window.confirm=()=>false;reset.click();check(width(body)>1300,'cancel reset')
+      window.confirm=()=>true;reset.click()
       check(width(body)===736&&!localStorage.getItem(key),'reset')
       $('output').textContent='pass'
     })().catch(e=>document.querySelector('output').textContent=e.message)

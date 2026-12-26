@@ -1,10 +1,11 @@
-// Local, read-only Codex turn metrics. Never forward message bodies to the renderer.
+// Local, read-only Codex turn metrics. Keep message bodies out of metrics.
+// Voice history uses only spoken segments and IDs of explicitly promoted Markdown.
 import {homedir} from 'node:os'
 import {join,basename,sep} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {realpathSync,statSync,createReadStream,readdirSync} from 'node:fs'
 import {createInterface} from 'node:readline'
-const home=join(homedir(),'.codex')
+const home=process.env.CODEX_HOME||join(homedir(),'.codex')
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const count=n=>Number.isSafeInteger(n)&&n>=0
 const cache=new Map()
@@ -17,17 +18,58 @@ function estimateTokens(text){
   for(const char of text)tokens+=char.codePointAt(0)<128?.25:1
   return Math.round(tokens)
 }
-function locate(id){
+function threadField(id,field){
   const db=readdirSync(home).filter(f=>/^state_\d+\.sqlite$/.test(f)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).at(-1)
   if(!db||!uuid.test(id))return
-  const path=execFileSync('/usr/bin/sqlite3',['-readonly',join(home,db),"select rollout_path from threads where id='"+id+"' limit 1"],{encoding:'utf8',timeout:1500,stdio:['ignore','pipe','ignore']}).trim()
+  if(process.platform==='win32'){
+    const {DatabaseSync}=process.getBuiltinModule('node:sqlite')
+    const database=new DatabaseSync(join(home,db),{readOnly:true})
+    try{return database.prepare(`SELECT ${field} AS value FROM threads WHERE id=? LIMIT 1`).get(id)?.value}
+    finally{database.close()}
+  }
+  return execFileSync('/usr/bin/sqlite3',['-readonly',join(home,db),"select "+field+" from threads where id='"+id+"' limit 1"],{encoding:'utf8',timeout:1500,stdio:['ignore','pipe','ignore']}).trim()
+}
+export function threadProvider(id){
+  try{return threadField(id,'model_provider')}catch{return null}
+}
+function locate(id){
+  const path=threadField(id,'rollout_path')
   if(!path)return
   const file=realpathSync(path)
   if(!file.startsWith(realpathSync(join(home,'sessions'))+sep)||!basename(file).endsWith('.jsonl')||!basename(file).includes(id))return
   return file
 }
+export function recordVoice(state,event){
+  const b=event.payload
+  if(event.type==='realtime_item'&&b.type==='realtime_session_started'){
+    state.voice={session:b.realtime_session_id,seen:new Set(),items:[]}
+    return
+  }
+  const v=state.voice
+  if(!v)return
+  if(event.type==='event_msg'&&b.type==='task_started'){
+    if(!v.turn){
+      v.turn=b.turn_id
+      state.voices??=new Map()
+      state.voices.set(v.turn,v.items)
+    }
+    return
+  }
+  if(event.type!=='realtime_item'||b.realtime_session_id!==v.session)return
+  if(b.type==='realtime_session_closed'){state.voice=null;return}
+  if(!b.id||v.seen.has(b.id))return
+  v.seen.add(b.id)
+  if(b.type==='bem_item_promoted'&&b.presentation?.type==='inline_markdown'&&typeof b.item_id==='string'){
+    v.items.push({markdown:b.item_id})
+  }
+  if(b.type!=='transcript_segment'||!['user','assistant'].includes(b.role)||typeof b.text!=='string'||!b.text.trim())return
+  const last=v.items.at(-1)
+  if(last?.role===b.role)last.text+=b.text
+  else v.items.push({role:b.role,text:b.text})
+}
 export function record(state,event){
   const b=event.payload
+  if(b)recordVoice(state,event)
   if(event.type!=='event_msg'||!b)return
   if(b.type==='task_started'){
     state.turn={id:b.turn_id,input:0,output:0,reason:0,calls:0}
@@ -100,6 +142,7 @@ export async function lookup(id,turns){
     for(const path of files.sort().reverse()){
       const older={path}
       await append(older)
+      for(const [k,v] of older.voices??[])if(!state.voices.has(k))state.voices.set(k,v)
       for(const [k,v] of older.rows)if(!state.rows.has(k))state.rows.set(k,v)
     }
     state.historyChecked=true
@@ -108,14 +151,14 @@ export async function lookup(id,turns){
 }
 async function append(state){
   const info=statSync(state.path)
-  if(info.ino!==state.ino||info.size<state.offset)Object.assign(state,{ino:info.ino,offset:0,rows:new Map(),turn:null,previous:null,historyChecked:false})
+  if(info.ino!==state.ino||info.size<state.offset)Object.assign(state,{ino:info.ino,offset:0,rows:new Map(),voices:new Map(),voice:null,turn:null,previous:null,historyChecked:false})
   if(info.size>state.offset){
     const stream=createReadStream(state.path,{start:state.offset,end:info.size-1})
     const lines=createInterface({input:stream,crlfDelay:Infinity})
     for await(const line of lines){
       const len=Buffer.byteLength(line)
       if(state.offset+len>=info.size)break // incomplete trailing line
-      if(/"type":"(?:task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.slice(0,256))){
+      if(/"type":"(?:realtime_item|task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.slice(0,256))){
         try{record(state,JSON.parse(line))}catch{if(state.turn)state.turn.invalid=true}
       }
       state.offset+=len+1
@@ -125,12 +168,23 @@ async function append(state){
 export function monitorUsage(connection,log){
   let pending=false,lastError=''
   const api="window[Symbol.for('local.reader.usage')]"
+  const voice="window[Symbol.for('local.luma.voiceHistory')]"
   async function tick(){
     const c=connection()
     if(!c||c.closed||pending)return
     pending=true
     try{
-      const req=JSON.parse(await c.evaluate('JSON.stringify('+api+'?.request()??null)'))
+      const [req,page]=JSON.parse(await c.evaluate(`JSON.stringify([${api}?.request(),${voice}?.request()])`))
+      if(page&&uuid.test(page.id)&&Array.isArray(page.turns)){
+        const turns=page.turns.filter(t=>uuid.test(t)).slice(0,100)
+        await lookup(page.id,turns)
+        const state=cache.get(page.id)
+        const groups=turns.flatMap(turn=>{
+          const items=state?.voices?.get(turn)
+          return items?.length?[{turn,items,closed:state.voice?.turn!==turn}]:[]
+        })
+        if(groups.length&&c===connection())await c.evaluate(`String(${voice}?.receive(${JSON.stringify(page.id)},${JSON.stringify(groups)}))`)
+      }
       if(!req||!uuid.test(req.id)||!Array.isArray(req.turns))return
       const rows=await lookup(req.id,req.turns.filter(t=>uuid.test(t)).slice(0,100))
       if(rows.length&&c===connection())await c.evaluate("String("+api+"?.receive("+JSON.stringify(req.id)+","+JSON.stringify(rows)+"))")

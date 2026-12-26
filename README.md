@@ -1,6 +1,8 @@
 # Codex Luma
 
-面向 macOS 的 Codex 桌面阅读增强工具，由 [@asf5662004](https://github.com/asf5662004) 独立维护。提供深浅主题、排版、壁纸、回复速度和首字时间统计。非官方项目，与 OpenAI 及上游作者无官方关联。
+面向 macOS 和 Windows x64 的 Codex 桌面阅读增强工具，由 [@asf5662004](https://github.com/asf5662004) 独立维护。提供深浅主题、排版、壁纸、回复速度和首字时间统计。非官方项目，与 OpenAI 及上游作者无官方关联。
+
+[界面规范与验收清单](docs/UI.md)
 
 ## 功能截图
 
@@ -19,13 +21,23 @@
 
 ## 安装版
 
-在 [正式发布页](https://github.com/asf5662004/codex-luma/releases/latest) 查看附件。只有附带 `.dmg` 的版本才提供安装包。v0.3.0 仅提供源码。
+在 [正式发布页](https://github.com/asf5662004/codex-luma/releases/latest) 查看附件。
+
+**Windows x64** 下载 `Windows-x64` 对应的 `Setup.exe`（未签名），退出旧版托盘助手后安装。请先核对 SHA-256，详见 [Windows 使用说明](windows/README.md)。
+
+**macOS** 使用 DMG 安装或通过内置更新升级。
 
 1. 确认已安装兼容的 Codex 客户端（见下文），保存工作并完全退出客户端。
 2. 下载 DMG 并打开，将 Codex Luma 拖入「应用程序」。推出磁盘镜像，从「应用程序」打开 Codex Luma。安装版无需另装 Git、Node.js 或开发工具。
 3. 每次成功启动安装版后，Luma 会通过 GitHub 在后台检查更新。发现新版时由你确认安装，断网不影响正常启动。也可按 Option + Shift + P 打开设置，点击「升级」手动检查。保存工作后，在更新准备就绪时点击「重启 Codex 并加载新版」。也可选择「稍后手动退出」，等你按 ⌘Q 退出 Codex 后再继续安装并自动打开新版。旧版更新窗口若只显示「等待退出」，请按 ⌘Q 退出 Codex，安装后如未自动打开，请从「应用程序」启动 Codex Luma。首次从源码版迁移请使用 DMG，不要同时启动两个版本，保留原源码目录作为备份。
 
 安装版状态位于 `~/Library/Application Support/Codex Luma/`，日志位于 `~/Library/Logs/Codex Luma/`。卸载时完全退出客户端，将 Codex Luma 移入废纸篓，再从原客户端启动。安装版不会删除客户端中的主题设置或壁纸。
+
+## 第三方连接迁移
+
+首次启动或升级后，Luma 会将 `config.toml` 中兼容 Responses API 的 HTTPS 连接迁入 `~/.codex/luma-routes/`。所有连接、密钥和模型列表回读校验成功后，才会清除全局配置中的供应商、关联模型和地址。缺少密钥或遇到无法迁移的认证方式时，启动器会提示检查并保留原文件。后续启动若发现其他工具重新写入第三方配置，会再次处理。
+
+已有 Luma 默认连接和主对话模式保持不变。没有绑定时沿用原先选中的第三方连接。可在「账号与模型」选择其他已迁移连接。Luma 启动时向模型服务动态注入所选连接，直接启动的 Codex、命令行和 Skydive 不再继承这些全局供应商设置。解除绑定不会把配置写回 `config.toml`。
 
 ## 后台助手（v0.5.1 安装版）
 

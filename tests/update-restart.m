@@ -43,7 +43,7 @@ int main(void){
         session.busy=YES;
         assert([session prepareUpdate:@"2" install:install]);
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.7]];
-        assert(!installs);
+        assert(!installs && session.installing);
         session.busy=NO;
         session.current=replacement;
         [session.waitTimer fire];
@@ -66,6 +66,9 @@ int main(void){
         session.current=nil;
         [session.waitTimer fire];
         assert(installs==2 && session.waitTimer==nil);
+        session.client=NSRunningApplication.currentApplication;
+        [session updater:session.controller.updater didFinishUpdateCycleForUpdateCheck:SPUUpdateCheckUpdatesInBackground error:nil];
+        assert(!session.installing && !session.client.terminated);
         puts("Restart checks passed");
     }
 }

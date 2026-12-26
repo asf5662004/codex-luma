@@ -1,0 +1,153 @@
+import {execFile} from 'node:child_process'
+import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+
+function invoke(data,signal){
+  return new Promise((resolve,reject)=>{
+    const child=execFile(join(import.meta.dirname,'..','CodexLuma.exe'),['--panel'],{
+      windowsHide:!['login','logout','copy','reveal'].includes(data.kind),timeout:data.kind==='login'?960000:65000,maxBuffer:4194304,signal,encoding:'utf8'
+    },(error,out)=>{
+      if(error)return reject(Error('panel'))
+      try{resolve(JSON.parse(out))}catch{reject(Error('panel'))}
+    })
+    child.stdin.on('error',()=>{})
+    child.stdin.end(JSON.stringify(data)+'\n')
+  })
+}
+
+// This function runs only in the verified desktop main page.
+function install(name,token,state){
+  const root=document.getElementById('cp-dock')?.shadowRoot
+  const find=id=>root?.getElementById(id)
+  const form=find('provider-form'),writing=find('writing')
+  if(!form?.connect||!writing?.connectAssistant||typeof window[name]!=='function')return 'waiting'
+  const send=(channel,payload)=>window[name](token+'/'+channel+'/'+JSON.stringify(payload))
+  find('startup-group').hidden=false
+  find('startup').onclick=e=>{if(e.isTrusted)send('control',{kind:'settings'})}
+  find('check-update').onclick=e=>{if(e.isTrusted)send('control',{kind:'update'})}
+  const group=find('startup-group')
+  if(group.querySelector?.('p'))group.querySelector('p').textContent='管理 Windows 托盘助手、登录启动与加载方式。'
+  if(group.nextElementSibling)group.nextElementSibling.textContent='拖动面板左边缘改变宽度。Alt+Shift+P 开关面板，Esc 收起。'
+  find('prism').title='Codex Luma 设置 · Alt+Shift+P'
+  const restart=find('provider-restart')
+  restart.checked=state.askRestart!==false
+  restart.onchange=e=>{
+    if(!e.isTrusted||restart.disabled)return
+    restart.disabled=true
+    return send('control',{kind:'restartPreference',enabled:restart.checked})
+  }
+  form.preferenceSaved=(enabled,ok)=>{
+    restart.disabled=false
+    restart.checked=ok?enabled:!enabled
+    if(!ok)find('dev-notice').textContent='重启偏好保存失败，已恢复原值。'
+  }
+  if(restart.parentNode?.firstChild?.nodeType===3)restart.parentNode.firstChild.textContent='登录或更改主对话配置后询问是否重启'
+  if(restart.closest('.section').querySelector?.('p'))restart.closest('.section').querySelector('p').textContent='重启前会再次询问，请先保存任务。'
+  form.updateRoute=data=>{
+    form.current=data
+    const label=data.runningMode==='chatgpt'?'ChatGPT 账号':data.runningMode==='proxy'?'第三方 API':'原有配置'
+    find('route-badge').dataset.mode=data.pending?'waiting':data.runningMode
+    find('route-badge').textContent=data.pending?'待重启':label
+    find('dev-route').textContent=data.pending?'当前使用'+label+'，下次启动切换至'+(data.mainMode==='chatgpt'?'ChatGPT 账号':data.mainMode==='proxy'?'已保存的第三方 API':'原有配置')+'。':label+(data.runningMode==='proxy'?' · '+data.model:'')
+    if(form.profile)form.updateAccount(form.profile)
+  }
+  form.updateAccount=(profile,refresh=false)=>{
+    form.profile=profile
+    let matched=false,gate='待确认'
+    try{
+      const instances=Object.values(window.__STATSIG__?.instances??{})
+      if(instances.length===1&&instances[0].loadingStatus==='Ready'){
+        const client=instances[0],{user,values}=client.getContext(),keys=values.evaluated_keys
+        matched=!!user.userID&&!!user.customIDs?.account_id&&keys?.userID===user.userID&&keys?.customIDs?.account_id===user.customIDs.account_id
+        if(user.email&&profile.email&&user.email.toLowerCase()!==profile.email.toLowerCase())matched=false
+        const flag=client.getFeatureGate('codex-app-skydive',{disableExposureLog:true})
+        if(matched&&['Network:Recognized','Bootstrap:Recognized'].includes(flag.details?.reason)&&typeof flag.value==='boolean')gate=flag.value?'已开启':'已关闭'
+      }
+    }catch{}
+    const identity=JSON.stringify([matched,gate])
+    if(refresh&&identity===form.lastIdentity)return
+    form.lastIdentity=identity
+    find('dev-gate').textContent='Skydive 页面开关 · '+gate+'。Windows 当前用户加密存储。'
+    form.renderAccount({...form.current,...profile,matched})
+    if(profile.signedIn){
+      find('account-pill').textContent=matched?'页面身份已就绪':'待同步'
+      find('account-hint').textContent=!matched?'已登录，正在等待桌面身份同步。若尚未重启，请保存任务后通过 Luma 重启。':form.current.pending?'已保存的模式或配置与当前会话不同，请重启客户端同步。':form.current.runningMode==='proxy'?'主对话配置为第三方 API。账号用于身份和可用的官方功能。':form.current.runningMode==='chatgpt'?'主对话配置为 ChatGPT 账号。':'当前沿用客户端原有设置。'
+    }
+    if(profile.error){find('provider-account').disabled=true;find('account-title').textContent='无法确认当前账号';find('account-hint').textContent='请检查官方客户端，或从托盘重新查询。'}
+  }
+  form.connect(state,payload=>send('provider',payload))
+  writing.connectAssistant(payload=>send('assistant',payload))
+  form.updateRoute(state)
+  if(state.profile)form.updateAccount(state.profile)
+  form.binding=name
+  return 'connected'
+}
+export async function attachPanel(c,activeId='',request=invoke,official=false){
+  const root=`document.getElementById('cp-dock')?.shadowRoot`
+  // The existing workspace monitor calls this every 3.5 s. Never start a CLI per tick.
+  if(c.panelName&&await c.evaluate(`(()=>{
+    const form=${root}?.getElementById('provider-form')
+    if(form?.binding!==${JSON.stringify(c.panelName)})return 'missing'
+    if(form.profile?.signedIn)form.updateAccount(form.profile,true)
+    return 'connected'
+  })()`)==='connected')return
+  const name=c.panelName??'lumaWindows'+randomUUID().replaceAll('-','')
+  if(!c.panelName){await c.send('Runtime.addBinding',{name});c.panelName=name}
+  c.stopPanel?.()
+  const token=randomUUID(),jobs=new Map()
+  const decorate=state=>({...state,pending:official?state.mainMode!=='chatgpt':activeId!==state.version,runningMode:official?'chatgpt':activeId?'proxy':'native',
+    issue:state.mainMode==='chatgpt'?'第三方 API 仅用于 AI 助手，主对话使用 ChatGPT。':'主对话修改下次启动生效。自动建议会向所选服务发送最近的对话片段。'})
+  const initial=await request({kind:'state'})
+  if(!initial.state)throw Error('无法读取设置')
+  let profileRevision=0
+  c.stopPanel=()=>{c.refreshProfile=null;c.onBinding=null;for(const job of jobs.values())job.abort();jobs.clear()}
+  c.onBinding=async event=>{
+    if(c.closed||event.name!==name||typeof event.payload!=='string'||event.payload.length>260000)return
+    const channel=['assistant','provider','control'].find(ch=>event.payload.startsWith(token+'/'+ch+'/'))
+    if(!channel)return
+    let data
+    try{data=JSON.parse(event.payload.slice(token.length+channel.length+2))}catch{return}
+    const {id,kind}=data??{},ai=channel==='assistant'
+    if(channel==='control'){
+      if(['settings','update'].includes(kind))console.log('ui:'+kind)
+      if(kind==='restartPreference'&&typeof data.enabled==='boolean'){
+        const origin=c.onBinding
+        let ok=false
+        try{ok=(await request({kind,enabled:data.enabled})).askRestart===data.enabled}catch{}
+        if(!c.closed&&origin===c.onBinding)await c.evaluate(`(()=>{const form=${root}?.getElementById('provider-form');if(form?.binding===${JSON.stringify(name)})form.preferenceSaved(${data.enabled},${ok});return 'ok'})()`).catch(()=>{})
+      }
+      return
+    }
+    if(ai?!/^[0-9a-f-]{36}$/.test(String(id))||typeof id!=='string':!Number.isSafeInteger(id))return
+    if(ai&&kind==='cancel'){jobs.get(id)?.abort();return}
+    if(!(ai?['test','optimize','suggest']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
+    const controller=new AbortController();jobs.set(id,controller)
+    try{
+      let result
+      try{result=await request(data,controller.signal)}catch{result={error:'本地服务未响应，请检查连接后重试。'}}
+      if(controller.signal.aborted||c.closed)return
+      if(result.profile)profileRevision++
+      if(result.state)result.state=decorate(result.state)
+      await c.evaluate(`(()=>{const root=${root},form=root?.getElementById('provider-form');
+        if(form?.binding!==${JSON.stringify(name)})return 'closed'
+        const reply=${JSON.stringify(result)}
+        root.getElementById('${ai?'writing':'provider-form'}').receive(${JSON.stringify(id)},reply)
+        if(reply.state)form.updateRoute(reply.state)
+        if(reply.profile)form.updateAccount(reply.profile)
+        return 'ok'})()`)
+      if(!ai&&['login','save','proxy','chatgpt'].includes(kind)&&data.restart===true&&result.restart===true&&!result.error&&!controller.signal.aborted&&!c.closed)console.log('ui:restart')
+    }catch{}finally{jobs.delete(id)}
+  }
+  const result=await c.evaluate(`(${install})(${JSON.stringify(name)},${JSON.stringify(token)},${JSON.stringify(decorate(initial.state))})`)
+  if(result!=='connected')throw Error('面板未就绪')
+  const origin=c.onBinding
+  c.refreshProfile=async()=>{
+    const revision=++profileRevision
+    try{
+      const {profile}=await request({kind:'profile'})
+      if(c.closed||origin!==c.onBinding||revision!==profileRevision||!profile)return
+      await c.evaluate(`(()=>{const form=${root}?.getElementById('provider-form');if(form?.binding===${JSON.stringify(name)})form.updateAccount(${JSON.stringify(profile)});return 'ok'})()`)
+    }catch{}
+  }
+  if(request===invoke)void c.refreshProfile()
+}

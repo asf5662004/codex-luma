@@ -99,7 +99,7 @@ static NSArray<NSRunningApplication *> *clients(void){
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"打开 Codex" action:@selector(start:) keyEquivalent:@""].target=self;
     [menu addItemWithTitle:@"登录账号…" action:@selector(account:) keyEquivalent:@""].target=self;
-    [menu addItemWithTitle:@"第三方 API…" action:@selector(provider:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:@"账号与模型…" action:@selector(provider:) keyEquivalent:@""].target=self;
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:enabled?@"暂停自动加载":@"恢复自动加载" action:@selector(toggle:) keyEquivalent:@""].target=self;
 #ifdef LUMA_DEV

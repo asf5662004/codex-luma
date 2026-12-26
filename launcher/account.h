@@ -185,10 +185,17 @@ static NSButton *autoStartOption(BOOL enabled){
 }
 
 static BOOL proxyForm(NSString *dir,NSDictionary *state,BOOL *automatic){
-    NSMutableArray *buttons=[@[@"获取模型",@"取消"] mutableCopy];
+    BOOL cached=[state[@"selectedId"] isKindOfClass:NSString.class]&&[state[@"ids"] count]>0;
+    NSMutableArray *buttons=[@[cached?@"选择模型":@"获取模型",@"取消"] mutableCopy];
     if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:@"恢复上次可用配置"];
-    NSString *note=state[@"status"]?:@"填写兼容 OpenAI Responses API 的服务地址和 API Key。";
-    NSAlert *a=dialog(@"第三方 API",note,buttons);
+    BOOL official=[state[@"mainMode"] isEqual:@"chatgpt"];
+    NSString *switchTitle=official?@"切换至第三方 API":@"切换至 ChatGPT 账号";
+    if(!official||cached)[buttons addObject:switchTitle];
+    if(cached)[buttons addObject:@"刷新模型"];
+    NSInteger modeIndex=[buttons indexOfObject:switchTitle];
+    NSInteger refreshIndex=[buttons indexOfObject:@"刷新模型"];
+    NSString *note=[state[@"issue"] length]?state[@"issue"]:(state[@"status"]?:@"填写兼容 OpenAI Responses API 的服务地址和 API Key。仅在通过 Luma 启动时生效。");
+    NSAlert *a=dialog(@"账号与模型",note,buttons);
     NSTextField *url=[NSTextField textFieldWithString:state[@"url"]?:@""];
     url.placeholderString=@"https://…/v1";
     NSSecureTextField *key=[AccountKeyField new];
@@ -208,12 +215,20 @@ static BOOL proxyForm(NSString *dir,NSDictionary *state,BOOL *automatic){
     a.accessoryView=box;
     a.window.initialFirstResponder=url.stringValue.length?key:url;
     NSModalResponse choice;
-    while((choice=[a runModal])==NSAlertFirstButtonReturn){
+    while(YES){
+        choice=[a runModal];
+        BOOL refresh=cached&&choice-NSAlertFirstButtonReturn==refreshIndex;
+        if(choice!=NSAlertFirstButtonReturn&&!refresh)break;
+        BOOL useCache=cached&&!refresh&&[url.stringValue isEqual:state[@"url"]]&&!key.stringValue.length;
         NSMutableDictionary *form=[@{@"action":@"list",@"url":url.stringValue,@"key":key.stringValue,@"version":state[@"version"]?:@""} mutableCopy];
         NSAlert *progress=dialog(@"正在获取模型…",@"正在验证 API 地址和密钥。",@[]);
-        [progress.window center];[progress.window orderFront:nil];
-        NSDictionary *list=accountRequest(dir,form);
-        [progress.window orderOut:nil];
+        NSDictionary *list=state;
+        [progress.window center];
+        if(!useCache){
+            [progress.window orderFront:nil];
+            list=accountRequest(dir,form);
+            [progress.window orderOut:nil];
+        }
         if(list[@"error"]){
             a.informativeText=list[@"error"];
             if([a.informativeText containsString:@"配置已变化"]){
@@ -226,9 +241,11 @@ static BOOL proxyForm(NSString *dir,NSDictionary *state,BOOL *automatic){
         [models addItemsWithTitles:list[@"ids"]];
         if([list[@"ids"] containsObject:state[@"model"]])[models selectItemWithTitle:state[@"model"]];
         BOOL missing=[state[@"model"] length]&&![list[@"ids"] containsObject:state[@"model"]];
-        NSString *modelNote=missing?@"此 API 没有原默认模型，请选择可用模型。继续旧对话时也请检查模型选择。":@"已获取模型。保存后将在下次启动时使用所选模型。";
+        NSString *modelNote=missing?@"此 API 没有原默认模型，请选择可用模型。继续旧对话时也请检查模型选择。":(useCache?@"使用已缓存的模型列表。保存后将在下次启动时生效。":@"已获取模型。保存后将在下次启动时使用所选模型。");
+        if(official)modelNote=@"此配置仅用于辅助 AI。主对话继续使用 ChatGPT 账号。";
         NSAlert *confirm=dialog(@"选择默认模型",modelNote,@[@"保存",@"返回"]);
-        NSButton *option=autoStartOption(*automatic);
+        NSButton *option=autoStartOption(*automatic&&!official);
+        option.hidden=official;
         NSView *box=[[NSView alloc] initWithFrame:NSMakeRect(0,0,320,62)];
         [models setFrameOrigin:NSMakePoint(0,34)];
         [box addSubview:models];[box addSubview:option];
@@ -236,7 +253,7 @@ static BOOL proxyForm(NSString *dir,NSDictionary *state,BOOL *automatic){
         if([confirm runModal]!=NSAlertFirstButtonReturn)continue;
         *automatic=option.state==NSControlStateValueOn;
         form[@"action"]=@"save";form[@"model"]=models.titleOfSelectedItem;
-        progress.messageText=@"正在验证并保存…";
+        progress.messageText=@"正在保存配置…";
         [progress.window orderFront:nil];
         NSDictionary *result=accountRequest(dir,form);
         [progress.window orderOut:nil];
@@ -247,7 +264,16 @@ static BOOL proxyForm(NSString *dir,NSDictionary *state,BOOL *automatic){
             return proxyForm(dir,accountRequest(dir,@{@"action":@"state"}),automatic);
         }
     }
-    if(choice==NSAlertThirdButtonReturn&&buttons.count==3){
+    if(modeIndex!=NSNotFound&&choice-NSAlertFirstButtonReturn==modeIndex){
+        NSString *message=official?[NSString stringWithFormat:@"主对话将使用 %@ · %@，由第三方服务商计费。",state[@"url"],state[@"model"]]:@"主对话将使用 ChatGPT 账号额度。第三方 API 配置会保留供辅助 AI 使用。";
+        if([dialog(switchTitle,message,@[@"取消",@"确认切换"]) runModal]!=NSAlertSecondButtonReturn)return NO;
+        if(!official&&![state[@"chatGPT"] boolValue]&&!deviceLogin())return NO;
+        NSDictionary *result=accountRequest(dir,@{@"action":official?@"proxy":@"chatgpt",@"version":state[@"version"]});
+        if([result[@"saved"] boolValue])return YES;
+        [dialog(@"切换未完成",result[@"error"]?:@"请重新检查设置。",@[@"关闭"]) runModal];
+        return NO;
+    }
+    if(choice==NSAlertThirdButtonReturn&&[state[@"good"] isKindOfClass:NSString.class]){
         NSString *note=[NSString stringWithFormat:@"下次启动将使用 %@",state[@"good"]];
         NSAlert *confirm=dialog(@"恢复上次可用配置？",note,@[@"恢复",@"取消"]);
         NSButton *restart=autoStartOption(*automatic);
@@ -275,10 +301,28 @@ static BOOL restartAfterSave(NSString *dir,pid_t expected){
     }
     NSDictionary *result=accountRequest(dir,@{@"action":@"activity",@"pid":@(app.processIdentifier)});
     NSString *status=result[@"status"];
-    if(![status isEqual:@"idle"]){
-        NSString *reason=[status isEqual:@"busy"]?@"Codex 有任务正在运行。":@"无法确认 Codex 是否空闲。";
-        NSAlert *ask=dialog(@"配置已保存，现在重启 Codex？",[reason stringByAppendingString:@"重启可能中断任务或丢失未发送的内容。选择稍后，配置将在下次启动时生效。"],@[@"稍后",@"仍然重启"]);
+    if([status isEqual:@"busy"]){
+        NSAlert *ask=dialog(@"Codex 有任务正在运行",@"可在全部任务结束后重启。选择稍后，配置将在下次启动时生效。",@[@"稍后",@"任务完成后重启"]);
         if([ask runModal]!=NSAlertSecondButtonReturn)return NO;
+        NSAlert *wait=dialog(@"等待任务完成",@"全部任务空闲后将自动重启 Codex。请先保存草稿。",@[@"取消自动重启"]);
+        NSModalSession session=[NSApp beginModalSessionForWindow:wait.window];
+        BOOL cancelled=NO;
+        while([status isEqual:@"busy"]&&!app.terminated){
+            NSDate *next=[NSDate dateWithTimeIntervalSinceNow:4];
+            while(next.timeIntervalSinceNow>0){
+                if([NSApp runModalSession:session]!=NSModalResponseContinue){cancelled=YES;break;}
+                [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
+            }
+            if(cancelled||app.terminated)break;
+            status=accountRequest(dir,@{@"action":@"activity",@"pid":@(app.processIdentifier)})[@"status"];
+        }
+        [NSApp endModalSession:session];[wait.window orderOut:nil];
+        if(cancelled||app.terminated)return NO;
+    }
+    if(![status isEqual:@"idle"]){
+        NSString *reason=[status isEqual:@"draft"]?@"存在未发送的草稿或附件，已暂缓重启。下次启动时生效。":@"无法确认所有任务均已空闲，已暂缓重启。下次启动时生效。";
+        [dialog(@"配置已保存",reason,@[@"知道了"]) runModal];
+        return NO;
     }
     if(app.terminated||![codexClients() isEqualToArray:@[app]])return NO;
     if([app terminate]){
@@ -303,7 +347,7 @@ static BOOL accountFlow(NSString *dir,NSString *flag){
 
     NSArray *clients=codexClients();
     NSRunningApplication *current=clients.count==1?clients.firstObject:nil;
-    NSDictionary *query=@{@"action":@"state",@"pid":@(current.processIdentifier)};
+    NSDictionary *query=@{@"action":(manual?@"state":@"startup"),@"pid":@(current.processIdentifier)};
     NSDictionary *state;
     for(;;){
         state=accountRequest(dir,query);
@@ -316,40 +360,43 @@ static BOOL accountFlow(NSString *dir,NSString *flag){
             [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:[root stringByAppendingPathComponent:@"config.toml"]]];
         }
     }
-    if(!manual&&[state[@"ready"] boolValue])return YES;
-    if(!manual&&[state[@"external"] boolValue]){
-        NSString *summary=[NSString stringWithFormat:@"%@\n默认模型：%@",state[@"url"],state[@"model"]];
-        NSAlert *external=dialog(@"使用现有第三方 API？",summary,@[@"沿用当前配置",@"配置其他 API",@"取消"]);
-        NSModalResponse choice=[external runModal];
-        if(choice==NSAlertThirdButtonReturn)return NO;
-        if(choice==NSAlertFirstButtonReturn){
-            NSDictionary *result=accountRequest(dir,@{@"action":@"adopt",@"version":state[@"version"]});
-            if([result[@"saved"] boolValue])return YES;
-            [dialog(@"无法沿用配置",result[@"error"],@[@"关闭"]) runModal];return NO;
-        }
-        provider=YES;
-    }
-    BOOL proxy=!direct;
-    if(!provider&&!direct){
-        NSString *title=manual?@"登录账号":@"欢迎使用 Codex Luma";
-        NSString *note=[state[@"issue"] length]?state[@"issue"]:@"模型仅通过第三方 API 调用。登录 ChatGPT 后仍需配置 API Key。";
-        NSAlert *welcome=dialog(title,note,@[@"配置第三方 API",@"ChatGPT 设备码登录（可选）",manual?@"取消":@"暂时跳过"]);
-        NSButton *option=autoStartOption(YES);
-        welcome.accessoryView=option;
-        NSModalResponse choice=[welcome runModal];
-        automatic=option.state==NSControlStateValueOn;
-        if(choice!=NSAlertFirstButtonReturn&&choice!=NSAlertSecondButtonReturn){
+    if(!manual){
+        if([state[@"mainMode"] isEqual:@"chatgpt"]){
+            if([state[@"chatGPT"] boolValue])return YES;
+            NSModalResponse action=[dialog(@"需要登录 ChatGPT",@"主对话已选择账号模式。登录后才能使用该模式。",@[@"登录 ChatGPT",@"账号与模型",@"取消"]) runModal];
+            if(action==NSAlertFirstButtonReturn)return deviceLogin();
+            if(action==NSAlertSecondButtonReturn)return proxyForm(dir,state,&automatic);
             return NO;
         }
-        proxy=choice==NSAlertFirstButtonReturn;
+        if([state[@"adopted"] boolValue]){
+            NSString *summary=[NSString stringWithFormat:@"API 地址：%@\n默认模型：%@\n\n已从 config.toml 清除第三方连接。仅通过 Luma 启动时动态加载。请在 Luma 的「账号与模型」中修改或切换主对话。",state[@"url"],state[@"model"]];
+            if([dialog(@"第三方 API 已导入 Luma",summary,@[@"知道了",@"管理 API"]) runModal]!=NSAlertSecondButtonReturn)return YES;
+            provider=YES;
+        }else if([state[@"ready"] boolValue]||[state[@"native"] boolValue])return YES;
+        else if([state[@"managed"] boolValue])provider=YES;
+        else if(![state[@"issue"] length]&&[state[@"signed"] boolValue])return YES;
     }
-    if(proxy){
-        if(!proxyForm(dir,state,&automatic))return NO;
+    if(!provider&&!direct){
+        NSString *note=[state[@"issue"] length]?[state[@"issue"] stringByAppendingString:@"\n直接使用将保留原配置，第三方服务可能仍需修复。"]:@"可直接使用 Codex 原有配置，之后也可以在 Luma 设置中绑定第三方 API。";
+        NSAlert *welcome=manual?dialog(@"登录账号",note,@[@"登录 ChatGPT",@"配置第三方 API",@"取消"]):dialog(@"欢迎使用 Codex Luma",note,@[@"直接使用",@"登录 ChatGPT",@"配置第三方 API"]);
+        NSModalResponse choice=[welcome runModal];
+        if(manual&&choice==NSAlertThirdButtonReturn)return NO;
+        if(!manual&&choice==NSAlertFirstButtonReturn){
+            NSDictionary *result=accountRequest(dir,@{@"action":@"native",@"version":state[@"version"]});
+            if([result[@"saved"] boolValue])return YES;
+            [dialog(@"无法保存启动选择",result[@"error"],@[@"关闭"]) runModal];
+            return NO;
+        }
+        provider=choice==(manual?NSAlertSecondButtonReturn:NSAlertThirdButtonReturn);
+    }
+    if(provider){
+        if(!proxyForm(dir,state,&automatic))return [state[@"adopted"] boolValue];
     }else{
         if(!deviceLogin())return NO;
-        NSDictionary *result=accountRequest(dir,@{@"action":@"state"});
-        if(result[@"error"]){[dialog(@"无法读取第三方 API 配置",result[@"error"],@[@"关闭"]) runModal];return NO;}
-        if(![result[@"ready"] boolValue]&&!proxyForm(dir,result,&automatic))return NO;
+        if(!direct&&![state[@"mainMode"] isEqual:@"proxy"]){
+            NSDictionary *result=accountRequest(dir,@{@"action":@"chatgpt",@"version":state[@"version"]});
+            if(![result[@"saved"] boolValue]){[dialog(@"切换未完成",result[@"error"]?:@"请重新检查设置。",@[@"关闭"]) runModal];return NO;}
+        }
     }
     if(automatic)return restartAfterSave(dir,0);
     [dialog(@"配置已保存",@"下次启动 Codex 时生效。",@[@"知道了"]) runModal];

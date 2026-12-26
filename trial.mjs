@@ -41,6 +41,8 @@ try{
     throw Error('不支持恢复原版启动')
   }else{
     const release=version()
+    const {migrateRoutes}=await import('./scripts/route-profiles.mjs')
+    migrateRoutes()
     if(original){
       let attached=false
       try {
@@ -50,9 +52,9 @@ try{
       }catch(e){log('连接检查失败。'+e.message)}
       if(!attached)throw Error('普通客户端仍在运行。为避免中断任务，请保存工作并完全退出后再打开「启动增强」。')
       const routing=await import('./scripts/dev-route.mjs')
-      if(!routing.activeRoute(original))
-        throw Error('当前客户端未启用 第三方 API 保护。请保存任务并完全退出客户端，再启动 Luma。')
-      console.log(cmd(process.execPath,[resource('session.mjs'),'on']))
+      if(routing.protectedMode()&&!routing.activeRoute(original))
+        throw Error('无法确认当前客户端的主对话模式。请保存任务并完全退出客户端，再启动 Luma。')
+      console.log(cmd(process.execPath,[resource('session.mjs'),'on','--launcher']))
       process.exit(0)
     }
     const routing=await import('./scripts/dev-route.mjs')
@@ -75,15 +77,19 @@ try{
       if(ready)break
     }
     if(!ready)throw Error('未能确认调试进程')
+    let confirmedRoute
     if(route){
       for(let i=0;i<20&&!route.activeRoute(launched);i++)await wait(500)
       const running=route.runningRoute(launched)
       const expected=extra.find(arg=>arg.startsWith('LUMA_ROUTE_ID='))?.split('=')[1]
-      if(!running||running.id!==expected)throw Error('未确认本次启动选择的第三方 API，停止启动')
-      const {markLoaded}=await import('./scripts/route-profiles.mjs')
-      markLoaded(running.id)
+      if(!running||running.id!==expected)throw Error('未确认本次启动选择的主对话模式，停止启动')
+      confirmedRoute=running.id
     }
-    log(cmd(process.execPath,[resource('session.mjs'),'on']))
+    log(cmd(process.execPath,[resource('session.mjs'),'on','--launcher']))
+    if(confirmedRoute){
+      const {markLoaded}=await import('./scripts/route-profiles.mjs')
+      markLoaded(confirmedRoute)
+    }
     log('请打开已有最终回复的对话。完全退出客户端即可结束增强会话。')
   }
 }catch(e){

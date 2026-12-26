@@ -18,7 +18,8 @@ const read=path=>{
 }
 const snapshot=root=>Object.fromEntries(names.map(n=>[n,read(join(root,n))]))
 export function endpoint(value){
-  const url=new URL(value)
+  let url
+  try{url=new URL(value)}catch{throw Error('API 地址格式错误，请填写完整的 HTTPS 地址。')}
   if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error('请使用不含凭据或查询参数的 HTTPS 地址')
   return url.href.replace(/\/+$/,'')
 }
@@ -75,10 +76,25 @@ export function restore(root=home){
 }
 export async function models(url,key){
   if(!/^[A-Za-z0-9._~+\/=:-]+$/.test(key))throw Error('密钥格式错误')
-  const res=await fetch(endpoint(url)+'/models',{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(9000)})
-  if(!res.ok)throw Error('第三方 API 返回 HTTP '+res.status)
-  const data=(await res.json()).data
-  const ids=[...new Set(data.map(x=>x.id).filter(x=>typeof x==='string'&&/^[\w./:-]{1,160}$/.test(x)))]
+  const address=endpoint(url)+'/models'
+  let data,res
+  try{
+    res=await fetch(address,{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(9000)})
+    if(res.ok)data=(await res.json())?.data
+  }catch(error){
+    const cause=error.cause??error
+    const code=cause.code??cause.errors?.[0]?.code??''
+    if(error.name==='TimeoutError'||['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT'].includes(code))throw Error('获取模型超时，请检查网络或稍后重试。')
+    if(['EHOSTUNREACH','ENETUNREACH'].includes(code))throw Error('无法连接 API。若使用局域网，请在系统设置的「隐私与安全性 → 本地网络」中允许当前 Luma 访问。')
+    if(['ENOTFOUND','EAI_AGAIN'].includes(code))throw Error('无法解析 API 域名，请检查地址和 DNS 设置。')
+    if(code==='ECONNREFUSED')throw Error('API 拒绝连接，请检查服务是否运行及端口是否正确。')
+    if(/CERT|TLS|SSL|ISSUER|SELF_SIGNED/.test(code))throw Error('API 安全连接失败，请检查 HTTPS 证书和域名。')
+    if(error instanceof SyntaxError)throw Error('模型列表响应格式错误，请检查 API 地址。')
+    throw Error('无法获取模型列表，请检查 API 地址及网络连接。')
+  }
+  if(!res.ok)throw Error('第三方 API 返回 HTTP '+res.status+([401,403].includes(res.status)?'，请检查密钥和访问权限。':''))
+  if(!Array.isArray(data))throw Error('模型列表响应格式错误，请检查 API 地址。')
+  const ids=[...new Set(data.map(x=>x?.id).filter(x=>typeof x==='string'&&/^[\w./:-]{1,160}$/.test(x)))]
   if(!ids.length)throw Error('第三方 API 未返回可用模型')
   return sortModels(ids)
 }

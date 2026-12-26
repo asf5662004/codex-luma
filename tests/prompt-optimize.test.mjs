@@ -1,0 +1,19 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+const {requiresPreview,writingModes,enhancement}=runInNewContext(readFileSync(new URL('../theme/prompt-optimize.js',import.meta.url),'utf8')+';({requiresPreview,writingModes,enhancement})')
+test('八种模式，路径、代码、数字、只读限制变化必须预览',()=>{
+  assert.equal(writingModes.length,8)
+  for(const value of ['只分析原因，暂不修改','修改 src/main.js','`abc()`','设置 20 秒','禁止执行'])assert.ok(requiresPreview(value,'修改'))
+  assert.equal(requiresPreview('检查路径 /tmp/a.js','请检查路径 /tmp/a.js'),false)
+})
+
+test('增强模式清理外层包装，保留代码，拦截分析和语言错配',()=>{
+  assert.equal(enhancement.cleanOutput('```text\n增强后的提示词：请检查页面\n```'),'请检查页面')
+  assert.equal(enhancement.cleanOutput('```js\nfoo()\n```'),'```js\nfoo()\n```')
+  assert.throws(()=>enhancement.cleanOutput('<think>分析</think>结果'))
+  assert.ok(enhancement.outputIssue('请检查当前页面','Please check the current page.'))
+  assert.equal(enhancement.outputIssue('请检查当前页面','请检查当前页面的布局。'),'')
+  assert.equal(enhancement.preservesTokens('检查 user_id 和 user_id','检查 user_id'),false)
+})

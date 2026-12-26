@@ -1,0 +1,167 @@
+using System.Diagnostics;
+using System.Text;
+
+internal static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("LUMA_LAUNCH") is string ticket) return Bridge.Run(args,ticket);
+        if (args is ["--panel"]) return Panel.Run();
+        if (args is ["--check-alias", var aliasId]) return StoreAlias.Check(aliasId);
+        if (args is ["--activate", var appId, var port]) return Activation.Run(appId, port);
+        if (args is ["--self-test"]) {
+            using var test = Launcher.Engine("--self-test");
+            return test.WaitForExit(15000) ? test.ExitCode : 1;
+        }
+        using var guard = new Mutex(true, @"Local\CodexLuma.Windows", out bool first);
+        if (!first) { MessageBox.Show("Codex Luma 已在系统托盘运行。", "Codex Luma"); return 0; }
+        ApplicationConfiguration.Initialize();
+        ImportPreviousConnection();
+        Application.Run(new Launcher(args is ["--tray"]));
+        return 0;
+    }
+    static void ImportPreviousConnection()
+    {
+        var previous=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Codex Luma Preview06","connection.dat");
+        var destination=Path.Combine(Provider.Folder,"connection.dat");
+        if(File.Exists(destination)||!File.Exists(previous))return;
+        if(!Account.Confirm("检测到 preview06 的连接。将加密副本导入当前版本？原连接不会修改。选否可单独配置。"))return;
+        try{Directory.CreateDirectory(Provider.Folder);File.Copy(previous,destination,false);}
+        catch{MessageBox.Show("导入失败，未覆盖已有连接。请检查目录权限。");}
+    }
+}
+
+sealed partial class Launcher : Form
+{
+    readonly Label status = new() { AutoSize = false, Width = 430, Height = 68, Text = "正在检查 Codex…" };
+    readonly Button start = new() { Text = "启动并启用增强", Width = 165, Height = 36 };
+    readonly Button restore = new() { Text = "恢复原界面", Width = 125, Height = 36 };
+    readonly Button provider = new() { Text="账号与模型", Width=114, Height=36 };
+    readonly NotifyIcon tray = new() { Text = "Codex Luma", Icon = Brand.Tray };
+    readonly Process worker;
+    bool quitting;
+
+    internal static Process Engine(string argument)
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "engine");
+        var info = new ProcessStartInfo(Path.Combine(root, "node.exe")) {
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+        };
+        info.ArgumentList.Add("worker.mjs");
+        info.ArgumentList.Add(argument);
+        info.Environment.Remove("NODE_OPTIONS");
+        info.Environment.Remove("NODE_PATH");
+        return Process.Start(info) ?? throw new InvalidOperationException("无法启动增强引擎");
+    }
+
+    public Launcher(bool background)
+    {
+        Text = $"Codex Luma · Windows v{typeof(Launcher).Assembly.GetName().Version!.ToString(3)}";
+        Icon=Brand.App;
+        StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        ClientSize = new Size(502, 300);
+        var body = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20), WrapContents=false, FlowDirection = FlowDirection.TopDown };
+        var heading=new FlowLayoutPanel{Width=450,Height=44};
+        heading.Controls.Add(new PictureBox{Image=Brand.App.ToBitmap(),Width=36,Height=36,SizeMode=PictureBoxSizeMode.Zoom});
+        body.Controls.Add(heading);
+        heading.Controls.Add(new Label { Text = "Codex Luma", Font = new Font(Font.FontFamily, 17, FontStyle.Bold), AutoSize = true, Margin = new Padding(0,0,0,12) });
+        body.Controls.Add(status);
+        var buttons = new FlowLayoutPanel { Width = 457, Height = 48 };
+        buttons.Controls.AddRange([start, restore, provider]);
+        body.Controls.Add(buttons);
+        body.Controls.Add(HelperButtons());
+        body.Controls.Add(new Label { Text = "关闭窗口后保留在托盘。退出 Luma 会恢复界面，保留 Codex。", AutoSize = true });
+        Controls.Add(body);
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("打开 Luma", null, (_,_) => Reveal());
+        SetupHelper(menu);
+        menu.Items.Add("退出 Luma", null, (_,_) => Quit());
+        tray.ContextMenuStrip = menu;
+        tray.DoubleClick += (_,_) => Reveal();
+        tray.Visible = true;
+        start.Enabled = restore.Enabled = provider.Enabled = false;
+        worker = Engine("--run");
+        start.Click += (_,_) => Send("start");
+        restore.Click += (_,_) => Send("restore");
+        provider.Click += (_,_)=>{
+            if(Configure(false))status.Text="配置已保存。请完全退出桌面应用，再点击「启动并启用增强」。";
+        };
+        Shown += async (_,_) => {
+            if(background)Hide();
+            while (await worker.StandardOutput.ReadLineAsync() is string line) {
+                if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;continue;}
+                if(line=="ui:unmanaged"){managedPid=0;continue;}
+                if(line=="ui:settings"){Settings();continue;}
+                if(line=="ui:update"){await CheckUpdates();continue;}
+                if(line=="ui:restart"){_ = RestartDesktop();continue;}
+                if (line.StartsWith("progress:", StringComparison.Ordinal)) {
+                    status.Text = line[9..];
+                    continue;
+                }
+                status.Text = line;
+                start.Enabled = restore.Enabled = provider.Enabled = !quitting;
+            }
+            await worker.WaitForExitAsync();
+            if (!quitting) {
+                status.Text = "增强引擎已停止，请退出并重新打开 Luma。";
+                start.Enabled = restore.Enabled = provider.Enabled = false;
+            } else Close();
+        };
+        FormClosing += (_,e) => {
+            if (e.CloseReason == CloseReason.UserClosing && !quitting) { e.Cancel = true; Hide(); }
+        };
+        FormClosed += (_,_) => { tray.Dispose(); worker.Dispose(); };
+    }
+    void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    bool Configure(bool starting)
+    {
+        Provider? saved=null;bool replaceUnreadable=false;
+        try {saved=Provider.Load();}
+        catch {
+            if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return false;
+            replaceUnreadable=true;
+        }
+        using var form=new ProviderForm(saved,starting,replaceUnreadable:replaceUnreadable);
+        return form.ShowDialog(this)==DialogResult.OK;
+    }
+    void Send(string action)
+    {
+        if (switching || worker.HasExited || !start.Enabled) return;
+        if(action=="start"){
+            try {
+                var connection=Provider.Load();
+                if(connection==null||connection.Id==""){
+                    using var form=new ProviderForm(connection,true);
+                    var choice=form.ShowDialog(this);
+                    if(choice==DialogResult.Retry)action="start-native";
+                    else if(choice!=DialogResult.OK)return;
+                    else connection=Provider.Load();
+                }
+                if(action!="start-native"){
+                    if(connection==null||!Guid.TryParseExact(connection.Id,"N",out _))throw new InvalidDataException();
+                    if(!connection.Official&&(
+                       string.IsNullOrWhiteSpace(connection.Key)||string.IsNullOrWhiteSpace(connection.Model)||
+                       Provider.Endpoint(connection.Url)!=connection.Url))throw new InvalidDataException();
+                    if(connection.Official)action="start-chatgpt:"+connection.Id;
+                    else action="start:"+connection.Id;
+                }
+            } catch {status.Text="无法读取第三方连接，请在「账号与模型」中重新配置。";return;}
+        }
+        start.Enabled = restore.Enabled = provider.Enabled = false;
+        status.Text = action.StartsWith("start-chatgpt:",StringComparison.Ordinal)?"正在使用 ChatGPT 账号启动…":action.StartsWith("start:",StringComparison.Ordinal)?"正在通过第三方 API 启动 Codex…":
+            action=="start-native"?"正在使用原有配置启动，未加载第三方 API。":"正在处理…";
+        try { worker.StandardInput.WriteLine(action); } catch (IOException) { status.Text = "增强引擎已断开"; }
+    }
+    void Quit()
+    {
+        if (quitting) return;
+        quitting = true;
+        tray.Visible = false;
+        if (worker.HasExited) Close(); else worker.StandardInput.Close();
+    }
+}

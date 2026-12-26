@@ -21,6 +21,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       <button data-composer-navigation-target="reasoning">模型</button>
     </form></main><output></output><script>
     ${read('thread-width.js')}
+    ${['composer','next-actions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
     const mount=${read('panel.js')}
     ;(async()=>{
       const $=s=>document.querySelector(s),check=(v,name)=>{if(!v)throw Error(name)}
@@ -34,7 +35,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(installed.querySelector('header small').textContent===version&&installed.querySelector('#credits strong').textContent==='Codex Luma '+version,'安装版版本号')
       check(installed.querySelector('#provider-url')&&!installed.querySelector('[data-account-action=preset]'),'安装版页内代理配置')
       release.abort()
-      const panel=await mount({development:true,defaults,opt:{...defaults,version},apply:()=>{},activeTheme:()=>'',css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
+      let theme='obsidian'
+      const panel=await mount({development:true,defaults,opt:{...defaults,version},apply:()=>{},activeTheme:()=>theme,css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
+      mountWriting(panel,controller.signal)
       const root=$('#cp-dock').shadowRoot,drawer=root.querySelector('#drawer'),fallback=root.querySelector('#prism')
       check(root.querySelector('header small').textContent===version+' · DEV'&&root.querySelector('#credits strong').textContent==='Codex Luma '+version+' · DEV','开发版版本号')
       const entry=$('#cp-header-entry'),icon=entry.shadowRoot.querySelector('button')
@@ -44,16 +47,98 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(model.getBoundingClientRect().left===left,'原控件位置')
       icon.click()
       check(!drawer.hidden&&icon.ariaExpanded==='true','打开')
-      root.querySelector('[data-tab="3"]').click()
+      const el=q=>root.querySelector(q),styleOf=q=>getComputedStyle(el(q))
+      check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手','四页导航')
+      const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
+      check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
+      check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#aiSuggest'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
+      check(!root.querySelector('details[open],details details'),'低频分组单层默认收起')
+      const folds=[...root.querySelectorAll('article:not(#provider-form) details')]
+      folds.forEach(d=>d.open=true)
+      el('#content').scrollTop=100
+      const scroll=el('#content').scrollTop
+      el('[data-tab="workspace"]').click();el('[data-tab="appearance"]').click()
+      check(scroll>0&&el('#content').scrollTop===scroll&&folds.every(d=>d.open),'滚动与展开状态')
+      const longName='long-model-'.repeat(12)
+      el('#route-badge').textContent='第三方 API'
+      el('#provider-form').connect({mainMode:'proxy',ready:true,saved:true,url:'https://example.org/v1',ids:[longName],model:longName,imports:[{id:'other',name:'custom',url:'https://other.invalid',model:longName}]},()=>{})
+      el('#provider-form').renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
+      Object.assign(drawer.style,{top:'0',bottom:'auto',height:'820px'})
+      for(theme of ['crystal','alabaster','warm','obsidian','crystal']){
+        panel.reflect()
+        const light=['crystal','alabaster'].includes(theme)
+        check(styleOf('#drawer').colorScheme===(light?'light':'dark'),theme+' 面板模式')
+        check((styleOf('#drawer').backgroundColor==='rgb(255, 255, 255)')===light,theme+' 面板背景')
+        for(const w of [320,360,380,406,560]){
+          drawer.style.width=w+'px'
+          check(drawer.offsetWidth===w&&el('header').offsetHeight===56&&el('nav').offsetHeight===36&&el('footer').offsetHeight===44,theme+w+' 固定区尺寸')
+          check(el('#close').getBoundingClientRect().right<=drawer.getBoundingClientRect().right,theme+w+' 关闭按钮')
+          for(const [i,tab] of root.querySelectorAll('nav button').entries()){
+            tab.click()
+            const content=el('#content')
+            check(!root.querySelectorAll('article')[i].hidden&&content.scrollWidth<=content.clientWidth,theme+w+' '+tab.textContent+' 溢出')
+            if(['account','assistant'].includes(tab.dataset.tab)){
+              const bar=el('#'+tab.dataset.tab+'-bar'),y=bar.getBoundingClientRect().top
+              content.scrollTop=content.scrollHeight
+              check(!bar.hidden&&bar.scrollWidth<=bar.clientWidth&&bar.getBoundingClientRect().top===y&&y>=content.getBoundingClientRect().bottom-1,'固定操作栏不滚动或溢出 '+w)
+              content.scrollTop=0
+            }
+            if(tab.dataset.tab==='assistant'){
+              for(const value of ['legacy','enhance']){
+                el('#optimizer').value=value;el('#optimizer').onchange()
+                const legacy=value==='legacy',field=el(legacy?'#edit-mode':'#context-turns')
+                check(field.offsetHeight===34&&el(legacy?'#modes':'#optimizer').offsetHeight===34&&content.scrollWidth<=content.clientWidth,value+' 优化设置尺寸')
+                if(w===406)check(field.getBoundingClientRect().bottom<=content.getBoundingClientRect().bottom,value+' 优化控件应在首屏')
+              }
+            }
+            for(const field of root.querySelectorAll('article:not([hidden]) :is(select,#provider-url,#provider-key,#provider-save,#edit-mode)')){
+              if(field.closest('[hidden]'))continue
+              if(field.matches('select')){
+                const style=getComputedStyle(field),arrow=getComputedStyle(field.parentElement,'::after')
+                check(style.appearance==='none'&&style.paddingLeft==='12px'&&style.paddingRight==='36px'&&style.textOverflow==='ellipsis',field.id+' 文字留白')
+                check(arrow.width==='10px'&&arrow.height==='6px'&&arrow.marginRight==='12px'&&arrow.maskImage!=='none'&&arrow.pointerEvents==='none','下拉箭头')
+                check(arrow.gridArea===style.gridArea&&arrow.alignSelf==='center'&&style.gridRowStart===(w<380?'2':'1')&&field.offsetWidth>120,'下拉框同格居中')
+                check(arrow.backgroundColor===styleOf('header small').color,'箭头主题色')
+              }
+              check(field.offsetHeight===34&&getComputedStyle(field).fontSize==='13px',field.id+' 尺寸')
+            }
+          }
+        }
+        check(el('#suggest-model').title===longName&&el('#model').title===longName,'长模型名提示')
+        if(light){
+          check(styleOf('nav button[aria-pressed=true]').color==='rgb(35, 86, 149)','导航选中态')
+          check(styleOf('header small').color==='rgb(82, 96, 120)','版本文字')
+        }
+      }
+      root.querySelector('[data-tab="account"]').click()
+      panel.showWriting();check(!el('#writing').hidden&&el('#assistant-service').textContent.includes('已配置'),'AI 助手服务状态')
+      el('#provider').click()
       const form=root.querySelector('#provider-form')
       check(!form.hidden&&!form.querySelector('#provider-official')&&!form.querySelector('#provider-url').readOnly&&root.querySelector('#upgrade'),'第三方 API 地址可编辑且保留升级入口')
       let action
-      form.connect({proxy:true,mode:'legacy',saved:true,url:'https://example.org/v1',ids:['a','b'],model:'b'},payload=>{action=payload})
+      form.connect({mainMode:'proxy',ready:true,chatGPT:true,version:'initial',proxy:true,mode:'legacy',saved:true,url:'https://example.org/v1',ids:['a','b'],model:'b'},payload=>{action=payload})
+      check(el('#imported-row').hidden,'没有其他迁移连接时隐藏选择器')
       const pass=form.querySelector('#provider-key')
       check(pass.type==='password'&&!pass.disabled&&!pass.readOnly&&!pass.value&&form.querySelector('#provider-model').value==='b','预填模型，不回显密钥')
-      check(!form.querySelector('#provider-save').disabled&&form.querySelector('#provider-refresh').offsetWidth,'页内保存和刷新')
+      check(el('#provider-save').disabled&&!el('#provider-probe').disabled&&form.querySelector('#provider-refresh').offsetWidth,'未修改时禁用保存，可直接测试')
       const view=form.querySelector('#provider-view'),copy=form.querySelector('#provider-copy')
       const press=button=>button.onclick({isTrusted:true})
+      const selectModel=value=>{el('#provider-model').value=value;el('#provider-model').onchange()}
+      selectModel('a');check(!el('#provider-save').disabled,'修改后可以保存')
+      el('#provider-cancel').click();check(el('#provider-model').value==='b'&&el('#provider-save').disabled,'账号取消修改')
+      selectModel('a');el('[data-tab="assistant"]').click();check(el('#leave-config').open,'账号离开保护')
+      press(el('#save-changes'));check(action.kind==='save'&&!form.hidden,'保存完成前不离开')
+      form.receive(action.id,{error:'保存失败'});check(!form.hidden&&el('#provider-model').value==='a'&&!el('#provider-save').disabled,'失败保留草稿')
+      el('[data-tab="assistant"]').click();press(el('#save-changes'))
+      form.receive(action.id,{saved:true,state:{mainMode:'proxy',ready:true,saved:true,version:'changed',url:'https://example.org/v1',ids:['a','b'],model:'a'}})
+      check(!el('#writing').hidden&&!el('#assistant-bar').hidden,'成功后继续切页')
+      el('#quick').click();el('#close').click();check(el('#leave-config').open&&!drawer.hidden,'关闭助手前保护草稿')
+      el('#keep-editing').click();check(el('#quick').checked,'继续编辑保留草稿')
+      el('#provider').click();el('#discard-changes').click();check(!el('#quick').checked&&!form.hidden,'放弃助手修改后返回服务管理')
+      panel.showWriting();el('#quick').click();el('#provider').click();press(el('#save-changes'))
+      check(!form.hidden&&el('#quick').checked&&el('#assistant-save').disabled,'保存助手后切页')
+      form.connect({mainMode:'proxy',ready:true,chatGPT:true,version:'initial',saved:true,url:'https://example.org/v1',ids:['a','b'],model:'b'},payload=>{action=payload})
+      action=null
       check(pass.placeholder==='********'&&!copy.disabled&&!view.disabled,'已保存密钥默认隐藏')
       view.click()
       check(!action,'忽略合成点击')
@@ -66,6 +151,24 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       form.receive(action.id,{notice:'已复制'})
       press(view)
       check(pass.type==='password'&&!pass.value,'隐藏并清空已保存明文')
+      const probe=el('#provider-probe'),originalConfirm=window.confirm
+      window.confirm=()=>{throw Error('测试不应弹窗')}
+      probe.onclick({isTrusted:true,currentTarget:probe})
+      check(action.kind==='probe'&&probe.disabled&&probe.textContent==='测试中…','直接测试')
+      form.receive(action.id,{error:'连接测试超时'})
+      form.probeState(action.id,null)
+      const complete=(status,hostId='local')=>window.dispatchEvent(new MessageEvent('message',{source:window,data:{type:'mcp-notification',hostId,method:'turn/completed',params:{threadId:'thread',turn:{status}}}}))
+      complete('failed');complete('interrupted');complete('completed','remote')
+      check(!form.takeCompleted().length,'忽略失败、中断与远端')
+      complete('completed');check(form.takeCompleted()[0]==='thread'&&!form.takeCompleted().length,'仅消费一次成功事件')
+      form.probeState(null,'连接测试超时')
+      check(el('#dev-notice').textContent.includes('已恢复')&&!el('#dev-notice').classList.contains('provider-error'),'连接已恢复')
+      let testCall
+      el('#writing').connectAssistant(payload=>{testCall=payload})
+      el('#test').onclick({isTrusted:true})
+      check(testCall?.kind==='test','辅助模型直接测试')
+      el('#writing').receive(testCall.id,{tested:true})
+      window.confirm=originalConfirm
       const box=pass.getBoundingClientRect(),eye=view.getBoundingClientRect(),duplicate=copy.getBoundingClientRect()
       check(!form.querySelector('#provider-edit')&&view.querySelector('svg')&&copy.querySelector('svg')&&!view.textContent.trim()&&!copy.textContent.trim(),'仅显示查看与复制图标')
       for(const field of form.querySelectorAll('#provider-url,#provider-model')){
@@ -77,7 +180,12 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       pass.oninput({isTrusted:true})
       press(view)
       check(pass.type==='text'&&!pass.readOnly,'查看新密钥')
-      press(view)
+      const confirmLeave=window.confirm;window.confirm=()=>false
+      check(panel.showWriting()===false&&!form.hidden&&pass.value==='draft-key','跳转助手时保护未保存配置')
+      check(el('#leave-config').open&&el('#save-changes').disabled,'配置不完整时禁止提交')
+      el('#keep-editing').click()
+      window.confirm=confirmLeave
+      if(pass.type==='text')press(view)
       press(copy)
       check(action.key==='draft-key'&&pass.type==='password','隐藏状态复制新密钥')
       form.receive(action.id,{notice:'已复制'})
@@ -85,11 +193,25 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       pass.oninput({isTrusted:true})
       check(pass.placeholder==='********'&&!view.disabled&&view.title==='查看密钥','清空草稿恢复原密钥')
       press(view)
-      root.querySelector('[data-tab="0"]').click()
+      root.querySelector('[data-tab="appearance"]').click()
       form.receive(action.id,{revealed:'demo-key'})
-      root.querySelector('[data-tab="3"]').click()
+      root.querySelector('[data-tab="account"]').click()
       check(!pass.value&&pass.type==='password','离开面板后丢弃迟到的明文')
-      check(!form.querySelector('details').open&&form.querySelector('#prediction-history').offsetWidth===0,'默认隐藏诊断')
+      const official=form.querySelector('#mode-chatgpt'),proxy=form.querySelector('#mode-proxy'),prompt=form.querySelector('#mode-confirm')
+      check(!form.querySelector('#provider-detach')&&proxy.ariaChecked==='true'&&prompt.hidden,'显示当前选择且移除解除绑定')
+      press(official);check(!prompt.hidden&&action.kind!=='chatgpt','切换需确认')
+      press(form.querySelector('#mode-cancel'));check(prompt.hidden&&proxy.ariaChecked==='true','取消保留原模式')
+      press(official)
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+      check(prompt.hidden&&!drawer.hidden&&root.activeElement===official,'Esc 只取消切换并恢复焦点')
+      press(official);press(form.querySelector('#mode-apply'))
+      check(action.kind==='chatgpt'&&action.version==='initial'&&!action.key&&!action.url,'只切换模式')
+      form.receive(action.id,{saved:true,state:{mainMode:'chatgpt',version:'second',ready:true,saved:true,ids:['a','b'],url:'https://example.org/v1',model:'b'}})
+      check(official.ariaChecked==='true'&&prompt.hidden&&!pass.value&&pass.placeholder==='********'&&form.querySelector('#provider-model').value==='b','账号模式保留辅助 API')
+      press(proxy);check(prompt.textContent.includes('example.org')&&prompt.textContent.includes('第三方计费'),'显示切换目标与费用')
+      press(form.querySelector('#mode-apply'));check(action.kind==='proxy'&&action.version==='second','切回第三方 API')
+      form.receive(action.id,{error:'配置已变化'});check(official.ariaChecked==='true','失败不切换')
+      check(!form.querySelector('details').open&&form.querySelector('#dev-gate').offsetWidth===0&&!form.querySelector('#prediction-switch'),'默认隐藏诊断')
       icon.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}))
       icon.click()
       check(drawer.hidden&&icon.ariaExpanded==='false','再次点击关闭')
@@ -158,6 +280,60 @@ test('登录页独立挂载登录与第三方 API入口，进入主界面后重�
     })().catch(e=>document.querySelector('output').textContent=e.message)
     </script>`)
     const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,maxBuffer:8000000,stdio:['ignore','pipe','pipe']})
+    assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-account-card-'))
+  try{
+    const file=join(dir,'card.html')
+    writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>${read('theme.css')}</style><body>
+    <button data-sidebar-destination="builtin:orbit:account">dot</button>
+    <button data-sidebar-destination="builtin:dot-hub">Team dots</button>
+    <div data-dot-sidebar>dot</div><button data-sidebar-destination="builtin:space">资料空间</button>
+    <button data-sidebar-archive-thread-id="thread">Dot</button>
+    <header data-app-shell-focus-area="main"><div data-control-group><button data-app-shell-workspace-layout-toggle="main">侧栏</button></div></header>
+    <output></output><script>
+    ${read('thread-width.js')}
+    const mount=${read('panel.js')}
+    ;(async()=>{
+      const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+      const controller=new AbortController()
+      const defaults={wideThread:false,width:406,enabled:false}
+      await mount({development:true,defaults,opt:{...defaults,version:'v1.2.3'},apply:()=>{},activeTheme:()=>'crystal',css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
+      const root=document.querySelector('#cp-dock').shadowRoot
+      root.querySelector('[data-tab="account"]').click()
+      const form=root.querySelector('#provider-form'),$=s=>form.querySelector(s)
+      const checkDot=hidden=>{
+        for(const node of document.querySelectorAll('[data-sidebar-destination],[data-dot-sidebar],[data-sidebar-archive-thread-id]')){
+          const dot=node.matches('[data-dot-sidebar],[data-sidebar-destination^="builtin:orbit"],[data-sidebar-destination="builtin:dot-hub"]')
+          check((getComputedStyle(node).display==='none')===(hidden&&dot),'Dot 屏蔽范围 '+node.textContent)
+        }
+      }
+      checkDot(false)
+      check(typeof form.renderAccount==='function','账号渲染接口')
+      form.renderAccount({signedIn:true,matched:true,mainMode:'chatgpt',runningMode:'chatgpt',email:'lin.ke@example.com',name:'林可',plan:'pro'})
+      checkDot(true)
+      check($('#account-title').textContent==='lin.ke@example.com'&&$('#account-pill').textContent==='已匹配'&&!$('#account-pill').classList.contains('warn')&&$('#account-meta').textContent==='林可 · Pro 订阅'&&!$('#account-sub').hidden&&$('#account-hint').textContent==='当前主对话使用 ChatGPT 账号额度。'&&$('#provider-account').textContent==='退出登录'&&$('#provider-account').dataset.action==='logout'&&!$('#provider-account').classList.contains('accent')&&!$('#account-avatar').classList.contains('muted'),'已匹配')
+      form.renderAccount({signedIn:true,matched:false,mainMode:'chatgpt',runningMode:'chatgpt',email:'lin.ke@example.com',name:'林可',plan:'pro'})
+      checkDot(true)
+      check($('#account-pill').textContent==='待同步'&&$('#account-pill').classList.contains('warn')&&$('#account-hint').classList.contains('chip')&&$('#account-hint').classList.contains('warn')&&$('#account-hint').textContent==='客户端会话尚未同步到该账号，重启客户端后生效。','待同步')
+      form.renderAccount({signedIn:true,matched:true,mainMode:'proxy',runningMode:'proxy',model:'deepseek-flash',email:'lin.ke@example.com',name:'林可',plan:'pro'})
+      checkDot(true)
+      check($('#account-pill').textContent==='已匹配'&&$('#account-hint').classList.contains('chip')&&$('#account-hint').classList.contains('info')&&$('#account-hint').textContent==='当前主对话：第三方 API · deepseek-flash，未使用 ChatGPT 账号额度。','第三方 API')
+      form.renderAccount({signedIn:false})
+      checkDot(false)
+      check($('#account-title').textContent==='未登录 ChatGPT 账号'&&$('#account-sub').hidden&&$('#provider-account').textContent==='设备码登录'&&$('#provider-account').dataset.action==='login'&&$('#provider-account').classList.contains('accent')&&$('#account-avatar').classList.contains('muted')&&$('#account-hint').textContent==='登录后可在「主对话模式」选择 ChatGPT 账号。','未登录')
+      form.renderAccount({signedIn:true,matched:true,mainMode:'chatgpt',runningMode:'chatgpt',email:'<img src=x onerror=alert(1)>',name:'',plan:''})
+      checkDot(true)
+      check($('#account-title').textContent==='<img src=x onerror=alert(1)>'&&$('#account-title').children.length===0&&$('#account-meta').hidden&&$('#account-hint').textContent==='当前主对话使用 ChatGPT 账号额度。','以文本渲染')
+      controller.abort()
+      checkDot(false)
+      document.querySelector('output').textContent='pass'
+    })().catch(e=>document.querySelector('output').textContent=e.message)
+    </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
     assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
   }finally{rmSync(dir,{recursive:true,force:true})}
 })

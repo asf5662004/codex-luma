@@ -1,28 +1,26 @@
 import {execFileSync} from 'node:child_process'
-import {readFileSync,accessSync,constants} from 'node:fs'
+import {accessSync,constants} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {routeForm as settings,revision,selectRoute} from './route-profiles.mjs'
+import {routeForm as settings,revision,selectRoute,chatGPTAccount,chatGPTProfile} from './route-profiles.mjs'
 import {configure} from './provider-settings.mjs'
 import {installed,resource} from '../paths.mjs'
-import {mountPredictions,suggestion} from './dev-predictions.mjs'
 import {mountQuotaGuard,sanitizeRateLimit} from './quota-guard.mjs'
+import {threadProvider} from '../theme/usage.mjs'
 import {inspectSkydive} from './skydive.mjs'
 
 const home=process.env.CODEX_HOME||join(homedir(),'.codex')
 export function protectedMode(){
-  if(!settings().ready)throw Error('请先配置第三方 API 地址、密钥和默认模型')
-  return true
+  const state=settings()
+  if(state.mainMode==='chatgpt')return true
+  if(state.blocked||state.managed&&!state.ready)throw Error(state.issue||'无法确认已绑定的第三方 API，请检查配置。')
+  return state.ready
 }
 const cli='/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
-function signedInToChatGPT(){
-  try{
-    const auth=JSON.parse(readFileSync(join(home,'auth.json'),'utf8'))
-    return auth.auth_mode==='chatgpt'&&!!auth.tokens?.access_token
-  }catch{return false}
-}
 export function launchOptions(){
-  const selected=selectRoute('launch',settings().version)
+  const state=settings()
+  if(state.mainMode==='chatgpt'&&!state.chatGPT)throw Error('请先登录 ChatGPT 账号')
+  const selected=state.mainMode==='chatgpt'?{id:'chatgpt'}:selectRoute('launch',state.version)
   const wrapper=resource('scripts/managed-codex')
   accessSync(wrapper,constants.X_OK)
   return ['--env','CODEX_CLI_PATH='+wrapper,'--env','CODEX_APP_SERVER_FORCE_CLI=1','--env','LUMA_ROUTE_ID='+selected.id,'--env','CODEX_HOME='+home]
@@ -35,20 +33,29 @@ export function routed(pid,table,endpoint='',managed=false){
   return servers.length>0&&servers.every(([,,,args])=>args.match(/\bmodel_provider=/g)?.length===1&&
     (managed?args.includes('model_provider="cliproxyapi"')&&(
       args.includes('model_providers.cliproxyapi.base_url="'+endpoint+'"')&&args.includes('model_providers.cliproxyapi.env_key="LUMA_CLIPROXY_KEY"')&&
-      args.includes('model_providers.cliproxyapi.requires_openai_auth='+signedInToChatGPT())):args.includes('model_provider="luma_cliproxyapi"')&&
+      args.includes('model_providers.cliproxyapi.requires_openai_auth='+chatGPTAccount())):args.includes('model_provider="luma_cliproxyapi"')&&
     args.includes('env_key="LUMA_CLIPROXY_KEY"')&&
     args.includes('base_url="'+endpoint+'"'))&&args.match(/\bopenai_base_url=/g)?.length===1&&args.includes('openai_base_url="file:///dev/null"'))
 }
 export function runningRoute(pid,table){
   table??=execFileSync('/bin/ps',['-axww','-o','pid=,ppid=,args='],{encoding:'utf8',maxBuffer:16*1024*1024})
   const rows=table.trim().split('\n').map(line=>line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean)
-  const children=new Set([String(pid)])
-  for(let size=-1;size!==children.size;){
-    size=children.size
-    for(const [,id,parent] of rows)if(children.has(parent))children.add(id)
+  // A tool run by app-server may launch a separate CLI for tests. Stop at the
+  // first app-server on each branch of the Desktop process tree.
+  const byParent=new Map(),servers=[]
+  for(const row of rows){
+    if(!byParent.has(row[2]))byParent.set(row[2],[])
+    byParent.get(row[2]).push(row)
   }
-  const servers=rows.filter(([,id,,args])=>children.has(id)&&args.startsWith(cli+' ')&&/\sapp-server(?:\s|$)/.test(args))
+  const queue=rows.filter(row=>row[1]===String(pid))
+  if(!queue.length)queue.push(...(byParent.get(String(pid))||[]))
+  for(const row of queue){
+    if(row[3].startsWith(cli+' ')&&/\sapp-server(?:\s|$)/.test(row[3]))servers.push(row)
+    else queue.push(...(byParent.get(row[1])||[]))
+  }
   if(!servers.length)return null
+  const official=['model_provider="openai"','forced_login_method="chatgpt"','openai_base_url="https://chatgpt.com/backend-api/codex"','chatgpt_base_url="https://chatgpt.com/backend-api/"']
+  if(servers.every(([,,,args])=>official.every(flag=>(' '+args+' ').includes(' -c '+flag+' ')&&args.split(flag.split('=')[0]+'=').length===2)))return {id:'chatgpt'}
   const id=servers[0][3].match(/\/luma-routes\/([a-f0-9-]{36})\/model-catalog\.json"/)?.[1]
   if(!id)return null
   let route
@@ -60,6 +67,12 @@ export function runningRoute(pid,table){
 export function activeRoute(pid){return !!runningRoute(pid)}
 export function routeLabel(current,next){
   const label=r=>r.url+' · '+r.model
+  if(next.mainMode==='chatgpt'){
+    if(current?.id==='chatgpt')return next.chatGPT?'当前主对话使用 ChatGPT 账号':'ChatGPT 账号需要重新登录'
+    return (current?'当前默认 API：'+label(current):'当前主对话未确认')+' · 等待重启后使用 ChatGPT 账号'
+  }
+  if(current?.id==='chatgpt')return '当前主对话使用 ChatGPT 账号 · 等待重启后使用 '+label(next)
+  if(!next.ready&&!next.managed)return current?'已解除绑定，下次启动使用原有 Codex 配置':'当前使用 Codex 原有配置'
   const now=current?'当前默认 API：'+label(current):'当前默认 API 尚未确认'
   if(next.issue&&!next.ready)return now+'；'+next.issue
   if(next.ready&&current?.id!==next.selectedId){
@@ -69,21 +82,38 @@ export function routeLabel(current,next){
   return now
 }
 export function devPanel(pid,current){
-  let pending=false
+  let pending=false,failedProbe
   async function paint(){
     const c=current()
     if(!c||c.closed||!c.upgradeBinding)return
     const {name,token}=c.upgradeBinding
     const state=settings()
-    const signedIn=signedInToChatGPT()
+    const profile=chatGPTProfile()
+    const signedIn=profile.signedIn
     const running=runningRoute(pid)
-    const verified=!!running
+    const verified=!!running&&running.id!=='chatgpt'
+    state.runningMode=running?.id==='chatgpt'?'chatgpt':verified?'proxy':'unknown'
+    const waiting=state.mainMode==='chatgpt'?running?.id!=='chatgpt':state.mainMode==='proxy'&&state.selectedId!==running?.id
+    const probe=failedProbe
+    let recovered=null
+    if(verified&&probe?.id===running.id){
+      const ids=JSON.parse(await c.evaluate(`JSON.stringify(document.getElementById('cp-dock')?.shadowRoot?.querySelector('#provider-form')?.takeCompleted?.()??[])`))
+      if(probe===failedProbe&&ids.some(id=>{
+        const provider=threadProvider(id)
+        return provider===running.provider||running.provider==='cliproxyapi'&&provider==='luma_cliproxyapi'
+      })){
+        recovered=probe.error
+        failedProbe=null
+      }
+    }
+    const failed=verified&&failedProbe?.id===running.id
+    const badge=failed?'连接异常':waiting?'等待重启':verified?'第三方 API':running?.id==='chatgpt'?(signedIn?'ChatGPT':'需登录'):'未确认'
     const route=routeLabel(running,state)
     const initial=await c.evaluate(`String(document.getElementById('cp-dock')?.shadowRoot?.querySelector('#provider-form')?.binding!==${JSON.stringify(name)})`)
     const data=initial==='true'?state:null
     await c.evaluate(`(async()=>{
       const root=document.getElementById('cp-dock')?.shadowRoot
-      if(!root?.querySelector('#dev-account'))return 'waiting'
+      if(!root?.querySelector('#account-card'))return 'waiting'
       const setup=!!root.host.dataset.setup
       const report=setup?{}:(${inspectSkydive})(window.__STATSIG__)
       const form=root.querySelector('#provider-form')
@@ -91,10 +121,19 @@ export function devPanel(pid,current){
         form.binding=${JSON.stringify(name)}
         form.connect(${JSON.stringify(data)},payload=>window[${JSON.stringify(name)}](${JSON.stringify(token+'/provider/')}+JSON.stringify(payload)))
       }
-      const account=root.querySelector('#provider-account')
-      account.dataset.action=${signedIn}?'logout':'login'
-      account.textContent=${signedIn}?'退出登录':'设备码登录'
-      root.querySelector('#dev-account').textContent=${signedIn}?(report.matched?'ChatGPT 账号已匹配':'ChatGPT 账号待同步'):'ChatGPT 未登录'
+      form?.probeState?.(${JSON.stringify(failed?probe.seq:null)},${JSON.stringify(recovered)})
+      form?.renderAccount?.({
+        signedIn:${signedIn},
+        email:${JSON.stringify(profile.email)},
+        name:${JSON.stringify(profile.name)},
+        plan:${JSON.stringify(profile.plan)},
+        matched:!!report.matched,
+        mainMode:${JSON.stringify(state.mainMode||'')},
+        runningMode:${JSON.stringify(state.runningMode||'unknown')},
+        model:${JSON.stringify(state.model||'')}
+      })
+      const badge=root.querySelector('#route-badge')
+      if(badge){badge.textContent=${JSON.stringify(badge)};badge.dataset.mode=${JSON.stringify(failed?'error':waiting?'waiting':state.runningMode)}}
       root.querySelector('#dev-route').textContent=${JSON.stringify(route)}
       if(setup)return 'ready'
       root.querySelector('#dev-gate').textContent='Skydive 页面开关 · '+(report.status==='无法判断'?'待确认':report.value?'已开启':'已关闭')
@@ -102,13 +141,6 @@ export function devPanel(pid,current){
       if(!${verified})window[quotaKey]?.dispose()
       else if(window[quotaKey])window[quotaKey].refresh()
       else try{(${mountQuotaGuard})(${sanitizeRateLimit})}catch{}
-      const key=Symbol.for('local.luma.predictions')
-      if(!${verified}){
-        window[key]?.dispose()
-        root.querySelector('#dev-prediction').textContent='输入框预测 · 第三方 API 未确认'
-      }else if(window[key])window[key].refresh()
-      else try{await (${mountPredictions})(${suggestion},${JSON.stringify(running?.provider==='cliproxyapi'?['cliproxyapi','luma_cliproxyapi']:[running?.provider])})}
-      catch{root.querySelector('#dev-prediction').textContent='输入框预测 · 当前版本不兼容'}
       return 'ready'
     })()`)
   }
@@ -126,6 +158,8 @@ export function devPanel(pid,current){
     })()`).catch(()=>{})
     if(pending)return reply({error:'上次操作尚未完成，请重试'})
     pending=true
+    const tested=kind==='probe'?settings():null
+    const testId=tested&&tested.version===form.version&&!form.key&&form.url===tested.url&&form.model===tested.model?tested.selectedId:null
     try{
       if(kind==='login'){
         openLauncher(form.restart?'--login':'--login-later')
@@ -135,8 +169,16 @@ export function devPanel(pid,current){
         await reply({notice:'请在终端完成账号操作，然后重启客户端'})
       }else{
         const result=await configure(kind,form)
-        if(result.saved)result.state=settings()
-        if(['save','restore','adopt'].includes(kind)&&result.saved&&form.restart){
+        if(testId)failedProbe=null
+        if(result.saved){
+          if(result.unchanged)form.restart=false
+          const route=runningRoute(pid)
+          result.state={...settings(),runningMode:route?.id==='chatgpt'?'chatgpt':route?'proxy':'unknown'}
+          if(!result.unchanged&&result.state.mainMode==='chatgpt'&&kind!=='chatgpt'){
+            form.restart=false;result.notice='辅助 API 已保存，主对话模式设置未变。'
+          }
+        }
+        if(['save','restore','adopt','chatgpt','proxy'].includes(kind)&&result.saved&&form.restart){
           try{
             openLauncher('--restart-saved='+pid)
             result.notice='已保存，正在检查任务状态。选择稍后则下次启动生效。'
@@ -145,7 +187,9 @@ export function devPanel(pid,current){
         await reply(result)
       }
     }catch(e){
-      await reply({error:/^[一-龥]/.test(e.message)?e.message.slice(0,75):'操作失败，请检查地址、网络或本机配置'})
+      const error=/^[一-龥]/.test(e.message)?e.message.slice(0,75):'操作失败，请检查地址、网络或本机配置'
+      if(testId)failedProbe={id:testId,seq:form.id,error}
+      await reply({error})
     }finally{pending=false}
     await paint().catch(()=>{})
   }

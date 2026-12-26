@@ -324,3 +324,94 @@ test('侧栏运行环仅覆盖运行会话和折叠项目，沿用停止按钮�
   assert.match(sidebar,/data-cp-still.*animation: none; transition: none/)
   assert.match(sidebar,/prefers-reduced-motion: reduce[\s\S]*::after.*animation: none; transition: none/)
 })
+
+test('日光水晶使用纯白底，切换壁纸恢复颗粒，黑曜石仍为深色',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-crystal-'))
+  try{
+    const file=join(dir,'theme.html')
+    writeFileSync(file,`<!doctype html><style>${read('theme.css')}</style>
+      <div id="cp-world"><div id="cp-grain"></div></div><div data-theme="native" style="background:var(--color-surface)"></div>
+      <div data-composer-surface-variant><div class="ProseMirror"><p class="placeholder"></p></div></div>
+      <div data-response-update-host><div class="turn-action-controls"><button class="cp-usage">usage</button></div></div>
+      <div data-code-block-source><span class="hljs-attr"></span><span class="hljs-string"></span></div>
+      <span class="text-codex-git-added"></span><output></output><script>
+      const world=document.querySelector('#cp-world'),rows=[]
+      for(const [theme,source] of [['crystal','plain'],['crystal','media'],['obsidian','plain']]){
+        document.documentElement.dataset.cpPrism=theme
+        world.dataset.source=source
+        const bg=getComputedStyle(world),surface=getComputedStyle(document.querySelector('[data-theme]'))
+        rows.push([bg.backgroundColor,bg.backgroundImage,surface.backgroundColor,surface.colorScheme,getComputedStyle(world.firstElementChild).display])
+      }
+      document.documentElement.dataset.cpPrism='crystal'
+      const style=(q,p)=>getComputedStyle(document.querySelector(q),p)
+      rows.push(['.hljs-attr','.hljs-string','.text-codex-git-added','.cp-usage','.placeholder'].map(q=>{
+        const s=style(q,q==='.placeholder'?'::before':null)
+        return [s.color,+s.opacity]
+      }))
+      document.querySelector('.cp-usage').focus()
+      rows.push(style('.cp-usage').opacity)
+      document.querySelector('output').textContent=JSON.stringify(rows)
+      </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking',
+      '--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
+      {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+    const [plain,media,dark,colors,focused]=JSON.parse(html.match(/<output>(.*?)<\/output>/)[1])
+    assert.deepEqual(plain,['rgb(255, 255, 255)','none','rgb(255, 255, 255)','light','none'])
+    assert.equal(media[4],'block')
+    assert.equal(dark[0],'rgb(8, 8, 9)')
+    assert.equal(dark[3],'dark')
+    assert.equal(focused,'1')
+    assert.deepEqual(colors.map(([,opacity])=>opacity),[1,1,1,.8,.75])
+    for(const [color,opacity] of colors){
+      const luminance=color.match(/\d+/g).reduce((sum,value,i)=>{
+        const c=1-opacity+opacity*Number(value)/255
+        return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+      },0)
+      assert.ok(1.05/(luminance+.05)>=4.5,color)
+    }
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('明暗主题快速滚动时正文止于输入区，末条消息和控件仍可见',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-footer-'))
+  try{
+    const file=join(dir,'footer.html')
+    writeFileSync(file,`<!doctype html><html data-cp-prism="crystal"><style>
+      ${read('theme.css')}
+      body{margin:0;height:400px;position:relative;--spacing:4px}
+      .thread-scroll-container{box-sizing:border-box;height:400px;padding-top:20px;overflow:auto}
+      #column{container-type:inline-size}
+      #messages{height:980px}
+      .pointer-events-none{height:calc(var(--thread-scroll-padding-bottom) - 16px)}
+      #footer{position:absolute;bottom:0;width:100%;pointer-events:none}
+      button{pointer-events:auto}
+    </style><body><div class="thread-scroll-container"><div id="column">
+      <div id="messages"><div data-thread-find-target></div></div>
+      <div class="pointer-events-none h-[calc(var(--thread-scroll-padding-bottom)-var(--spacing)*4)]"></div></div>
+      <div id="footer"><div data-thread-scroll-footer><button>Send</button></div></div></div><output></output><script>
+      const host=document.querySelector('.thread-scroll-container'),column=document.querySelector('#column'),footer=document.querySelector('#footer')
+      const failures=[]
+      for(const theme of ['obsidian','warm','crystal','alabaster']){
+        document.documentElement.dataset.cpPrism=theme
+        for(const height of [114,205]){
+          host.style.setProperty('--thread-scroll-padding-bottom',height+16+'px')
+          footer.style.height=height+'px'
+          const boundary=footer.getBoundingClientRect().top
+          if(host.getBoundingClientRect().bottom!==boundary)failures.push([theme,height,'viewport'])
+          for(const top of [0,600,22,730,150,9999]){
+            host.scrollTop=top
+            const hit=y=>column.contains(document.elementFromPoint(100,y))
+            if(!hit(boundary-4)||hit(boundary+2)||hit(398)||document.elementFromPoint(10,boundary+8).tagName!=='BUTTON')
+              failures.push([theme,height,top])
+          }
+          if(document.querySelector('#messages').getBoundingClientRect().bottom!==boundary)failures.push([theme,height,'end'])
+        }
+      }
+      document.querySelector('output').textContent=JSON.stringify(failures)
+    </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking',
+      '--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
+      {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+    assert.deepEqual(JSON.parse(html.match(/<output>(.*?)<\/output>/)[1]),[])
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})

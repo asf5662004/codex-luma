@@ -57,6 +57,9 @@ test('devPanel paint 返回字符串',async()=>{
  await panel.paint()
  assert.match(captured,/return 'waiting'/)
  assert.match(captured,/return 'ready'/)
+ assert.match(captured,/form\?\.renderAccount\?\.\(/)
+ assert.match(captured,/matched:!!report\.matched/)
+ assert.doesNotMatch(captured,/#dev-account/)
 })
 
 test('托管代理按账号状态启动，未登录使用代理密钥，不改账号和持久配置',async t=>{
@@ -66,6 +69,7 @@ test('托管代理按账号状态启动，未登录使用代理密钥，不改�
  applyMode(home,{mode:'proxy',endpoint:'https://example.org/v1',key:'fixture-only',ids:['test'],model:'test'})
  const source=readFileSync(join(home,'config.toml'),'utf8')
  const wrapper=readFileSync(new URL('../scripts/managed-codex',import.meta.url),'utf8')
+ writeFileSync(join(home,'voice-relay.mjs'),readFileSync('scripts/voice-relay.mjs'))
  writeFileSync(join(home,'wrapper'),wrapper.replace(cli,'/bin/echo'))
  for(const signed of [false,true]){
    if(signed)writeFileSync(join(home,'auth.json'),JSON.stringify({auth_mode:'chatgpt',tokens:{access_token:'test-token'}}))
@@ -83,6 +87,8 @@ test('托管代理按账号状态启动，未登录使用代理密钥，不改�
      assert.ok(result.stdout.includes('model_providers.'+provider+'.env_key="LUMA_CLIPROXY_KEY"'))
    }
    assert.match(result.stdout,/model_provider="cliproxyapi"/)
+   assert.match(result.stdout,signed?/experimental_realtime_ws_base_url="http:\/\/127\.0\.0\.1:[1-9]\d+\/v1"/:/experimental_realtime_ws_base_url="http:\/\/127\.0\.0\.1:0\/v1"/)
+   assert.ok(result.stdout.includes('openai_base_url="file:///dev/null"'))
    assert.doesNotMatch(result.stdout+probe.stdout,/fixture-only|test-token/)
    assert.equal(readFileSync(join(home,'config.toml'),'utf8'),source)
  }
@@ -108,4 +114,22 @@ test('第三方 API 允许桌面端功能参数，固定代理密钥认证并拒
  for(const args of [['-c','plugins.foo.mcp_servers.test.base_url=true'],['-c','features.foo=model_provider=true'],['-c','model_provider="openai"'],['--profile=official'],['--config=openai_base_url=x']])assert.equal(run(...args).status,64)
  rmSync(join(root,'cliproxyapi.key'))
  assert.equal(run('app-server').status,78)
+})
+
+test('连接测试区分超时、网络、鉴权、余额、限流和格式错误，不重试或透出原文',async()=>{
+ const {probeConnection}=await import('../scripts/provider-settings.mjs')
+ const cases=[
+  [new DOMException('private','TimeoutError'),/45 秒/],[new TypeError('private'),/网络连接失败/],
+  [new Response('private',{status:401}),/密钥.*401/],[new Response('{}',{status:403}),/权限.*403/],
+  [Response.json({error:{code:'insufficient_quota'}},{status:429}),/额度不足.*429/],
+  [new Response('{}',{status:429}),/请求受限.*429/],[new Response('private'),/JSON/],
+  [Response.json({status:'incomplete',output_text:'partial'}),/完整有效/]
+ ]
+ for(const [response,pattern] of cases){
+  let calls=0
+  await assert.rejects(probeConnection('https://example.invalid','private','test',async()=>{
+    calls++;if(response instanceof Error)throw response;return response
+  }),e=>pattern.test(e.message)&&!e.message.includes('private'))
+  assert.equal(calls,1)
+ }
 })

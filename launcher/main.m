@@ -4,6 +4,18 @@
 #import "assistant.h"
 #endif
 #import "account.h"
+#import "lifetime.h"
+#ifndef STANDALONE
+@interface SourceSession : NSObject <NSApplicationDelegate>
+@property(nonatomic,strong) NSRunningApplication *client;
+@end
+@implementation SourceSession
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self.client activateWithOptions:0];
+    return NO;
+}
+@end
+#endif
 int main(int argc,const char **argv){
  @autoreleasepool {
   [NSApplication sharedApplication];
@@ -16,7 +28,7 @@ int main(int argc,const char **argv){
     [alert runModal];return 1;
   }
   if(argc==2 && !strcmp(argv[1],"--settings"))return showStartupSettings();
-  if(argc==3 && !strcmp(argv[1],"--update"))return checkForUpdates(atoi(argv[2]), NO);
+  if(argc==3 && !strcmp(argv[1],"--update"))return checkForUpdates(atoi(argv[2]), nil);
   if(argc==2 && !strcmp(argv[1],"--verify-updater"))return verifyUpdater();
 #else
   BOOL preflight=NO;
@@ -50,32 +62,46 @@ retryLaunch:
     if(preflight){fputs(log.UTF8String,stdout);return p.terminationStatus;}
     if (p.terminationStatus!=0)message=log.length?log:@"请查看Codex Luma的实机验证记录。";
     else {
-     for(NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.openai.codex"])
-       [app activateWithOptions:0];
-     if (!message) {
-#ifdef STANDALONE
-      restoreHelper();
-      return checkForUpdates(0, YES);
-#else
-      NSString *entry=[NSString stringWithFormat:@"%@  %@\n",NSDate.date,log];
-      [entry writeToFile:[dir stringByAppendingPathComponent:@".last-launch"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-#endif
-      return 0;
+     // Only the launcher which created the monitor owns its local-network permission.
+     int clientPID=0,workerPID=0;
+     for(NSString *line in [log componentsSeparatedByString:@"\n"]){
+       if([line hasPrefix:@"LUMA_SESSION="]&&sscanf(line.UTF8String,"LUMA_SESSION=%d,%d",&clientPID,&workerPID)==2)break;
      }
+     NSRunningApplication *client=nil;
+     for(NSRunningApplication *app in codexClients()){
+       [app activateWithOptions:0];
+       if(app.processIdentifier==clientPID)client=app;
+     }
+#ifdef STANDALONE
+     restoreHelper();
+     return client?checkForUpdates(workerPID,client):0;
+#else
+     NSString *entry=[NSString stringWithFormat:@"%@  %@\n",NSDate.date,log];
+     [entry writeToFile:[dir stringByAppendingPathComponent:@".last-launch"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+     if(client){
+       __attribute__((objc_precise_lifetime)) SourceSession *delegate=[SourceSession new];
+       delegate.client=client;
+       NSApp.delegate=delegate;
+       runWithClient(client,^{[NSApp terminate:nil];});
+     }
+     return 0;
+#endif
     }
    }
   }
   if(preflight){fprintf(stderr,"%s\n",message.UTF8String);return 1;}
   [NSApp activateIgnoringOtherApps:YES];
   NSDictionary *state=accountRequest(dir,@{@"action":@"state"});
-  NSMutableArray *buttons=[@[@"重试",@"配置第三方 API"] mutableCopy];
-  if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:@"恢复上次可用配置"];
+  NSMutableArray *buttons=[@[@"重试",@"账号与模型"] mutableCopy];
+  BOOL undoMode=[state[@"previousMode"] isKindOfClass:NSString.class];
+  if(undoMode)[buttons addObject:[state[@"previousMode"] isEqual:@"chatgpt"]?@"恢复 ChatGPT 账号模式":@"恢复第三方 API 模式"];
+  else if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:@"恢复上次可用配置"];
   [buttons addObject:@"关闭"];
   NSModalResponse choice=[dialog(@"Codex Luma 未能启动",message,buttons) runModal];
   if(choice==NSAlertFirstButtonReturn)goto retryLaunch;
   if(choice==NSAlertSecondButtonReturn&&accountFlow(dir,@"--provider"))goto retryLaunch;
   if(choice==NSAlertThirdButtonReturn&&buttons.count==4){
-      NSDictionary *result=accountRequest(dir,@{@"action":@"restore",@"version":state[@"version"]});
+      NSDictionary *result=accountRequest(dir,@{@"action":undoMode?state[@"previousMode"]:@"restore",@"version":state[@"version"]});
       if([result[@"saved"] boolValue])goto retryLaunch;
       [dialog(@"恢复未完成",result[@"error"],@[@"关闭"]) runModal];
   }

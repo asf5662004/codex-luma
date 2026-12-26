@@ -17,6 +17,8 @@ export async function activity(rpc){
 }
 
 async function inspect(check){
+  const draft=()=>[...document.querySelectorAll('main [data-composer-surface-variant]')].some(box=>box.querySelector('.ProseMirror')?.textContent.trim()||box.querySelector('[data-attachment-id],[data-file-chip]'))
+  if(draft())return 'draft'
   const script=[...document.scripts].find(s=>/^app:\/\/-\/assets\/348410\.[\da-f]+\.js$/.test(s.src))
   const load=(await import(script.src)).__webpack_require__
   const service=load('J3me').appServices.appServer,request=load('YT6X').Y
@@ -33,7 +35,8 @@ async function inspect(check){
   })
   let timer
   try{
-    return await Promise.race([check(rpc),new Promise(resolve=>{timer=setTimeout(()=>resolve('unknown'),2600)})])
+    const result=await Promise.race([check(rpc),new Promise(resolve=>{timer=setTimeout(()=>resolve('unknown'),2600)})])
+    return draft()?'draft':result
   }finally{clearTimeout(timer);window.removeEventListener('message',receive)}
 }
 

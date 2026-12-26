@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Sparkle/Sparkle.h>
 #import "update.h"
+#import "lifetime.h"
 #import <libproc.h>
 #import <sys/stat.h>
 #import <unistd.h>
@@ -9,7 +10,8 @@
 @interface UpdateSession : NSObject <NSApplicationDelegate,SPUUpdaterDelegate>
 @property(nonatomic,strong) NSTimer *waitTimer;
 @property(nonatomic) int worker;
-@property(nonatomic) BOOL background;
+@property(nonatomic,strong) NSRunningApplication *client;
+@property(nonatomic) BOOL installing;
 @property(nonatomic,strong) SPUStandardUpdaterController *controller;
 @end
 
@@ -23,12 +25,11 @@
     NSError *error=nil;
     if(![updater startUpdater:&error]){
         NSLog(@"Sparkle: %@", error.localizedDescription);
-        [NSApp terminate:nil];
+        if(!self.client)[NSApp terminate:nil];
         return;
     }
-    if(self.background){
+    if(self.client){
         if(updater.automaticallyChecksForUpdates) [updater checkForUpdatesInBackground];
-        else [NSApp terminate:nil];
     }else{
         [NSApp activateIgnoringOtherApps:YES];
         [self.controller checkForUpdates:nil];
@@ -85,6 +86,7 @@
 - (BOOL)prepareUpdate:(NSString *)version install:(void (^)(void))install {
     NSRunningApplication *client=self.clients.firstObject;
     if(!client && !self.workerRunning && !self.activeHelpers.count)return NO;
+    self.installing=YES;
     // Return to Sparkle before presenting our own modal window.
     dispatch_async(dispatch_get_main_queue(),^{
         BOOL requested=NO;
@@ -131,7 +133,8 @@
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)check error:(NSError *)error {
     [self.waitTimer invalidate];
     self.waitTimer=nil;
-    [NSApp terminate:nil];
+    self.installing=NO;
+    if(!self.client||self.client.terminated)[NSApp terminate:nil];
 }
 @end
 
@@ -145,11 +148,14 @@ int verifyUpdater(void){
     return controller.updater.automaticallyChecksForUpdates && !controller.updater.automaticallyDownloadsUpdates ? 0 : 1;
 }
 
-int checkForUpdates(int worker, BOOL background){
+int checkForUpdates(int worker, NSRunningApplication *client){
     __attribute__((objc_precise_lifetime)) UpdateSession *delegate=[UpdateSession new];
     delegate.worker=worker;
-    delegate.background=background;
+    delegate.client=client;
     NSApp.delegate=delegate;
-    [NSApp run];
+    if(client)runWithClient(client,^{
+        if(!delegate.installing)[NSApp terminate:nil];
+    });
+    else [NSApp run];
     return 0;
 }

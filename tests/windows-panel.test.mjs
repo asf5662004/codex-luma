@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {runInNewContext} from 'node:vm'
+import {randomUUID} from 'node:crypto'
+import {attachPanel} from '../windows/panel.mjs'
+import {readFileSync} from 'node:fs'
+
+function fixture(){
+  const nodes={},window={},calls=[],results=[]
+  for(const [,id] of readFileSync('theme/panel.js','utf8').matchAll(/id="([\w-]+)"/g))nodes[id]={dataset:{},style:{}}
+  const root={getElementById:id=>nodes[id]}
+  const document={getElementById:id=>id==='cp-dock'?{shadowRoot:root}:null}
+  const form=nodes['provider-form'],writing=nodes.writing
+  nodes['provider-restart'].closest=()=>({})
+  form.renderAccount=profile=>{form.account=profile}
+  form.connect=(state,send)=>{form.state=state;form.send=send}
+  writing.connectAssistant=send=>{writing.send=send}
+  form.receive=writing.receive=(id,result)=>results.push([id,result])
+  const c={send:async(method,{name})=>{assert.equal(method,'Runtime.addBinding');window[name]=payload=>c.onBinding({name,payload})},
+    evaluate:async code=>runInNewContext(code,{window,document})}
+  const state={version:'A',saved:true,ready:true,url:'https://example.invalid/v1',model:'main',ids:['main','aux']}
+  const invoke=async data=>{calls.push(data);return data.kind==='state'?{state}:data.kind==='save'?{state:{...state,version:'B'}}:{tested:true}}
+  return {c,calls,nodes,form,writing,invoke,results,window,state}
+}
+test('Windows panel uses real element IDs, attaches once, and labels pending changes',async()=>{
+  const {c,calls,nodes,form,writing,invoke,results}=fixture()
+  await attachPanel(c,'A',invoke);await attachPanel(c,'A',invoke)
+  assert.equal(calls.length,1);assert.equal(form.state.pending,false)
+  for(const id of ['provider-view','provider-copy','main-modes','provider-account-box','check-update','startup-group'])assert(!nodes[id].hidden)
+  assert.equal(nodes['route-badge'].textContent,'第三方 API')
+  await form.send({id:1,kind:'save',version:'A'})
+  assert.equal(nodes['route-badge'].textContent,'待重启')
+  assert.equal(results[0][1].state.pending,true)
+  await writing.send({kind:'test',version:'B',id:randomUUID()});assert(results[1][1].tested)
+  delete form.binding;await attachPanel(c,'B',invoke);assert.equal(form.state.pending,true)
+})
+test('Windows panel rejects unknown actions, wrong channels and untrusted bindings',async()=>{
+  const {c,calls,form,writing,invoke}=fixture();await attachPanel(c,'',invoke)
+  for(const kind of ['delete','execute','optimize','state'])await form.send({id:2,kind,version:'A'})
+  await writing.send({kind:'save',id:randomUUID(),version:'A'})
+  await c.onBinding({name:c.panelName,payload:'untrusted/provider/{"id":1,"kind":"list","version":"A"}'})
+  assert.equal(calls.length,1)
+})
+test('Windows assistant cancellation drops stale replies',async()=>{
+  const {c,writing,invoke,results}=fixture()
+  let aborted=false
+  await attachPanel(c,'A',(data,signal)=>data.kind==='state'?invoke(data):new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;resolve({text:'stale'})})))
+  const id=randomUUID(),result=writing.send({id,kind:'optimize',version:'A'})
+  await writing.send({id,kind:'cancel'});await result;assert(aborted);assert.equal(results.length,0)
+})
+test('Windows 账号卡、双模式和敏感动作接收应答，重启默认询问',async()=>{
+  const {c,nodes,form,invoke,results}=fixture()
+  await attachPanel(c,'A',async data=>{
+    if(data.kind==='state')return invoke(data)
+    if(data.kind==='login'||data.kind==='logout')return {profile:{signedIn:data.kind==='login'}}
+    return {notice:data.kind}
+  })
+  assert.equal(nodes['provider-restart'].checked,true)
+  for(const [id,kind] of ['login','chatgpt','proxy','copy','reveal','logout'].entries()){
+    await form.send({id,kind,version:'A'})
+    if(kind==='login'||kind==='logout')assert.equal(form.account.signedIn,kind==='login')
+    else assert.equal(results[id][1].notice,kind)
+  }
+})
+test('重启偏好保存后重载生效，拒绝合成事件，写入失败回滚',async()=>{
+  const {c,invoke,nodes,form,state}=fixture();let writes=0
+  const request=async data=>{
+    if(data.kind!=='restartPreference')return invoke(data)
+    if(++writes>1)throw Error('read-only')
+    return {askRestart:state.askRestart=data.enabled}
+  }
+  await attachPanel(c,'A',request)
+  const toggle=nodes['provider-restart'];assert.equal(toggle.checked,true)
+  await toggle.onchange({isTrusted:false});assert.equal(writes,0)
+  toggle.checked=false;await toggle.onchange({isTrusted:true});assert.equal(writes,1)
+  delete form.binding;await attachPanel(c,'A',request);assert.equal(toggle.checked,false)
+  toggle.checked=true;await toggle.onchange({isTrusted:true});assert.equal(toggle.checked,false)
+  assert.equal(toggle.disabled,false);assert.match(nodes['dev-notice'].textContent,/保存失败/)
+})
+test('登录成功后只询问一次，拒绝授权、关闭开关均不询问，保留第三方主对话',async t=>{
+  const {c,invoke,nodes,form,state}=fixture();state.mainMode='proxy'
+  const log=t.mock.method(console,'log',()=>{})
+  await attachPanel(c,'A',async data=>data.kind==='login'?(data.id===1?{error:'取消'}:{state,profile:{signedIn:true},restart:true}):invoke(data))
+  for(const [id,restart] of [[1,true],[2,false],[3,true]])await form.send({kind:'login',version:'A',id,restart})
+  assert.deepEqual(log.mock.calls.map(i=>i.arguments),[['ui:restart']]);assert.equal(nodes['route-badge'].textContent,'第三方 API');assert.equal(form.current.pending,false)
+})
+test('同一面板持续刷新延迟的页面身份，身份失配恢复待同步，不重复请求账号',async()=>{
+  const {c,invoke,nodes,form,window,calls}=fixture()
+  await attachPanel(c,'A',invoke);form.updateAccount({signedIn:true,email:'test@example.invalid'})
+  const pill=nodes['account-pill'];assert.equal(pill.textContent,'待同步')
+  const user={userID:'fixture',customIDs:{account_id:'one'},email:'test@example.invalid'}
+  window.__STATSIG__={instances:{one:{loadingStatus:'Ready',getContext:()=>({user,values:{evaluated_keys:structuredClone(user)}})}}}
+  await attachPanel(c,'A',invoke);assert.equal(pill.textContent,'页面身份已就绪')
+  user.email='other@example.invalid';await attachPanel(c,'A',invoke);assert.equal(pill.textContent,'待同步')
+  assert.equal(calls.length,1);c.stopPanel();assert.equal(c.refreshProfile,null)
+})
+test('较早的账号查询不得覆盖后完成的设备码登录',async()=>{
+  const {c,invoke,form}=fixture();let release
+  await attachPanel(c,'A',data=>data.kind==='profile'?new Promise(r=>{release=r}):data.kind==='login'?{profile:{signedIn:true}}:invoke(data))
+  const stale=c.refreshProfile();await form.send({id:1,kind:'login',version:'A'})
+  release({profile:{signedIn:false}});await stale;assert.equal(form.account.signedIn,true)
+})

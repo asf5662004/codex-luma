@@ -159,7 +159,7 @@ async function monitor(port,appPid,start){
     report('监测已停止，未重新启动客户端')
   }
 }
-async function start(port){
+async function start(port,launcher){
   version()
   const appPid=owner(port),start=identity(appPid)
   const old=current()
@@ -173,6 +173,7 @@ async function start(port){
     child.once('message',msg=>msg==='ready'?ok():no(Error(String(msg))))
   })
   child.unref()
+  if(launcher)console.log(`LUMA_SESSION=${appPid},${child.pid}`)
   return '已开启本次会话自动恢复'
 }
 try{
@@ -185,7 +186,7 @@ try{
   }else if(action==='check'){
     console.log(current()?'自动恢复监测运行中':'自动恢复监测未运行')
     console.log(execFileSync(process.execPath,[resource('control.mjs'),'check'],{encoding:'utf8'}).trim())
-  }else if(action==='on')console.log(await start(read('.port')))
+  }else if(action==='on')console.log(await start(read('.port'),args[0]==='--launcher'))
   else throw Error('未知会话操作')
 }catch(e){
   const reason=e.code==='ENOENT'?'尚无增强会话，请先运行「启动增强」':e.stderr?.trim()||e.message
