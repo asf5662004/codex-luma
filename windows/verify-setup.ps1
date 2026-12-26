@@ -19,11 +19,13 @@ if (!(Test-Path $run)) { New-Item $run -Force | Out-Null }
 Set-ItemProperty $run 'Codex Luma' '"C:\preview07\CodexLuma.exe" --tray'
 foreach ($v in @('0.0.1',$version)) {
   $setup = "dist\Codex-Luma-Windows-x64-v$v-Setup.exe"
-  if ((Get-Item $setup).VersionInfo.FileVersion -ne "$v.0") { throw 'Wrong installer version' }
+  $info = (Get-Item $setup).VersionInfo
+  Write-Host "Setup $v file=$($info.FileVersion) product=$($info.ProductVersion) numeric=$($info.FileVersionRaw)"
+  if ($info.FileVersionRaw -ne [version]"$v.0" -or $info.ProductVersion -ne $v) { throw 'Wrong installer version' }
   Invoke-Checked $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
   if ((Get-ItemProperty $entry).DisplayVersion -ne $v -or !(Test-Path $link)) { throw 'Registration failed' }
   if ((Get-ItemProperty $run).'Codex Luma' -ne "`"$dir\CodexLuma.exe`" --tray") { throw 'Startup migration failed' }
-  if ((Get-Item "$dir\CodexLuma.exe").VersionInfo.FileVersion -ne "$v.0") { throw 'Wrong launcher version' }
+  if ((Get-Item "$dir\CodexLuma.exe").VersionInfo.FileVersionRaw -ne [version]"$v.0") { throw 'Wrong launcher version' }
   Invoke-Checked "$dir\CodexLuma.exe" '--self-test'
   if ((Get-FileHash "$dir\engine\theme\visual.js").Hash -ne (Get-FileHash theme/visual.js).Hash) { throw 'Theme mismatch' }
   Write-Host "Verified installed version $v"
