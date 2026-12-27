@@ -1,8 +1,28 @@
+using System.Diagnostics;
 using System.Drawing.Imaging;
 internal static class LauncherChecks
 {
     [STAThread]
     static int Main(string[] args){
+        if(args is ["--window-fixture"]){
+            ApplicationConfiguration.Initialize();
+            using var form=new Form{Text="Luma workspace fixture"};
+            using var tool=new Form{FormBorderStyle=FormBorderStyle.FixedToolWindow,Text="Helper"};
+            using var second=new Form{Text="Another workspace"};
+            form.Shown+=async (_,_)=>{
+                tool.Show();tool.Hide();
+                Console.WriteLine(form.Handle.ToInt64());
+                while(await Task.Run(()=>Console.ReadLine()) is string command){
+                    if(command=="exit"){form.Close();return;}
+                    if(command=="hide")form.Hide();
+                    if(command=="minimize")form.WindowState=FormWindowState.Minimized;
+                    if(command=="second"){second.Show();second.Hide();}
+                    Console.WriteLine("done");
+                }
+                form.Close();
+            };
+            Application.Run(form);return 0;
+        }
         if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||Directory.Exists(Provider.Folder))throw new Exception("Empty hosted test profile required");
         ApplicationConfiguration.Initialize();
         var engine=Path.Combine(AppContext.BaseDirectory,"engine");Directory.CreateDirectory(engine);
@@ -53,7 +73,34 @@ sealed partial class Launcher
                 }
                 phase="ready";RenderState();File.Copy(Path.Combine(Provider.Folder,"connection.dat"),Path.Combine(Provider.Folder,"active.dat"));
                 start.PerformClick();Check(!start.Enabled,"double launch blocked");await Until(()=>CanRestore);
-                Check(start.Text=="打开 Codex","enhanced");Send("restore");await Until(()=>CanAct);
+                Check(start.Text=="打开 Codex","enhanced");
+                using(var target=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--window-fixture"){
+                    UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,CreateNoWindow=true
+                })!){
+                    var original=(IntPtr)long.Parse((await target.StandardOutput.ReadLineAsync())!);
+                    async Task Command(string command){
+                        await target.StandardInput.WriteLineAsync(command);
+                        if(await target.StandardOutput.ReadLineAsync()!="done")throw new Exception(command);
+                    }
+                    desktop=Environment.ProcessPath;managedPid=target.Id;
+                    await Command("hide");target.Refresh();
+                    Check(target.MainWindowHandle==0,"tray hides MainWindowHandle");
+                    workspace=0;await Primary();target.Refresh();
+                    Check(target.MainWindowHandle==original&&managedPid==target.Id,"restore hidden window with original handle and PID");
+                    Check(status.Text==detail||status.Text.Contains("任务栏"),"foreground or visible fallback");
+                    Console.WriteLine("Focus result: "+status.Text);
+                    await Command("minimize");await Primary();target.Refresh();
+                    Check(target.MainWindowHandle==original&&workspace==original&&!DesktopQuit.IsIconic(original),"restore minimized window");
+                    await Command("hide");await Command("second");
+                    Check(DesktopQuit.FindWindow(target.Id,0)==0,"refuse ambiguous hidden windows");
+                    Check(DesktopQuit.FindWindow(target.Id,original)==original,"prefer previously verified workspace");
+                    await Primary();target.Refresh();
+                    Check(target.MainWindowHandle==original&&Provider.Load()?.Id==fixture.Id,"repeat wake keeps session and route");
+                    await target.StandardInput.WriteLineAsync("exit");await target.WaitForExitAsync();
+                    var reopen=Primary();await Task.Delay(100);managedPid=0;phase="ready";RenderState();
+                    await reopen;await Until(()=>CanRestore);Check(managedPid==42,"relaunch after confirmed exit");
+                }
+                Send("restore");await Until(()=>CanAct);
                 Check(primaryAction==LaunchAction.Enable,"restore");
                 Check((fixture with{Id=Guid.NewGuid().ToString("N")}).TrySave(fixture.Id),"change mode revision");RenderState();
                 Check(start.Text=="重启并应用配置","pending configuration");
