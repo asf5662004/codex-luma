@@ -1,3 +1,34 @@
+// Merge on the client so cached history never leaves the device. Legacy IDs used rNNN/bNNN.
+function mergeCalendar(previous,result){
+  const key=r=>r.url?.match(/\/status\/(\d+)/)?.[1]||r.id
+  const records=new Map()
+  for(const r of [...(previous?.history||[]),...result.history]){
+    if(Number.isFinite(r.at)&&r.at>0)records.set(key(r),r)
+  }
+  const history=[],gaps=[]
+  let last=0
+  for(const r of [...records.values()].sort((a,b)=>a.at-b.at)){
+    if(!r.banked){
+      // Multiple confirmations within the same six-hour wave count once.
+      if(last&&r.at-last<21600000)continue
+      if(last)gaps.push((r.at-last)/86400000)
+      last=r.at
+    }
+    history.push(r)
+  }
+  gaps.sort((a,b)=>a-b)
+  const n=gaps.length
+  const stats={last,total:last?n+1:0,average:n?(gaps.reduce((a,b)=>a+b,0)/n).toFixed(1):null,
+    median:n?((gaps[Math.floor((n-1)/2)]+gaps[Math.floor(n/2)])/2).toFixed(1):null}
+  const pending=new Map()
+  for(const r of [...(result.warning?previous?.plans||[]:[]),...result.plans]){
+    if(records.has(key(r))||(!r.banked&&r.posted<=last&&(r.end||r.at||0)<=last))continue
+    pending.set(key(r),r)
+  }
+  const plans=[...pending.values()].sort((a,b)=>(a.at||Infinity)-(b.at||Infinity))
+  return {...result,history:history.reverse(),plans,stats,synced:Date.now(),direct:true}
+}
+
 function mountResetCalendar(page,signal){
   const cacheKey='luma-reset-calendar-v1'
   const $=s=>page.querySelector(s)
@@ -29,7 +60,7 @@ function mountResetCalendar(page,signal){
       <div class="rc-row rc-history"><strong>历史记录</strong><div><button data-kind="all">全部</button><button data-kind="reset">全局</button><button data-kind="banked">备用</button></div></div>
       <button class="link" id="rc-clear" hidden></button><div id="rc-list"></div>
     </div>
-    <p>数据来自 <a href="https://codex-reset.opentunnel.asia/" target="_blank" rel="noopener noreferrer">Codex Reset ↗</a>，按本地时间显示。全局记录不代表个人额度已到账。备用额度不计入统计。</p>`
+    <p>数据来自 <a href="https://codex-reset.com/" target="_blank" rel="noopener noreferrer">codex-reset.com ↗</a>，按本地时间显示。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。备用额度不计入统计。</p>`
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
   function detail(r){
@@ -111,7 +142,7 @@ function mountResetCalendar(page,signal){
     $('#rc-body').hidden=false
     const plans=$('#rc-plans')
     plans.replaceChildren()
-    if(!data.plans.some(r=>!r.banked))plans.append(node('div','暂未公布下一次重置','rc-empty'))
+    if(!data.plans.some(r=>!r.banked))plans.append(node('div',data.warning?'预告数据不完整，请重试':'暂未查询到下一次重置预告','rc-empty'))
     for(const r of data.plans){
       const card=node('div',null,'rc-card'),when=r.dateOnly?dateKey:display
       card.dataset.id=r.id
@@ -120,7 +151,7 @@ function mountResetCalendar(page,signal){
       plans.append(card)
     }
     const s=data.stats
-    $('#rc-last').textContent=display(s.last)
+    $('#rc-last').textContent=s.last?display(s.last):'暂无记录'
     $('#rc-stats').replaceChildren(...[['历史重置',s.total+' 次'],['平均间隔',s.average?s.average+' 天':'—'],['中位间隔',s.median?s.median+' 天':'—']].map(([title,v])=>{
       const cell=node('div');cell.append(node('strong',v),node('span',title));return cell
     }))
@@ -128,7 +159,7 @@ function mountResetCalendar(page,signal){
     for(const item of page.querySelectorAll('details'))if(open.has(item.dataset.event))item.open=true
   }
   function updateClock(){
-    $('#rc-elapsed').textContent='距今 '+duration(Date.now()-data.stats.last)
+    $('#rc-elapsed').textContent=data.stats.last?'距今 '+duration(Date.now()-data.stats.last):''
     let redraw=drawnDay!==dateKey(Date.now())
     page.querySelectorAll('.rc-count').forEach((el,i)=>{
       const r=data.plans[i],end=deadline(r),due=!!waiting(r)
@@ -140,9 +171,10 @@ function mountResetCalendar(page,signal){
   }
   function status(message='',error=false){
     const el=$('#rc-status')
-    el.classList.toggle('rc-wait',error)
+    if(!message&&data?.warning)message=data.warning
+    el.classList.toggle('rc-wait',error||!!data?.warning)
     el.textContent=[message,data&&(error?'缓存于 ':'同步于 ')+display(data.synced)].filter(Boolean).join(' · ')
-    el.title=data?.updated?'来源内容更新于 '+display(data.updated):''
+    el.title=[data?.updated&&'时间线更新于 '+display(data.updated),data?.feedAt&&'帖子采集于 '+display(data.feedAt)].filter(Boolean).join(' · ')
     $('#rc-refresh').disabled=!!inflight
   }
   function refresh(){
@@ -156,16 +188,21 @@ function mountResetCalendar(page,signal){
   page.receive=(id,result)=>{
     if(id!==inflight||signal.aborted)return
     clearTimeout(timeout);inflight=null
-    if(!result){status('更新失败，请重试',true);return}
-    if(data?.updated&&result.updated&&data.updated>result.updated){status('来源数据较旧，请重试',true);return}
-    data={...result,synced:Date.now()}
+    if(!result){
+      if(data){data.warning='更新失败，请重试';if(active)draw()}
+      status('更新失败，请重试',true);return
+    }
+    if(data?.direct&&data.updated&&result.updated&&data.updated>result.updated){
+      result={...result,history:[],updated:data.updated,warning:'历史来源数据较旧，已保留缓存'}
+    }
+    data=mergeCalendar(data,result)
     try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch{}
     status();if(active)draw()
   }
   function tick(){
     if(data)updateClock()
     const near=data?.plans.some(r=>deadline(r)&&Math.abs(deadline(r)-Date.now())<=3600000)
-    if(Date.now()-Math.max(attempt,data?.synced||0)>=(near?60000:300000))refresh()
+    if(Date.now()-Math.max(attempt,data?.direct?data.synced:0)>=(near?60000:300000))refresh()
   }
   page.connect=fn=>{send=fn;if(active)tick()}
   $('#rc-refresh').onclick=refresh
@@ -183,7 +220,7 @@ function mountResetCalendar(page,signal){
     if(!data){
       try{
         const saved=JSON.parse(localStorage.getItem(cacheKey))
-        if(saved?.stats?.last&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
+        if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
       }catch{}
     }
     if(data)draw()

@@ -1,66 +1,94 @@
-// Public Codex Reset timeline. Never forward account, provider or workspace data.
-const endpoint='https://codex-reset.opentunnel.asia/api/timeline'
+// Read only public data. Do not attach account or workspace settings.
 const time=value=>typeof value==='string'&&Date.parse(value)||null
 const text=value=>typeof value==='string'?value.trim().slice(0,5000):''
-const day=86400000
-
-function announcement(row){
-  const posted=time(row.announced_at)||time(row.at)
-  const banked=row.kind==='banked',pending=row.state!=='confirmed'
-  const observed=time(row.observed_at),effective=time(row.effective_at)
-  const url=text(row.quote_source_url||row.source_url)
-  const source=/^https:\/\/(?:x|twitter)\.com\/([\w]+)\/status\/\d+(?:[?#].*)?$/.exec(url)
-  const event={id:text(row.id),banked,pending,posted,at:effective||observed||time(row.at)||posted,
-    basis:effective?'生效':observed?'观察':banked||posted===time(row.at)?'公告':'记录',
-    zh:text(row.quote_zh),en:text(row.quote_en)||text(row.quote),url:source?url:'',author:source?.[1]||'',
-    scope:Array.isArray(row.plans)?row.plans.map(text).map(p=>p==='paid'?'付费用户':p).join('、'):''}
-  if(!posted||!event.id||!(event.zh||event.en))throw Error('Invalid announcement')
-  if(pending){
-    // A post timestamp is never a deadline. Ambiguous mentions stay in the original text.
-    const mentions=(row.mentioned_times||[]).filter(t=>time(t.iso)&&time(t.iso)>posted)
-    const hint=mentions.length===1?mentions[0]:null
-    event.at=effective||time(hint?.iso)
-    event.end=time(hint?.end_iso)>event.at?time(hint.end_iso):null
-    event.dateOnly=!effective&&['day','date','week','month'].includes(hint?.precision)
-    event.qualifier=/\b(by|before)\b/i.test(hint?.raw)?'前':/\b(around|about)\b/i.test(hint?.raw)?'左右':''
-    event.basis='预告'
-  }
-  return event
+const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',hourCycle:'h23'})
+function localParts(ms){
+  return Object.fromEntries(pacific.formatToParts(ms).map(p=>[p.type,Number(p.value)]))
 }
 
-export function parseTimeline(data){
-  if(!Array.isArray(data?.events)||!data.events.length)throw Error('Missing timeline')
-  const history=[],plans=[]
-  const rows=data.events.filter(e=>['reset','banked'].includes(e.kind)&&['confirmed','announced','preview'].includes(e.state))
-    .map(announcement).sort((a,b)=>a.at-b.at)
-  let last=0
-  const gaps=[]
+// Anchor “tomorrow” to the author's calendar, not the viewer's or the fetch date.
+function schedule(body,posted,window){
+  const target=time(window?.target_at),start=time(window?.start_at),end=time(window?.end_at)
+  if(start&&end>start&&window.target_kind!=='deadline')return {at:start,end,qualifier:''}
+  if(target)return {at:target,qualifier:window.target_kind==='deadline'?'前':''}
+  const match=body.match(/\b(?:(by|before|around|about|at)\s+)?(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*(PST|PDT|PT)\b/i)
+  if(!match||/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|day after tomorrow)\b/i.test(body))return {at:null}
+  const [,prefix,h,m,period,zone]=match
+  const {year,month,day}=localParts(posted)
+  const hour=Number(h)%12+(/p/i.test(period)?12:0)
+  const base=Date.UTC(year,month-1,day+Number(/\btomorrow\b/i.test(body)),hour,Number(m||0))
+  const offset={PST:8,PDT:7}[zone.toUpperCase()]
+  const at=(offset?[offset]:[7,8]).map(n=>base+n*3600000).find(t=>offset||localParts(t).hour===hour)
+  if(!at||at<=posted)return {at:null}
+  return {at,qualifier:/by|before/i.test(prefix)?'前':/around|about/i.test(prefix)?'左右':''}
+}
+function isPlan(body){
+  if(/\b(how about|maybe|should we|no reset|not resetting|won't reset|will not reset|cancelled|canceled)\b/i.test(body))return false
+  return /\breset(?:s|ting)?\b/i.test(body)&&/\b(tomorrow|will reset|going to reset|reset (?:is )?(?:landing|lands|coming|scheduled)|next reset|reset later today)\b/i.test(body)
+}
+function summary(body,banked,pending){
+  if(banked)return pending?'已预告发放备用重置额度。':'备用重置额度相关公告，不计入全局重置。'
+  if(!pending){
+    const reason=/\b(incident|outage|slowdowns|disruption)\b/i.test(body)?'服务异常补偿':/\b(holiday|holidays|christmas)\b/i.test(body)?'节日活动':''
+    return (reason?reason+' · ':'')+'已记录一次 Codex 全局额度重置。'
+  }
+  const prior=/\bplus reset\b.*\bdone now\b/i.test(body)?'上一次 Plus 额度重置已完成。':''
+  return prior+'Tibo 预告将再次重置 Codex 额度。'
+}
+
+export function parseTimeline(timeline,feed){
+  const hasFeed=feed?.profile?.handle==='thsottiaux'&&Array.isArray(feed.tweets)&&feed.tweets.length>0&&!feed.stale
+  const tweets=new Map()
+  if(hasFeed)for(const t of feed.tweets){
+    if(t?.url===`https://x.com/thsottiaux/status/${t.id}`&&time(t.at)&&text(t.text))tweets.set(t.id,t)
+  }
+  const history=[],plans=[],seen=new Set()
+  const hasTimeline=Array.isArray(timeline?.events)&&timeline.events.some(r=>r?.type==='reset'&&r.confirmed===true)
+  function add(row,tweet){
+    const url=text(row?.url||tweet?.url)
+    const source=/^https:\/\/(?:x|twitter)\.com\/(thsottiaux|OpenAIDevs)\/status\/(\d+)(?:[?#].*)?$/.exec(url)
+    if(!source||seen.has(source[2]))return
+    const id=source[2],en=text(tweet?.text)||text(row?.summary)
+    if(row&&row.id!==id)return
+    const observed=time(row?.observed_at),effective=time(row?.effective_at)
+    const posted=time(tweet?.at)||(observed&&id.length===19?Number(BigInt(id)>>22n)+1288834974657:time(row?.announced_at))
+    if(!posted||!en)return
+    const banked=row?.type==='credits'||row?.reset_kind==='banked'||(!row&&/\bbanked\b/i.test(en))
+    const pending=row?.confirmed!==true
+    if(pending&&!row?.official_window&&row?.announcement_state!=='announced'&&!isPlan(en))return
+    const event={id,url,author:source[1],en,posted,banked,pending,zh:summary(en,banked,pending),
+      basis:pending?'预告':effective?'生效':observed?'观察':'公告',at:effective||observed||posted}
+    if(pending){
+      Object.assign(event,schedule(en,posted,row?.official_window))
+      if(!event.at&&effective>posted)event.at=effective
+      plans.push(event)
+    }else history.push(event)
+    seen.add(id)
+  }
+  const rows=hasTimeline?timeline.events:hasFeed&&Array.isArray(feed.events)?feed.events:[]
   for(const row of rows){
-    if(row.pending){plans.push(row);continue}
-    if(!row.banked){
-      // Codex Reset counts confirmations less than six hours apart as one wave.
-      if(last&&row.at-last<day/4)continue
-      if(last)gaps.push((row.at-last)/day)
-      last=row.at
-    }
-    history.push(row)
+    if(!['reset','credits'].includes(row?.type)||row.source==='observed')continue
+    add(row,tweets.get(row.id))
   }
-  if(!last)throw Error('Incomplete timeline')
-  gaps.sort((a,b)=>a-b)
-  const n=gaps.length
-  const stats={last,total:n+1,average:n?(gaps.reduce((a,b)=>a+b,0)/n).toFixed(1):null,
-    median:n?((gaps[Math.floor((n-1)/2)]+gaps[Math.floor(n/2)])/2).toFixed(1):null}
-  return {stats,history:history.reverse(),plans:plans.filter(r=>r.banked||r.posted>last||(r.end||r.at)>last)
-    .sort((a,b)=>(a.at||Infinity)-(b.at||Infinity)),updated:time(data.updated_at)}
+  for(const tweet of tweets.values())add(null,tweet)
+  const hasHistory=history.some(r=>!r.banked)
+  if(!hasHistory&&!tweets.size)throw Error('Missing reset data')
+  return {history,plans,updated:time(timeline?.updated_at),feedAt:time(feed?.fetched_at),
+    warning:!hasTimeline||!hasHistory?'历史记录同步失败':!tweets.size?'最新帖子同步失败':''}
 }
 
+async function fetchPublic(path){
+  const response=await fetch('https://codex-reset.com/api/'+path,{redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{'User-Agent':'Codex-Luma (https://github.com/asf5662004/codex-luma)'}})
+  if(!response.ok)throw Error('Calendar unavailable')
+  return response.json()
+}
 export async function sendCalendar(connection,id){
   if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id))return
   let result
   try{
-    const response=await fetch(endpoint,{redirect:'error',signal:AbortSignal.timeout(10000)})
-    if(!response.ok)throw Error('Timeline unavailable')
-    result=parseTimeline(await response.json())
+    const [timeline,feed]=await Promise.all(['timeline','feed'].map(path=>fetchPublic(path).catch(()=>null)))
+    result=parseTimeline(timeline,feed)
   }catch{result=null}
   if(!connection.closed)await connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('reset-calendar')?.receive?.(${JSON.stringify(id)},${JSON.stringify(result)});return 'ok'})()`).catch(()=>{})
 }

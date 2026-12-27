@@ -107,7 +107,7 @@ test('Windows 日历绑定从公开时间线读取，不向账号助手转发',a
   let send,result
   page.connect=fn=>send=fn
   page.receive=(id,data)=>result=data
-  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({events:[{id:'r1',kind:'reset',at:'2026-12-01T00:00:00Z',quote:'reset',state:'confirmed'}]})}))
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({events:[{id:'123',type:'reset',announced_at:'2026-12-01T00:00:00Z',summary:'reset',url:'https://x.com/thsottiaux/status/123',confirmed:true}]})}))
   await attachPanel(c,'A',invoke);await send(randomUUID())
-  assert.equal(result.stats.total,1);assert.equal(calls.length,1)
+  assert.equal(result.history.length,1);assert.equal(calls.length,1)
 })

@@ -9,17 +9,47 @@ import {pathToFileURL} from 'node:url'
 import {parseTimeline} from '../theme/reset-calendar.mjs'
 import {bindUpgrade,showUpgrade} from '../theme/bridge.mjs'
 const hour=3600000,now=Date.now(),iso=h=>new Date(now+h*hour).toISOString()
-const row=(id,h,extra={})=>({id,at:iso(h),kind:'reset',state:'confirmed',quote:'Example',quote_zh:'<img src=x> 公告',source_url:'https://x.com/thsottiaux/status/123',...extra})
-const timeline={events:[row('a',-100),row('duplicate',-99),row('b',-52),row('c',-30,{observed_at:iso(-28)}),row('bank',-27,{kind:'banked',source_url:'javascript:bad'}),
-  row('old',-50,{state:'preview'}),row('soon',-4,{state:'announced',mentioned_times:[{iso:iso(.5),raw:'by 5 pm'}]}),
-  row('unknown',-1,{state:'preview'}),row('waiting',-5,{state:'announced',mentioned_times:[{iso:iso(-3),end_iso:iso(-2)}]})]}
+const merge=runInNewContext(readFileSync('theme/reset-calendar.js','utf8')+';mergeCalendar')
+const row=(id,h,extra={})=>({id:String(id),announced_at:iso(h),type:'reset',confirmed:true,summary:'Example <img src=x>',url:'https://x.com/thsottiaux/status/'+id,...extra})
+const timeline={events:[row(1,-100),row(2,-99),row(3,-52),row(4,-30,{observed_at:iso(-28)}),row(5,-27,{type:'credits'}),
+  row(6,-50,{confirmed:false,summary:'Reset tomorrow'}),row(7,-4,{confirmed:false,official_window:{target_at:iso(.5),target_kind:'deadline'}}),
+  row(8,-1,{confirmed:false,summary:'Reset tomorrow'}),row(9,-5,{confirmed:false,official_window:{start_at:iso(-3),end_at:iso(-2)}}),row(10,-2,{url:'javascript:bad'})]}
+const feed={profile:{handle:'thsottiaux'},tweets:[{id:'7',url:row(7,0).url,at:iso(-4),text:'Reset tomorrow'}]}
 test('重置时间线按生效或观察时间去重，分离备用额度、预告、待定及已过期窗口',()=>{
-  const {stats,history,plans}=parseTimeline(timeline)
-  assert.deepEqual(stats,{last:now-28*hour,total:3,average:'1.5',median:'1.5'})
-  assert.equal(history[0].url,'');assert.equal(history[1].basis,'观察')
-  assert.deepEqual(plans.map(r=>r.id),['waiting','soon','unknown'])
+  const {stats,history,plans}=merge(null,parseTimeline(timeline,feed))
+  assert.deepEqual({...stats},{last:now-28*hour,total:3,average:'1.5',median:'1.5'})
+  assert.equal(history[0].banked,true);assert.equal(history[1].basis,'观察')
+  assert.deepEqual(Array.from(plans,r=>r.id),['9','7','8'])
   assert.equal(plans[0].end,now-2*hour);assert.equal(plans[1].qualifier,'前');assert.equal(plans[2].at,null)
-  assert.throws(()=>parseTimeline({events:[]}));assert.throws(()=>parseTimeline({events:[row('bad',0,{at:'bad'})]}))
+  assert.throws(()=>parseTimeline({events:[]}));assert.throws(()=>parseTimeline({events:[row(11,0,{announced_at:'bad'})]}))
+})
+test('Tibo 同帖确认 Plus 并预告下一次，忽略上游错误分类，按太平洋日期计算',()=>{
+  const id='2136995950824673692',at='2026-12-27T01:21:52Z'
+  const text='Plus reset got a bit stuck, but done now. Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST.'
+  const post={id,at,url:row(id,0).url,text,explicit_reset_claim:false}
+  const source={...feed,tweets:[post]}
+  const events=[row(1,0,{announced_at:'2026-12-26T22:33:59Z'}),row(id,0,{announced_at:at,confirmed:false,announcement_state:'none',summary:text})]
+  const d=merge(null,parseTimeline({events},source))
+  assert.equal(d.plans.length,1);assert.equal(d.stats.total,1);assert.equal(d.plans[0].qualifier,'前')
+  assert.equal(d.plans[0].at,Date.parse('2026-12-28T00:00Z'));assert.match(d.plans[0].zh,/Plus/)
+  assert.equal(parseTimeline(null,source).plans[0].at,d.plans[0].at)
+  assert.equal(parseTimeline({events},null).plans[0].at,d.plans[0].at)
+  assert.equal(merge(d,parseTimeline({events:events.slice(0,1)},null)).plans.length,1)
+  events[1].confirmed=true;events[1].observed_at='2026-12-27T23:50Z'
+  const next=merge(d,parseTimeline({events},source));assert.equal(next.plans.length,0);assert.equal(next.stats.total,2)
+})
+test('夏令时、跨日、未给时间及非承诺语句',()=>{
+  const plan=(text,at='2026-07-02T01:00Z')=>parseTimeline(null,{...feed,tweets:[{...feed.tweets[0],at,text}]}).plans[0]
+  for(const zone of ['PDT','PT'])assert.equal(plan('Reset lands tomorrow before 4:30 pm '+zone).at,Date.parse('2026-07-02T23:30Z'))
+  assert.equal(plan('Reset tomorrow at 4pm PT','2026-03-08T01:00Z').at,Date.parse('2026-03-08T23:00Z'))
+  assert.equal(plan('Reset tomorrow').at,null);assert.equal(plan('How about I reset every single day for a few days.'),undefined)
+  assert.equal(plan('Reset done now'),undefined)
+})
+test('沿用旧缓存，按原帖去重，接口故障或数据过期时给出警告',()=>{
+  const old={history:[{id:'r001',url:row(1,0).url,at:now-100*hour},{id:'b002',url:row(99,0).url,at:now-10*hour,banked:true}]}
+  const d=merge(old,parseTimeline(timeline,{...feed,stale:true}))
+  assert.equal(d.history.length,5);assert.equal(d.stats.total,3);assert.match(d.warning,/帖子/)
+  const partial=merge(d,parseTimeline(null,feed));assert.equal(partial.history.length,5);assert.match(partial.warning,/历史/)
 })
 test('macOS 日历绑定只请求固定公开地址，故障后可重试',async t=>{
   let send,reply,count=0
@@ -30,13 +60,13 @@ test('macOS 日历绑定只请求固定公开地址，故障后可重试',async 
     return runInNewContext(code,{document:{getElementById:()=>({shadowRoot:root})},window:{[name]:payload=>c.onBinding({name,payload})}})
   }}
   t.mock.method(globalThis,'fetch',async(url,options)=>{
-    assert.equal(url,'https://codex-reset.opentunnel.asia/api/timeline');assert.equal(options.headers,undefined)
-    return {ok:++count>1,json:async()=>timeline}
+    assert.ok(['https://codex-reset.com/api/feed','https://codex-reset.com/api/timeline'].includes(url));assert.match(options.headers['User-Agent'],/Codex-Luma/);assert.deepEqual(Object.keys(options.headers),['User-Agent'])
+    return {ok:++count>2,json:async()=>url.endsWith('/feed')?feed:timeline}
   })
   await bindUpgrade(c,()=>{});await showUpgrade(c,'',false)
   await send('bad');assert.equal(count,0)
   await send(crypto.randomUUID());assert.equal(reply,null)
-  await send(crypto.randomUUID());assert.equal(reply.stats.total,3)
+  await send(crypto.randomUUID());assert.equal(reply.history.length,5);assert.equal(reply.warning,'');assert.equal(count,4)
 })
 const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失败恢复',{skip:!existsSync(chrome)},()=>{
@@ -48,11 +78,12 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
       ${read('reset-calendar.js')}
       const root=document.querySelector('#dock').attachShadow({mode:'open'})
       root.innerHTML='<style>'+${JSON.stringify(read('panel.css'))}+'</style><section id="drawer"><div id="content"><article id="reset-calendar"></article></div></section>'
-      const $=s=>root.querySelector(s),page=$('article'),controller=new AbortController(),data=${JSON.stringify(parseTimeline(timeline))}
-      let count=0,fail=false,tick,interval,stopped=false
+      const $=s=>root.querySelector(s),page=$('article'),controller=new AbortController(),data=${JSON.stringify(parseTimeline(timeline,feed))}
+      let count=0,fail=false,tick,stopped=false
       window.setInterval=fn=>{tick=fn;return 1};window.clearInterval=id=>{if(id)stopped=true}
       const check=(v,k)=>{if(!v)throw Error(k)}
       try{
+        localStorage.setItem('luma-reset-calendar-v1',JSON.stringify({history:[],plans:[],stats:{last:0,total:0},synced:Date.now()}))
         const visible=mountResetCalendar(page,controller.signal)
         page.connect(id=>{count++;page.receive(id,fail?null:data)})
         check(count===0,'不应后台加载');visible(true)
