@@ -57,12 +57,20 @@ internal record Provider(string Id, string Url, string Key, string Model, string
 
 internal sealed class ProviderForm : Form
 {
+    internal string? SavedId { get; private set; }
+    internal bool SignedInNow { get; private set; }
     public ProviderForm(Provider? saved, bool starting, bool replaceUnreadable=false)
     {
+        SuspendLayout();
         Icon=Brand.App; Text="Codex Luma · 账号与模型";
         StartPosition=FormStartPosition.CenterParent; FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=MinimizeBox=false; AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
         Font=new Font("Microsoft YaHei UI",9);ClientSize=new Size(506,528);
+        bool dark=Launcher.Dark;
+        if(!SystemInformation.HighContrast){
+            BackColor=Launcher.Ink(dark?0x181a21:0xf5f6fa);
+            ForeColor=Launcher.Ink(dark?0xf4f5fa:0x1a2032);
+        }
         var proxy=new RadioButton{Text="第三方 API · 服务商计费",Checked=saved?.Official!=true};
         var official=new RadioButton{Text="ChatGPT 账号 · 订阅额度",Checked=saved?.Official==true};
         var profile=new Label{Text="正在查询官方账号…",AutoEllipsis=true,UseMnemonic=false};
@@ -79,13 +87,24 @@ internal sealed class ProviderForm : Form
         Add(new Label{Text="主对话方式",Font=new Font(Font.FontFamily,13,FontStyle.Bold)},20,14,460,32);
         Add(proxy,20,50,231,32);Add(official,256,50,230,32);
         Add(new Label { Text="兼容 OpenAI Responses 的 HTTPS 地址" },20,95,460,22);
-        Add(url,20,121,465,28);Add(new Label {Text="API Key"},20,159,460,22);
+        Add(url,20,121,465,28);var keyLabel=new Label();Add(keyLabel,20,159,460,22);
         Add(key,20,184,465,28);Add(new Label {Text="默认模型"},20,223,460,22);
         Add(model,20,249,337,28);Add(fetch,365,245,120,34);Add(note,20,290,465,65);
         Add(profile,20,366,318,32);Add(login,345,358,141,35);
-        Add(new Label{Text="登录或退出官方账号不会自动切换主对话方式。",ForeColor=SystemColors.GrayText},20,406,460,42);
+        Add(new Label{Text="登录或退出官方账号不会自动切换主对话方式。",ForeColor=dark?Launcher.Ink(0xb5bbca):SystemColors.GrayText},20,406,460,42);
         var cancel=new Button{Text="取消",DialogResult=DialogResult.Cancel};Add(cancel,211,470,102,36);CancelButton=cancel;
         Add(native,20,470,147,36);Add(save,323,470,162,36);
+        Launcher.PrimaryStyle(save);
+        native.Visible=starting||saved?.Ready==true||replaceUnreadable;
+        if(dark){
+            foreach(Control c in Controls){
+                if(c==save||c is Label||c is RadioButton)continue;
+                c.BackColor=Launcher.Ink(0x323649);c.ForeColor=ForeColor;
+                if(c is Button button)button.FlatStyle=FlatStyle.Flat;
+            }
+        }
+        ResumeLayout(true);
+        bool querying=true;
         string selectedKey="",address="";
         string[] models=[];
         void RefreshMode(){
@@ -96,8 +115,8 @@ internal sealed class ProviderForm : Form
                 account.signedIn?"使用官方订阅额度。已保存的第三方配置将保留。":"请先登录 ChatGPT，再保存官方账号模式。";
         }
         void ShowProfile(Account.Profile value){
-            account=value;login.Enabled=true;
-            profile.Text=value.error?"无法确认官方账号":value.signedIn?$"已登录 · {value.email}  {value.plan}":"未登录 ChatGPT";
+            account=value;querying=false;login.Enabled=proxy.Enabled;
+            profile.Text=value.error?"无法确认官方账号":value.signedIn?$"官方账号已登录 · {value.email}  {value.plan}":"未登录 ChatGPT";
             login.Text=value.error?"重新查询":value.signedIn?"退出登录":"登录 ChatGPT";
             if(official.Checked)RefreshMode();
         }
@@ -109,12 +128,20 @@ internal sealed class ProviderForm : Form
         Shown+=async (_,_)=>{var value=await Account.Read();if(!IsDisposed)ShowProfile(value);};
         login.Click+=async (_,_)=>{
             if(account.signedIn&&!Account.Confirm("退出本机 Codex 的 ChatGPT 账号？主对话模式不会改变。"))return;
-            login.Enabled=false;save.Enabled=false;proxy.Enabled=official.Enabled=false;
+            login.Enabled=save.Enabled=proxy.Enabled=official.Enabled=fetch.Enabled=native.Enabled=false;
+            bool loggingIn=!account.error&&!account.signedIn;
             var value=account.error?await Account.Read():account.signedIn?await Account.Read("logout"):Account.Login();
             if(IsDisposed)return;
-            proxy.Enabled=official.Enabled=true;ShowProfile(value);RefreshMode();
+            SignedInNow=loggingIn&&value.signedIn;
+            native.Enabled=proxy.Enabled=official.Enabled=true;ShowProfile(value);RefreshMode();
         };
-        void ResetList(){selectedKey="";model.Items.Clear();save.Enabled=false;}
+        void KeyHint(){
+            bool reusable=false;
+            if(saved?.Ready==true)try{reusable=Provider.Endpoint(url.Text)==saved.Url;}catch(UriFormatException){}
+            keyLabel.Text=reusable?"API Key  ·  留空沿用当前地址已保存的密钥":"API Key  ·  请填写此地址的密钥";
+        }
+        KeyHint();
+        void ResetList(){selectedKey="";model.Items.Clear();save.Enabled=false;KeyHint();}
         url.TextChanged+=(_,_)=>ResetList();key.TextChanged+=(_,_)=>ResetList();
         fetch.Click+=async (_,_)=>{
             ResetList();login.Enabled=proxy.Enabled=official.Enabled=fetch.Enabled=native.Enabled=url.Enabled=key.Enabled=false;
@@ -132,10 +159,13 @@ internal sealed class ProviderForm : Form
             catch(FormatException){note.Text="请填写有效的 API Key，切换地址后需重新填写。";}
             catch(HttpRequestException ex){note.Text=ex.StatusCode is {} s?$"获取模型失败（HTTP {(int)s}），请检查服务地址和密钥。":"网络或证书错误，无法获取模型。";}
             catch{note.Text="请求超时或模型列表格式不兼容。";}
-            finally{if(!IsDisposed)login.Enabled=proxy.Enabled=official.Enabled=fetch.Enabled=native.Enabled=url.Enabled=key.Enabled=true;}
+            finally{if(!IsDisposed){login.Enabled=!querying;proxy.Enabled=official.Enabled=fetch.Enabled=native.Enabled=url.Enabled=key.Enabled=true;}}
         };
         void Persist(Provider provider){
-            try{if(provider.TrySave(replaceUnreadable?null:saved?.Id??""))DialogResult=DialogResult.OK;else note.Text="配置已变化，请关闭后重试。";}
+            try{
+                if(!provider.TrySave(replaceUnreadable?null:saved?.Id??"")){note.Text="配置已变化，请关闭后重试。";return;}
+                SavedId=provider.Id;DialogResult=DialogResult.OK;
+            }
             catch{note.Text="无法加密保存连接，请检查当前用户的本地应用数据目录。";}
         }
         save.Click+=(_,_)=>{

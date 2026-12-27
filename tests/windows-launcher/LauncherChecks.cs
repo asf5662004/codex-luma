@@ -45,6 +45,7 @@ sealed partial class Launcher
                 using(var editor=new ProviderForm(fixture,false)){
                     editor.Show(this);await Until(()=>editor.Controls.OfType<Button>().Any(b=>b.Text=="退出登录"));
                     var choices=editor.Controls.OfType<RadioButton>().ToArray();
+                    Check(editor.Controls.OfType<Label>().Any(l=>l.Text.Contains("留空沿用")),"saved key hint");
                     Check(choices.Length==2&&choices.Single(c=>c.Checked).Text.Contains("API"),"login keeps provider");
                     Capture(editor,"launcher-account");choices.Single(c=>c.Text.Contains("ChatGPT")).PerformClick();
                     editor.Controls.OfType<Button>().Single(b=>b.Text=="取消").PerformClick();editor.Close();

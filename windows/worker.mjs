@@ -80,7 +80,7 @@ async function launch(id,official){
   }catch(e){throw new LaunchError(`本机端口分配失败（${code(e)}），请检查系统网络限制。`)}
   finally{if(server.listening)await new Promise(resolve=>server.close(resolve))}
   if(closing)return
-  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.close();clearInterval(timer);report('ready:桌面应用已退出。')}
+  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.close();clearInterval(timer);stopUsage?.();stopUsage=null;report('ready:桌面应用已退出。')}
   const args=['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port]
   const direct=async(file,env)=>{
     const proc=spawn(file,args,{stdio:'ignore',detached:true,windowsHide:false,env})
@@ -249,7 +249,7 @@ try{
   inspectDesktop()
   for await(const command of commands){
     if(closing)break
-    if(command==='inspect'&&!child){inspectDesktop();continue}
+    if(command==='inspect'){if(!child)inspectDesktop();continue}
     if(command==='refresh-account'){void session?.refreshProfile?.();continue}
     const request=/^start:([a-f0-9]{32})$/.exec(command)
     const official=/^start-chatgpt:([a-f0-9]{32})$/.exec(command)

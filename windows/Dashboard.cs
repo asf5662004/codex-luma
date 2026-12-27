@@ -12,8 +12,14 @@ sealed partial class Launcher
     LaunchAction primaryAction;
     bool CanAct=>start.Enabled&&!switching&&!managing&&!quitting;
     bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader";
-    static bool Dark=>!SystemInformation.HighContrast&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
-    static Color Ink(int rgb)=>Color.FromArgb(255,Color.FromArgb(rgb));
+    internal static bool Dark=>!SystemInformation.HighContrast&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
+    internal static Color Ink(int rgb)=>Color.FromArgb(255,Color.FromArgb(rgb));
+    internal static void PrimaryStyle(Button b){
+        b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.Cursor=Cursors.Hand;
+        b.BackColor=SystemInformation.HighContrast?SystemColors.Highlight:Ink(0x505ad4);
+        b.ForeColor=SystemInformation.HighContrast?SystemColors.HighlightText:Color.White;
+        b.FlatAppearance.MouseOverBackColor=Ink(0x414cc4);
+    }
     void BuildDashboard(){
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
         Font=new Font("Microsoft YaHei UI",9f);ClientSize=new Size(440,466);
@@ -50,9 +56,7 @@ sealed partial class Launcher
         }
         Row(100,"主对话",modeLabel);Row(128,"默认模型",modelLabel);Row(156,"官方账号",accountLabel);
         start.Text="正在检查…";start.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
-        start.FlatStyle=FlatStyle.Flat;start.FlatAppearance.BorderSize=0;start.Cursor=Cursors.Hand;
-        start.BackColor=high?SystemColors.Highlight:Ink(0x505ad4);start.ForeColor=high?SystemColors.HighlightText:Color.White;
-        start.FlatAppearance.MouseOverBackColor=Ink(0x414cc4);Put(this,start,24,300,392,50);
+        PrimaryStyle(start);Put(this,start,24,300,392,50);
         Caption(this,hint,"启动时自动加载 Luma 增强功能",12,355,416,24,9,false,true);hint.TextAlign=ContentAlignment.MiddleCenter;
         Link(provider,"账号与模型",78,384,138);Link(settings,"启动设置",226,384,136);
         var foot=new Label();Caption(this,foot,"关闭窗口后，Luma 将在系统托盘继续运行。",10,432,420,24,8.5f,false,true);foot.TextAlign=ContentAlignment.MiddleCenter;

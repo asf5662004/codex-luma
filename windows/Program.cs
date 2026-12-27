@@ -66,7 +66,9 @@ sealed partial class Launcher : Form
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
+        SuspendLayout();
         BuildDashboard();
+        ResumeLayout(true);
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开 Luma", null, (_,_) => Reveal());
         SetupHelper(menu);
@@ -77,10 +79,9 @@ sealed partial class Launcher : Form
         start.Enabled = provider.Enabled = false;
         worker = Engine("--run");
         start.Click += async (_,_) => await Primary();
-        provider.Click += async (_,_)=>{
+        provider.Click += (_,_)=>{
             if(!CanAct)return;
-            var before=savedRevision;
-            if(Configure(false)==DialogResult.OK&&managed&&savedRevision!=before&&Panel.AskRestart)await RestartDesktop();
+            Configure(false);
         };
         Activated+=(_,_)=>{if(CanAct)RenderState();};
         Shown += async (_,_) => {
@@ -121,14 +122,18 @@ sealed partial class Launcher : Form
     {
         managing=true;
         try{
-        Provider? saved=null;bool replaceUnreadable=false;
-        try {saved=Provider.Load();}
-        catch {
-            if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return DialogResult.Cancel;
-            replaceUnreadable=true;
-        }
-        using var form=new ProviderForm(saved,starting,replaceUnreadable:replaceUnreadable);
-        return form.ShowDialog(this);
+            Provider? saved=null;bool replaceUnreadable=false;
+            try {saved=Provider.Load();}
+            catch {
+                if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return DialogResult.Cancel;
+                replaceUnreadable=true;
+            }
+            using var form=new ProviderForm(saved,starting,replaceUnreadable:replaceUnreadable);
+            var before=savedRevision;
+            var result=form.ShowDialog(this);
+            if(!starting&&!switching&&managed&&Panel.AskRestart&&(form.SignedInNow||result==DialogResult.OK&&before!=form.SavedId))
+                BeginInvoke(new Action(async ()=>await RestartDesktop()));
+            return result;
         }finally{managing=false;RenderState();RefreshAccount();_ = LoadAccount();}
     }
     void Send(string action)

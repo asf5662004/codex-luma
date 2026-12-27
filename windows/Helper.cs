@@ -13,6 +13,7 @@ sealed partial class Launcher
     bool managed=>managedPid>0;
     int observed;
     string? desktop;
+    bool desktopPresent;
     readonly System.Windows.Forms.Timer monitor=new(){Interval=4000};
     void SetupHelper(ContextMenuStrip menu){
         try{options=JsonSerializer.Deserialize<Options>(File.ReadAllText(Preferences))??new();}catch{}
@@ -34,12 +35,19 @@ sealed partial class Launcher
         menu.Items.Add(new ToolStripSeparator());
         monitor.Tick+=async (_,_)=>{
             if(tray.Icon!=Brand.Tray)tray.Icon=Brand.Tray;
-            if(managing||managed||(!options.Watch&&phase!="external")||checking||switching||quitting||updating||!start.Enabled)return;
+            if(managing||managed||(!options.Watch&&!Visible&&phase!="external")||checking||switching||quitting||updating||!start.Enabled)return;
             checking=true;
             try{
                 using var target=await Desktop();
-                if(updating||managing)return;
-                if(target==null){observed=0;if(phase=="external")SendInspection();return;}
+                if(updating||managing||managed||switching||quitting||!start.Enabled)return;
+                if(target==null){
+                    observed=0;
+                    if(phase=="external"&&!desktopPresent)SendInspection();
+                    return;
+                }
+                if(phase!="external"){
+                    phase="external";detail="保存工作后，确认重启以加载增强。";RenderState();
+                }
                 if(target.Id==observed||target.MainWindowHandle==IntPtr.Zero)return;
                 observed=target.Id;
                 if(!managed&&!quitting&&options.Watch&&!switching&&start.Enabled)await RestartDesktop(target);
@@ -79,12 +87,19 @@ sealed partial class Launcher
             if(string.IsNullOrEmpty(line))return null;desktop=JsonSerializer.Deserialize<string>(line);
         }
         if(string.IsNullOrEmpty(desktop))return null;
-        Process? found=null;
+        Process? found=null;desktopPresent=false;bool ambiguous=false;
         foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(desktop))){
-            try{if(p.MainWindowHandle!=IntPtr.Zero&&string.Equals(p.MainModule?.FileName,desktop,StringComparison.OrdinalIgnoreCase)){
-                if(found!=null){found.Dispose();p.Dispose();return null;}found=p;continue;
-            }}catch{}p.Dispose();
+            try{
+                if(string.Equals(p.MainModule?.FileName,desktop,StringComparison.OrdinalIgnoreCase)){
+                    desktopPresent=true;
+                    if(p.MainWindowHandle!=IntPtr.Zero){
+                        if(found==null){found=p;continue;}
+                        ambiguous=true;
+                    }
+                }
+            }catch{}p.Dispose();
         }
+        if(ambiguous){found?.Dispose();return null;}
         return found;
     }
     async Task RestartDesktop(Process? detected=null){
@@ -96,13 +111,13 @@ sealed partial class Launcher
         try{
             using var app=detected??await Desktop();
             if(app==null||expected!=managedPid||(expected!=0&&app.Id!=expected)){
-                status.Text="无法确认唯一窗口。请从托盘打开客户端，或保存工作并完全退出后再试。";
+                MessageBox.Show(this,"无法确认唯一窗口。请从托盘打开客户端，或保存工作并完全退出后再试。","Codex Luma");
                 if(!managed)SendInspection();
                 return;
             }
             Reveal();
-            if(phase=="external"&&!configured&&Configure(false)!=DialogResult.OK)return;
-            if(phase=="external"&&!configured){status.Text="请先保存主对话配置，再重启。";return;}
+            if(!managed&&!configured&&Configure(false)!=DialogResult.OK)return;
+            if(!managed&&!configured){MessageBox.Show(this,"请先保存主对话配置，再重启。","Codex Luma");return;}
             if(MessageBox.Show(this,"现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。","Codex Luma",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                 status.Text="已保留当前窗口。稍后可从 Luma 托盘菜单重启。";return;
             }
@@ -128,7 +143,10 @@ sealed partial class Launcher
         }catch(OperationCanceledException){
             if(!quitting)MessageBox.Show(stage+"超时。请检查客户端是否有未处理的保存提示或仍在托盘运行。未强制结束进程。","Codex Luma");
         }catch(Exception ex){if(!quitting)MessageBox.Show($"{stage}失败（{ex.HResult:X8}）。已停止重启。","Codex Luma");}
-        finally{switching=false;if(!quitting&&start.Enabled)RenderState();}
+        finally{
+            switching=false;
+            if(!quitting&&start.Enabled){var feedback=status.Text;RenderState();status.Text=feedback;}
+        }
     }
     void RefreshAccount(){
         try{if(managed&&!quitting)worker.StandardInput.WriteLine("refresh-account");}catch(IOException){}
