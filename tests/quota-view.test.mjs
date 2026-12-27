@@ -1,0 +1,57 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {existsSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {pathToFileURL} from 'node:url'
+
+const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+test('单账号突出剩余额度，详情按账号和周期保留，异常和预测风险不折叠',{skip:!existsSync(chrome)},t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-quota-card-')),file=join(dir,'quota.html')
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const read=f=>readFileSync('theme/'+f,'utf8')
+  writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
+    ${read('quota-view.js')}
+    ${read('reset-calendar.js')}
+    const root=document.querySelector('#dock').attachShadow({mode:'open'})
+    root.innerHTML='<style>'+${JSON.stringify(read('panel.css'))}+'</style><section id="drawer"><div id="content"><article id="reset-calendar"></article></div></section>'
+    const $=s=>root.querySelector(s),page=$('article'),controller=new AbortController()
+    const now=+new Date(2026,11,27,22,32),at=h=>new Date(now+h*3600000).toISOString()
+    Date.now=()=>now
+    const weekly={type:'weekly',durationSeconds:604800,usedPercent:3,remainingPercent:97,elapsedPercent:8.64,resetAt:at(153.55),forecast:{status:'ample',projectedUsedPercent:34.87,hourlyPercent:.2075,recommendedDailyPercent:15.16}}
+    const account={id:'acct',name:'账号 13DA2A',plan:'Pro-20x',status:'available',windows:[weekly]}
+    const data={accounts:[account],updatedAt:at(0),pool:{total:1,available:1,exhausted:0,abnormal:0}}
+    const refresh=()=>$('#quota-refresh').click(),check=(v,k)=>{if(!v)throw Error(k)}
+    try{
+      const visible=mountResetCalendar(page,controller.signal)
+      page.connectQuota(f=>page.receiveQuota(f.id,{identity:'pool',data}));visible(true)
+      check(!$('.q-overview')&&$('#quota-time').textContent==='22:32 更新','单账号精简标题')
+      check($('.q-metric strong').textContent==='97%'&&$('.q-track').getAttribute('aria-valuenow')==='3'&&$('.q-track div').style.width==='3%'&&$('.q-track i').style.left==='8.64%','剩余额度与用量时间对比')
+      check($('.q-outlook').innerText.includes('重置时预计剩余 65.13%'),'收起后仍显示预测')
+      check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details summary').offsetHeight+1,'预测说明默认隐藏')
+      check($('.q-reset').textContent.includes('1 月 3 日 08:05 重置')&&$('.q-reset').textContent.includes('6 天 9 小时'),'跨年重置时间')
+      account.windows[0]={...weekly,forecast:{status:'unknown'},elapsedPercent:null};refresh()
+      check(!$('.q-outlook')&&!$('.q-track i')&&$('.q-track div').style.width==='3%'&&$('.q-verdict').innerText.includes('暂无法预测'),'样本不足时只显示可用的实际数据')
+      account.windows[0]={...weekly,usedPercent:48,remainingPercent:52,elapsedPercent:50,forecast:{status:'normal',projectedUsedPercent:96}};refresh()
+      check($('.q-window').dataset.risk==='normal'&&$('.q-outlook').innerText.includes('剩余 4%'),'正常用量预测')
+      account.windows[0]=weekly;refresh()
+      $('.q-details summary').focus();$('.q-details summary').click();refresh()
+      check($('.q-details').open&&root.activeElement===$('.q-details summary')&&$('.q-details').innerText.includes('15.16%'),'刷新后保留焦点和预测')
+      account.windows.unshift({...weekly,type:'five_hour',durationSeconds:18000,resetAt:at(2),forecast:{status:'fast',estimatedHoursLeft:1}})
+      account.status='abnormal';refresh()
+      check(!$('.q-details').open&&$('.q-window:nth-last-child(1) .q-details').open,'不同周期独立折叠')
+      check($('#quota-results').innerText.includes('账号异常')&&$('#quota-results').innerText.includes('预计提前'),'异常与提前耗尽直接可见')
+      for(const light of [true,false])for(const width of [320,350,406,560]){
+        root.host.toggleAttribute('data-light',light);$('#drawer').style.width=width+'px'
+        check($('#content').scrollWidth<=$('#content').clientWidth,'窄屏溢出 '+width)
+      }
+      data.accounts.push({...account,id:'other',name:'账号 02'});data.pool.total=2;refresh()
+      check($('.q-overview')&&root.querySelectorAll('.q-details[open]').length===1,'多账号独立详情')
+      visible(false);visible(true);check(!$('.q-details[open]'),'重新打开默认收起')
+      controller.abort();document.querySelector('output').textContent='pass'
+    }catch(e){document.querySelector('output').textContent=e.message}
+  </script>`)
+  const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+  assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+})
