@@ -90,7 +90,11 @@ sealed partial class Launcher : Form
             _ = LoadAccount();
             while (await worker.StandardOutput.ReadLineAsync() is string line) {
                 if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;workspace=0;continue;}
-                if(line=="ui:unmanaged"){managedPid=0;workspace=0;continue;}
+                if(line.StartsWith("ui:wake:")){
+                    if(line.StartsWith($"ui:wake:{wakeId}:"))wakeReply?.TrySetResult(line==$"ui:wake:{wakeId}:ok");
+                    continue;
+                }
+                if(line=="ui:unmanaged"){wakeReply?.TrySetResult(false);managedPid=0;workspace=0;continue;}
                 if(line=="ui:settings"){Settings();continue;}
                 if(line=="ui:update"){_ = CheckUpdates();continue;}
                 if(line=="ui:profile"){RenderState();_ = LoadAccount();continue;}

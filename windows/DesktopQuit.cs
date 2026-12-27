@@ -23,7 +23,7 @@ internal static class DesktopQuit
     static bool Owns(IntPtr window,int id)=>window!=IntPtr.Zero&&GetWindowThreadProcessId(window,out var pid)!=0&&pid==id&&IsWindowEnabled(window);
     delegate bool WindowCallback(IntPtr window,IntPtr context);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback,IntPtr context);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window,uint command);
     [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr window,int index);
 
@@ -54,7 +54,7 @@ internal static class DesktopQuit
         bool Valid()=>!cancelled()&&!app.HasExited&&Candidate(window,app.Id);
         if(!Valid())return FocusResult.Unavailable;
         if(IsIconic(window))ShowWindowAsync(window,9); // SW_RESTORE
-        else if(!IsWindowVisible(window))ShowWindowAsync(window,5); // SW_SHOW preserves maximized state
+
         for(int i=0;i<25&&Valid();i++){
             if(IsWindowVisible(window)&&!IsIconic(window)){
                 SetForegroundWindow(window);

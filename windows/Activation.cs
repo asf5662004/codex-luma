@@ -17,12 +17,13 @@ internal static class Activation
 
     public static int Run(string appId, string portText)
     {
+        ushort port=0;
         if (!Regex.IsMatch(appId, @"\AOpenAI\.Codex_[a-zA-Z0-9]{13}![a-zA-Z0-9.-]+\z", RegexOptions.IgnoreCase) ||
-            !ushort.TryParse(portText, out var port) || port < 1024) return 64;
+            (portText!="reopen" && (!ushort.TryParse(portText, out port) || port < 1024))) return 64;
         try {
             var manager = (IApplicationActivationManager)new Manager();
             int result = manager.ActivateApplication(appId,
-                $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}", 0, out var pid);
+                portText=="reopen" ? "" : $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}", 0, out var pid);
             if (result < 0) return result;
             if (pid == 0) return 1;
             Console.WriteLine(pid);

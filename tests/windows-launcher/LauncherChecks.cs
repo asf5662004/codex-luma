@@ -9,12 +9,20 @@ internal static class LauncherChecks
             using var form=new Form{Text="Luma workspace fixture"};
             using var tool=new Form{FormBorderStyle=FormBorderStyle.FixedToolWindow,Text="Helper"};
             using var second=new Form{Text="Another workspace"};
+            var signal=Path.Combine(AppContext.BaseDirectory,"engine","wake-"+Environment.ProcessId);
+            using var poll=new System.Windows.Forms.Timer{Interval=30};
+            poll.Tick+=(_,_)=>{
+                if(!File.Exists(signal))return;
+                File.Delete(signal);form.Opacity=1;form.Show();form.Activate();
+            };
+            poll.Start();
             form.Shown+=async (_,_)=>{
                 tool.Show();tool.Hide();
                 Console.WriteLine(form.Handle.ToInt64());
                 while(await Task.Run(()=>Console.ReadLine()) is string command){
                     if(command=="exit"){form.Close();return;}
-                    if(command=="hide")form.Hide();
+                    if(command=="hide"){form.Hide();form.Opacity=0;}
+                    if(command=="painted"){Console.WriteLine(form.Visible&&form.Opacity==1?"done":"blank");continue;}
                     if(command=="minimize")form.WindowState=FormWindowState.Minimized;
                     if(command=="second"){second.Show();second.Hide();}
                     Console.WriteLine("done");
@@ -28,11 +36,21 @@ internal static class LauncherChecks
         var engine=Path.Combine(AppContext.BaseDirectory,"engine");Directory.CreateDirectory(engine);
         File.Copy(args[0],Path.Combine(engine,"node.exe"),true);
         File.WriteAllText(Path.Combine(engine,"worker.mjs"),"""
+            import {existsSync,writeFileSync} from 'node:fs'
             import {createInterface} from 'node:readline'
             if(process.argv[2]==='--account-read')console.log('{"signedIn":true,"plan":"Pro"}')
             else {
                 console.log('ready:已检测到 ChatGPT 桌面入口。')
+                let wakes=0
                 for await(const line of createInterface({input:process.stdin})){
+                    if(line.startsWith('wake:')){
+                        const [,pid,id]=line.split(':'),file='wake-'+pid
+                        if(++wakes===1){console.log('ui:wake:'+id+':failed');continue}
+                        writeFileSync(file,'')
+                        while(existsSync(file))await new Promise(r=>setTimeout(r,40))
+                        await new Promise(r=>setTimeout(r,100))
+                        console.log('ui:wake:'+id+':ok')
+                    }
                     if(line==='restore')console.log('restored:已恢复原界面。')
                     if(/^start:[a-f0-9]{32}$/.test(line))console.log('ui:managed:42\nenabled:已检测到 Codex 工作区，增强已启用。')
                 }
@@ -86,6 +104,8 @@ sealed partial class Launcher
                     await Command("hide");target.Refresh();
                     Check(target.MainWindowHandle==0,"tray hides MainWindowHandle");
                     workspace=0;await Primary();target.Refresh();
+                    Check(target.MainWindowHandle==0&&status.Text.Contains("托盘"),"failed activation never exposes transparent frame");
+                    await Primary();target.Refresh();await Command("painted");
                     Check(target.MainWindowHandle==original&&managedPid==target.Id,"restore hidden window with original handle and PID");
                     Check(status.Text==detail||status.Text.Contains("任务栏"),"foreground or visible fallback");
                     Console.WriteLine("Focus result: "+status.Text);
@@ -95,6 +115,7 @@ sealed partial class Launcher
                     Check(DesktopQuit.FindWindow(target.Id,0)==0,"refuse ambiguous hidden windows");
                     Check(DesktopQuit.FindWindow(target.Id,original)==original,"prefer previously verified workspace");
                     await Primary();target.Refresh();
+                    await Command("painted");
                     Check(target.MainWindowHandle==original&&Provider.Load()?.Id==fixture.Id,"repeat wake keeps session and route");
                     await target.StandardInput.WriteLineAsync("exit");await target.WaitForExitAsync();
                     var reopen=Primary();await Task.Delay(100);managedPid=0;phase="ready";RenderState();
