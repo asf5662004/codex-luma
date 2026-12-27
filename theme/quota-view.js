@@ -38,14 +38,29 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const title=()=>{$('#quota-title').textContent=sourceLabel[source]}
   title()
   const compactDuration=ms=>ms>=24*hour?Math.floor(ms/(24*hour))+' 天 '+Math.floor(ms/hour)%24+' 小时':duration(ms)
-  function drawWindow(account,w,caption,open){
-    const box=node('div',null,'q-window'),reset=Date.parse(w.resetAt),left=reset-now()
-    const usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
+  function outlook(account,w){
+    const reset=Date.parse(w.resetAt),left=reset-now(),usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
     const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-usedAt>15*60000
-    const f=w.forecast||{},remaining=w.remainingPercent
-    const risk=outdated?'unknown':remaining===0?'exhausted':Number.isFinite(remaining)&&left>0&&Object.hasOwn(labels,f.status)?f.status:'unknown'
+    const f=w.forecast||{},used=w.usedPercent,elapsed=w.elapsedPercent,remaining=w.remainingPercent
+    const result={reset,left,outdated,risk:'unknown'}
+    if(outdated)return result
+    if(remaining===0||f.status==='exhausted')return {...result,risk:'exhausted'}
+    if(!Number.isFinite(remaining)||!(left>0)||!Object.hasOwn(labels,f.status)||f.status==='unknown')return result
+    const estimate=Number.isFinite(f.estimatedHoursLeft)?(Number.isFinite(usedAt)?usedAt:now())+hour*f.estimatedHoursLeft:null
+    // Personal subscriptions already account for local refill history. Pool rates use a shorter sample.
+    if(source!=='proxy')return {...result,risk:f.status,projected:f.projectedUsedPercent,exhaust:estimate,rate:f.hourlyPercent}
+    if(!Number.isFinite(used)||!(elapsed>0&&elapsed<100)||!(w.durationSeconds>0))return result
+    const projected=100*used/elapsed
+    const risk=projected<80?'ample':projected<=100?'normal':projected<=125?'fast':'insufficient'
+    const rate=projected*3600/w.durationSeconds
+    const exhaust=projected>100?reset-w.durationSeconds*1000*(1-elapsed/used):null
+    const recent=estimate&&estimate<reset&&(!exhaust||estimate<exhaust-60000)?estimate:null
+    return {...result,risk,projected,exhaust,rate,recent}
+  }
+  function drawWindow(account,w,caption,open){
+    const box=node('div',null,'q-window'),f=w.forecast||{},remaining=w.remainingPercent
+    const {reset,left,outdated,risk,projected,exhaust,rate,recent}=outlook(account,w)
     const predict=risk!=='unknown'&&risk!=='exhausted'
-    const exhaust=predict&&Number.isFinite(f.estimatedHoursLeft)?(Number.isFinite(usedAt)?usedAt:now())+hour*f.estimatedHoursLeft:null
     const early=exhaust&&exhaust<reset
     box.dataset.risk=risk
     const heading=node('div',null,'rc-row q-heading')
@@ -64,14 +79,20 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       }
       box.append(bar,row('已用 '+pct(used),Number.isFinite(elapsed)?'周期已过 '+pct(elapsed):'','q-scale'))
     }
+    const basis=source==='proxy'?'按周期均速，':''
     if(early){
-      box.append(node('div',exhaust<=now()?'预计已耗尽，请刷新确认':'预计提前 '+compactDuration(reset-exhaust)+' 耗尽','q-outlook'))
-      if(plan>now()&&plan<reset&&exhaust>now())box.append(node('p',exhaust<plan?'预计在全局预告时间前耗尽。':'若全局重置按时覆盖此账号，预计可用到那时。'))
+      box.append(node('div',exhaust<=now()?'预计已耗尽，请刷新确认':basis+'预计提前 '+compactDuration(reset-exhaust)+' 耗尽','q-outlook'))
     }else if(predict){
-      const projected=f.projectedUsedPercent
       const text=Number.isFinite(projected)&&projected<=100?'重置时预计剩余 '+pct(100-projected):
         (projected>100||risk==='fast'||risk==='insufficient')?'预计在重置前耗尽':'预计可用到重置'
-      box.append(node('div',text,'q-outlook'))
+      box.append(node('div',basis+text,'q-outlook'))
+    }
+    if(recent)box.append(node('p',recent<=now()?'近期消耗偏快，请刷新确认剩余额度。':
+      '近期消耗偏快，若持续此速度，预计提前 '+compactDuration(reset-recent)+' 耗尽。','rc-wait'))
+    const first=recent||exhaust
+    if(plan>now()&&plan<reset&&first>now()&&first<reset){
+      const pace=recent?'按近期速度，':''
+      box.append(node('p',pace+(first<plan?'预计在全局预告时间前耗尽。':'若全局重置按时覆盖此账号，预计可用到那时。')))
     }
     if(reset){
       const date=new Date(reset)
@@ -84,12 +105,15 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(Number.isFinite(used)&&Number.isFinite(elapsed))details.append(node('p','色条表示已用额度，竖线表示周期已过时间。'))
     if(predict){
       const short=w.durationSeconds<=86400,unit=short?'小时':'天',limit=short?f.recommendedHourlyPercent:f.recommendedDailyPercent
-      if(Number.isFinite(f.hourlyPercent))details.append(row('平均每'+unit+'消耗 ',pct(f.hourlyPercent*(short?1:24))))
+      const factor=short?1:24
+      if(Number.isFinite(rate))details.append(row((source==='proxy'?'本周期':'')+'平均每'+unit+'消耗 ',pct(rate*factor)))
+      if(source==='proxy'&&Number.isFinite(f.hourlyPercent))details.append(row('近期每'+unit+'消耗 ',pct(f.hourlyPercent*factor)))
       if(Number.isFinite(limit))details.append(row('建议每'+unit+'不超过 ',pct(limit)))
       if(early)details.append(row('预计耗尽时间 ',display(exhaust)))
+      if(recent)details.append(row('按近期速度耗尽 ',display(recent)))
     }
     const shared=source==='proxy'?'用量包含所有共享成员。'+(current.accounts.length>1?'平均剩余按同套餐、同周期分别计算。':''):''
-    if(shared||predict)details.append(node('p',shared+(predict?'预测按当前消耗速度估算。':'')))
+    if(shared||predict)details.append(node('p',shared+(predict?(source==='proxy'?'主预测按本周期平均消耗速度估算。':'预测按当前消耗速度估算。'):'')))
     box.append(details)
     return box
   }
@@ -102,7 +126,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(source==='proxy'&&accounts.length>1){
       const overview=node('div',null,'q-overview')
       overview.append(row('共 '+p.total+' 个账号',p.available+' 可用 · '+p.exhausted+' 耗尽 · '+p.abnormal+' 异常'))
-      const risks=accounts.filter(a=>!a.stale&&a.status==='available'&&a.windows.some(w=>!w.stale&&['fast','insufficient'].includes(w.forecast?.status))).length
+      const risks=accounts.filter(a=>!a.stale&&a.status==='available'&&a.windows.some(w=>['fast','insufficient'].includes(outlook(a,w).risk))).length
       if(p.unknown||p.disabled)overview.append(node('p',`${p.unknown||0} 状态未知 · ${p.disabled||0} 已停用`))
       if(!stale&&risks)overview.append(node('div',`${risks} 个可用账号可能在周期重置前耗尽`,'rc-wait'))
       for(const g of p.groups||[])overview.append(row([g.plan,typeLabel(g.type),g.count+' 个账号'].join(' · '),'平均剩余 '+pct(g.remainingPercent)))
