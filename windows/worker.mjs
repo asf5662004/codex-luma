@@ -161,7 +161,7 @@ async function mount(c){
   if(state==='登录前设置')return 'login'
   if(state!=='仅阅读增强'&&!state.startsWith('Codex Luma '))return 'pending'
   const {attachPanel}=await import('./panel.mjs')
-  await attachPanel(c,route?.id,undefined,route?.official)
+  await attachPanel(c,route?.id,undefined,route?.official,routeReady)
   await c.evaluate(reader+'("ensure")')
   return c.evaluate(verifySurface)
 }

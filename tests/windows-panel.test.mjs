@@ -105,6 +105,33 @@ test('较早的账号查询不得覆盖后完成的设备码登录',async()=>{
   release({profile:{signedIn:false}});await stale;assert.equal(form.account.signedIn,true)
 })
 
+test('Windows 运行诊断核对进程与启动副本，只向本机助手传递版本进行测试',async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const previous=process.env.CODEX_HOME,dir=mkdtempSync(join(tmpdir(),'win-diagnostic-'))
+  process.env.CODEX_HOME=dir
+  t.after(()=>{if(previous===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=previous;rmSync(dir,{recursive:true,force:true})})
+  const {c,invoke,form,state,results}=fixture()
+  state.mainMode='proxy'
+  let verified=true,active={...state},tests=0
+  await attachPanel(c,'A',async data=>{
+    if(data.kind==='diagnose')return {saved:state,active}
+    if(data.kind==='diagnoseTest'){tests++;assert.deepEqual(data,{kind:'diagnoseTest',version:'A'});return {tested:true}}
+    return invoke(data)
+  },false,()=>verified)
+  const check=async(kind='diagnose')=>{
+    await form.send({kind,id:results.length+1,version:'A',url:'https://ignored.invalid',key:'ignored'})
+    return results.at(-1)[1].diagnostic
+  }
+  assert.ok((await check()).canTest);assert.equal(tests,0)
+  assert.match((await check('diagnoseTest')).connection,/正常/);assert.equal(tests,1)
+  verified=false;assert.equal((await check()).running,'未确认')
+  verified=true;active.version='B';assert.equal((await check()).running,'未确认')
+  active.version='A';state.version='B';state.model='new'
+  const changed=await check();assert.match(changed.running,/main/);assert.match(changed.saved,/new/);assert.equal(changed.canTest,false)
+})
+
 test('Windows 日历绑定从公开时间线读取，不向账号助手转发',async t=>{
   const {c,calls,nodes,invoke}=fixture()
   const page=nodes['reset-calendar']

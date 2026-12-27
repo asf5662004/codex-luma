@@ -158,6 +158,28 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(el('#provider-save').disabled&&!el('#provider-probe').disabled&&form.querySelector('#provider-refresh').offsetWidth,'未修改时禁用保存，可直接测试')
       const view=form.querySelector('#provider-view'),copy=form.querySelector('#provider-copy')
       const press=button=>button.onclick({isTrusted:true})
+      {
+        const diagnostics=el('#diagnose'),test=el('#diagnostic-test'),copy=el('#diagnostic-copy')
+        press(diagnostics)
+        check(action.kind==='diagnose'&&!('key' in action)&&diagnostics.disabled,'诊断只提交本地检查动作')
+        const data={running:'https://example.org/v1 · b',saved:'https://example.org/v1 · b',consistency:'一致',global:'未发现冲突',canTest:true,report:'配置一致'}
+        form.receive(action.id,{diagnostic:data})
+        check(!el('#diagnostic').hidden&&el('#diagnostic-running').textContent===data.running&&!test.disabled,'诊断结果')
+        const old=window.confirm
+        window.confirm=()=>false;press(test);check(action.kind==='diagnose','取消不产生计费请求')
+        window.confirm=()=>true;press(test);window.confirm=old
+        check(action.kind==='diagnoseTest'&&!('url' in action)&&test.disabled,'仅测试保存版本')
+        form.receive(action.id,{diagnostic:{...data,connection:'连接正常'}})
+        let text
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>{text=v}}})
+        await press(copy);check(text==='配置一致\\n连接 连接正常','只复制脱敏报告')
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error()}}})
+        await press(copy);check(el('#diagnostic-status').textContent.includes('复制失败'),'剪贴板失败')
+        delete navigator.clipboard
+        press(el('#diagnostic-refresh'));form.receive(action.id,{diagnostic:{...data,canTest:false,consistency:'不一致'}})
+        check(test.disabled&&!el('#diagnostic-connection').textContent.includes('连接正常'),'更新后撤销旧测试结果')
+        press(diagnostics);check(el('#diagnostic').hidden,'收起诊断')
+      }
       const selectModel=value=>{el('#provider-model').value=value;el('#provider-model').onchange()}
       selectModel('a');check(!el('#provider-save').disabled,'修改后可以保存')
       el('#provider-cancel').click();check(el('#provider-model').value==='b'&&el('#provider-save').disabled,'账号取消修改')

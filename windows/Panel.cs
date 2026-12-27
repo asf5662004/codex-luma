@@ -41,6 +41,10 @@ internal static class Panel
         }
         if(kind=="profile")return new {profile=await Account.Read()};
         var saved=Provider.Load()??new Provider("","","","");
+        if(kind=="diagnose"){
+            var active=Provider.Load(active:true);
+            return new {saved=State(saved),active=active==null?null:State(active)};
+        }
         if(kind=="state")return new {state=State(saved)};
         if(kind=="quota"){
             if(!saved.Ready||Field("version")!=saved.Id)return new {code="changed"};
@@ -94,6 +98,10 @@ internal static class Panel
             return new {state=State(next),restart=true,notice="已保存主对话模式，重启桌面客户端后生效。"};
         }
         var model=Field("model");
+        if(kind=="diagnoseTest"){
+            if(!saved.Ready||saved.Official)return new {error="主对话未使用第三方 API。"};
+            kind="test";model=saved.Model;
+        }
         var url=saved.Url;var key=saved.Key;
         if(kind is "list" or "save" or "probe"){
             url=Provider.Endpoint(Field("url"));key=Field("key");

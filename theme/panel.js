@@ -107,12 +107,25 @@
               <p id="account-hint" hidden></p>
             </div>
           </div>
-          <h3>主对话模式</h3>
+          <div class="title"><h3>主对话模式</h3><button class="link" id="diagnose" aria-expanded="false" aria-controls="diagnostic" disabled>运行诊断</button></div>
           <div id="main-modes" role="radiogroup" aria-label="主对话模式">
             <button role="radio" aria-checked="false" id="mode-chatgpt" disabled>ChatGPT 账号</button>
             <button role="radio" aria-checked="false" id="mode-proxy" disabled>第三方 API</button>
           </div>
           <p id="dev-route"></p>
+          <div id="diagnostic" hidden>
+            <div class="title"><strong>运行诊断</strong><button class="link" id="diagnostic-refresh">重新检查</button></div>
+            <dl>
+              <dt>当前运行</dt><dd id="diagnostic-running"></dd>
+              <dt>已保存</dt><dd id="diagnostic-saved"></dd>
+              <dt>配置一致性</dt><dd id="diagnostic-consistency"></dd>
+              <dt>全局配置</dt><dd id="diagnostic-global"></dd>
+              <dt>连接测试</dt><dd id="diagnostic-connection"></dd>
+            </dl>
+            <p>仅核对主对话启动配置和 config.toml。单条请求、上游转发与计费归属无法确认。</p>
+            <div class="actions"><button id="diagnostic-test">测试当前连接</button><button id="diagnostic-copy">复制脱敏报告</button></div>
+            <p role="status" id="diagnostic-status"></p>
+          </div>
           <div id="mode-confirm" hidden>
             <p id="mode-message"></p>
             <div class="actions"><button id="mode-cancel">取消</button><button class="primary" id="mode-apply">确认切换</button></div>
@@ -262,8 +275,45 @@
     accountHint.textContent=hint
     accountHint.hidden=false
   }
+  const diagnostic=$('#diagnostic'),diagnose=$('#diagnose'),testRoute=$('#diagnostic-test'),copyReport=$('#diagnostic-copy')
+  const diagnosticStatus=$('#diagnostic-status')
+  let lastDiagnostic
+  function hideDiagnostic(){
+    diagnostic.hidden=true
+    lastDiagnostic=null
+    diagnose.setAttribute('aria-expanded','false')
+    diagnose.textContent='运行诊断'
+  }
+  function showDiagnostic(data){
+    lastDiagnostic=data
+    diagnostic.hidden=false
+    diagnose.setAttribute('aria-expanded','true')
+    diagnose.textContent='收起诊断'
+    for(const key of ['running','saved','consistency','global'])$('#diagnostic-'+key).textContent=data[key]
+    $('#diagnostic-connection').textContent=data.connection||(data.canTest?'未测试':'仅在第三方主对话配置一致时可测')
+    diagnosticStatus.textContent=''
+  }
+  diagnose.onclick=e=>{
+    if(!e.isTrusted||busy)return
+    if(diagnostic.hidden)request('diagnose');else hideDiagnostic()
+  }
+  $('#diagnostic-refresh').onclick=e=>{if(e.isTrusted)request('diagnose')}
+  testRoute.onclick=e=>{
+    if(e.isTrusted&&!testRoute.disabled&&confirm('向当前第三方 API 发送固定测试文本，可能产生费用。继续吗？'))request('diagnoseTest')
+  }
+  copyReport.onclick=async e=>{
+    const data=lastDiagnostic
+    if(!e.isTrusted||!data||busy)return
+    try{
+      await navigator.clipboard.writeText(data.report+'\n连接 '+(data.connection||'未测试'))
+      if(data===lastDiagnostic)diagnosticStatus.textContent='已复制，报告不含地址、模型名和密钥。'
+    }catch{if(data===lastDiagnostic)diagnosticStatus.textContent='复制失败，请检查剪贴板权限。'}
+  }
   function controls(){
     const changed=dirty(),status=$('#provider-dirty')
+    diagnose.disabled=busy
+    $('#diagnostic-refresh').disabled=copyReport.disabled=busy
+    testRoute.disabled=busy||!lastDiagnostic?.canTest
     status.textContent=changed?'有未保存的修改':notice.textContent?'':initial.saved?'配置已保存':'尚未配置第三方 API'
     status.className=changed?'dirty':''
     $('#provider-cancel').disabled=busy||!changed
@@ -306,6 +356,7 @@
     editing=false
   }
   function loadSettings(){
+    hideDiagnostic()
     resetKey()
     url.value=initial.url
     const imports=(initial.imports||[]).filter(r=>r.id!==initial.selectedId)
@@ -325,6 +376,8 @@
     clearTimeout(delay)
     dismiss()
     busy=true;requestKind=kind
+    if(kind==='diagnose')diagnose.textContent='检查中…'
+    if(kind==='diagnoseTest')testRoute.textContent='测试中…'
     if(kind==='probe')$('#provider-probe').textContent='测试中…'
     if(kind==='save')submit.textContent='保存中…'
     if(kind==='list')refresh.textContent='获取中…'
@@ -348,6 +401,7 @@
     delay=setTimeout(()=>request('list'),550)
   }
   function leaveForm(){
+    hideDiagnostic()
     dismiss()
     if(!initial)return
     clearTimeout(delay)
@@ -385,6 +439,16 @@
     $('#provider-probe').textContent='测试连接'
     submit.textContent='保存配置'
     refresh.textContent='刷新列表'
+    if(requestKind==='diagnose'||requestKind==='diagnoseTest'){
+      testRoute.textContent='测试当前连接'
+      hideDiagnostic()
+      if(!form.hidden&&!$('#drawer').hidden){
+        if(result.diagnostic)showDiagnostic(result.diagnostic)
+        else{notice.textContent=result.error||'诊断失败，请重试。';notice.className='provider-error'}
+      }
+      controls()
+      return
+    }
     if(result.revealed){
       if(revealing&&reusable()&&!form.hidden&&!$('#drawer').hidden){
         secret.type='text'

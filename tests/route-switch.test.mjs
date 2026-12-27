@@ -47,7 +47,7 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
  writeFileSync(config,source)
  writeFileSync(join(root,'.env'),'LUMA_CLIPROXY_KEY=unrelated-old-key\n')
  const {routeForm,selectRoute,markLoaded}=await import('../scripts/route-profiles.mjs')
- const {launchOptions,runningRoute,routeLabel}=await import('../scripts/dev-route.mjs')
+ const {launchOptions,runningRoute,routeLabel,devPanel}=await import('../scripts/dev-route.mjs')
  const state=()=>routeForm(root)
  const request=(action,form={})=>new Promise((ok,no)=>{
    const p=spawn(process.execPath,['scripts/launcher-account.mjs'],{env:{...process.env,HOME:root,NODE_EXTRA_CA_CERTS:cert}})
@@ -98,7 +98,13 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
      const completed=await done
      return completed.turn.status
    }
-   return {id:running?.id,turn,label,rpc,stop:async()=>{const done=once(p,'close');p.kill();await done;servers.delete(p)}}
+   async function diagnostic(){
+     let reply
+     const c={evaluate:async source=>{reply=JSON.parse(source.match(/receive\(1,(.*)\)/)[1])}}
+     await devPanel(p.pid,()=>c).action('diagnose',{id:1,version:state().version})
+     return reply.diagnostic
+   }
+   return {id:running?.id,turn,label,rpc,diagnostic,stop:async()=>{const done=once(p,'close');p.kill();await done;servers.delete(p)}}
  }
  const plain=await launch('openai',true)
  const clean=(await plain.rpc('config/read',{includeLayers:false})).config
@@ -106,6 +112,7 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
  assert.ok(!clean.model_providers?.custom)
  await plain.stop()
  const a=await launch('A')
+ assert.ok((await a.diagnostic()).canTest)
  assert.equal(await a.turn(),'completed')
  writeFileSync(config,updated)
  assert.equal((await request('state')).ready,true)
@@ -117,6 +124,9 @@ test('外部配置启动、稍后重启、切换供应商和恢复使用真实 C
  assert.equal(state().selectedId,a.id)
  failB=false
  assert.equal((await request('save',edit)).saved,true)
+ const pendingRoute=await a.diagnostic()
+ assert.ok(pendingRoute.running.includes(base+'/A')&&pendingRoute.saved.includes(base+'/B'))
+ assert.equal(pendingRoute.canTest,false)
  assert.match(a.label(),/当前默认 API：.*\/A .*下次启动：.*\/B /)
  assert.equal(await a.turn(),'completed')
  assert.match((await request('save',edit)).error,/配置已变化/)

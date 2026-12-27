@@ -1,3 +1,4 @@
+import {homedir} from 'node:os'
 import {existsSync} from 'node:fs'
 import {execFile} from 'node:child_process'
 import {join} from 'node:path'
@@ -23,10 +24,10 @@ function install(name,token,state){
   const form=find('provider-form'),writing=find('writing')
   if(!form?.connect||!writing?.connectAssistant||typeof window[name]!=='function')return 'waiting'
   const send=(channel,payload)=>window[name](token+'/'+channel+'/'+JSON.stringify(payload))
-  find('startup-group').hidden=false
-  find('startup').onclick=e=>{if(e.isTrusted)send('control',{kind:'settings'})}
   find('reset-calendar')?.connectQuota?.(form=>send('control',{kind:'quota',form}))
   find('reset-calendar')?.connect?.(id=>send('control',{kind:'calendar',id}))
+  find('startup-group').hidden=false
+  find('startup').onclick=e=>{if(e.isTrusted)send('control',{kind:'settings'})}
   find('check-update').onclick=e=>{if(e.isTrusted)send('control',{kind:'update'})}
   find('startup-note').textContent='管理 Windows 托盘助手、登录启动与加载方式。'
   find('layout-note').textContent='拖动面板左边缘改变宽度。Alt+Shift+P 开关面板，Esc 收起。'
@@ -84,7 +85,7 @@ function install(name,token,state){
   form.binding=name
   return 'connected'
 }
-export async function attachPanel(c,activeId='',request=invoke,official=false){
+export async function attachPanel(c,activeId='',request=invoke,official=false,verified=()=>false){
   const root=`document.getElementById('cp-dock')?.shadowRoot`
   // The existing workspace monitor calls this every 3.5 s. Never start a CLI per tick.
   if(c.panelName&&await c.evaluate(`(()=>{
@@ -130,11 +131,25 @@ export async function attachPanel(c,activeId='',request=invoke,official=false){
     }
     if(ai?!/^[0-9a-f-]{36}$/.test(String(id))||typeof id!=='string':!Number.isSafeInteger(id))return
     if(ai&&kind==='cancel'){jobs.get(id)?.abort();return}
-    if(!(ai?['test','optimize']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
+    if(!(ai?['test','optimize']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy','diagnose','diagnoseTest']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
     const controller=new AbortController();jobs.set(id,controller)
     try{
       let result
-      try{result=await request(data,controller.signal)}catch{result={error:'本地服务未响应，请检查连接后重试。'}}
+      try{
+        if(kind==='diagnose'||kind==='diagnoseTest'){
+          const {runDiagnostic}=await import(existsSync(join(import.meta.dirname,'scripts/diagnostics.mjs'))?'./scripts/diagnostics.mjs':'../scripts/diagnostics.mjs')
+          const snapshot=async()=>{
+            const {saved,active}=await request({kind:'diagnose'},controller.signal)
+            if(!saved)throw Error('state')
+            const valid=activeId&&active?.version===activeId&&verified()&&active.mainMode===(official?'chatgpt':'proxy')
+            return {saved:{...saved,selectedId:saved.version},running:valid?{id:official?'chatgpt':activeId,url:active.url,model:active.model}:null}
+          }
+          result=await runDiagnostic(data,process.env.CODEX_HOME||join(homedir(),'.codex'),snapshot,async()=>{
+            const reply=await request({kind:'diagnoseTest',version:data.version},controller.signal)
+            if(!reply.tested)throw Error(reply.error||'probe')
+          })
+        }else result=await request(data,controller.signal)
+      }catch{result={error:'本地服务未响应，请检查连接后重试。'}}
       if(controller.signal.aborted||c.closed)return
       if(result.profile)profileRevision++
       if(result.state)result.state=decorate(result.state)

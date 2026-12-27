@@ -3,6 +3,7 @@ import {accessSync,constants} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {routeForm as settings,revision,selectRoute,chatGPTAccount,chatGPTProfile} from './route-profiles.mjs'
+import {runDiagnostic} from './diagnostics.mjs'
 import {configure} from './provider-settings.mjs'
 import {installed,resource} from '../paths.mjs'
 import {mountQuotaGuard,sanitizeRateLimit} from './quota-guard.mjs'
@@ -161,7 +162,13 @@ export function devPanel(pid,current){
     const tested=kind==='probe'?settings():null
     const testId=tested&&tested.version===form.version&&!form.key&&form.url===tested.url&&form.model===tested.model?tested.selectedId:null
     try{
-      if(kind==='login'){
+      if(kind==='diagnose'||kind==='diagnoseTest'){
+        const snapshot=()=>({saved:settings(),running:runningRoute(pid)})
+        await reply(await runDiagnostic({...form,kind},home,snapshot,()=>{
+          const {url,model}=settings()
+          return configure('probe',{version:form.version,mode:'proxy',url,model,key:''})
+        }))
+      }else if(kind==='login'){
         openLauncher(form.restart?'--login':'--login-later')
         await reply({notice:'请在 Luma 窗口查看设备码并完成授权。'})
       }else if(kind==='logout'){

@@ -82,11 +82,11 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
     if(account&&typeof event.payload==='string'&&event.payload.startsWith(token+'/provider/')&&event.payload.length<8192){
       let form
       try{form=JSON.parse(event.payload.slice(token.length+10))}catch{return}
-      if(!form||!['login','logout','list','save','copy','reveal','reload','restore','adopt','chatgpt','proxy','probe'].includes(form.kind)||!Number.isSafeInteger(form.id))return
+      if(!form||!['login','logout','list','save','copy','reveal','reload','restore','adopt','chatgpt','proxy','probe','diagnose','diagnoseTest'].includes(form.kind)||!Number.isSafeInteger(form.id))return
       const {kind,id,mode,url,key,model}=form
       if(['list','save','probe'].includes(kind)&&(mode!=='proxy'||![url,key,model].every(v=>typeof v==='string')))return
       if(['copy','reveal'].includes(kind)&&(typeof url!=='string'||typeof key!=='string'))return
-      if(['save','restore','adopt','chatgpt','proxy','probe'].includes(kind)&&typeof form.version!=='string')return
+      if(['save','restore','adopt','chatgpt','proxy','probe','diagnoseTest'].includes(kind)&&typeof form.version!=='string')return
       account(kind,{id,mode,url,key,model,importId:typeof form.importId==='string'?form.importId:undefined,version:form.version,restart:form.restart===true})
     }
     if(settings&&event.payload===token+'/settings')settings()
