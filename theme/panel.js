@@ -12,7 +12,7 @@
   const range=(key,label,min,max,suffix='')=>`<label>${label}<input type="range" min="${min}" max="${max}" name="${key}"><output data-unit="${suffix}"></output></label>`
   const select=(key,label,entries)=>`<label>${label}<select name="${key}">${Object.entries(entries).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>`
   const glyph=`<svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#4659c9"/><path d="m8 11 5 5-5 5m8 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 5Q22 10 26 11Q22 12 21 17Q20 12 16 11Q20 10 21 5" fill="#adfff6"/></svg>`
-  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手'}
+  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手',calendar:'重置日历'}
   root.innerHTML=`<style>${css}</style>
     <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
@@ -141,7 +141,7 @@
             <p id="dev-gate"></p>
           </details>
         </article>
-        ${setup?'':'<article hidden id="writing" data-page="assistant"></article>'}
+        ${setup?'':'<article hidden id="writing" data-page="assistant"></article><article hidden id="reset-calendar" data-page="calendar"></article>'}
       </div>
       <div class="config-bar" id="account-bar" hidden>
         <p id="provider-dirty" role="status"></p><p id="dev-notice" role="status"></p>
@@ -575,6 +575,7 @@
     return false
   }
   const scrollPositions=new Map()
+  const calendar=setup?null:mountResetCalendar($('#reset-calendar'),signal)
   function tab(id){
     if(!Object.hasOwn(tabs,id)||id!==$('article:not([hidden])')?.dataset.page&&!canLeave(()=>tab(id)))return false
     $('#account-bar').hidden=id!=='account'
@@ -585,7 +586,8 @@
     all('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===id))
     nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2
     all('article').forEach(page=>page.hidden=page.dataset.page!==id)
-    $('#saved').hidden=$('#reset').hidden=id==='account'||id==='assistant'
+    $('#saved').hidden=$('#reset').hidden=id==='account'||id==='assistant'||id==='calendar'
+    calendar?.(id==='calendar'&&!$('#drawer').hidden)
     if(form.hidden)leaveForm();else maybeLoad()
     content.scrollTop=scrollPositions.get(id)||0
     return true
@@ -595,6 +597,7 @@
     const page=$('article:not([hidden])').dataset.page
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
     $('#drawer').hidden=!show
+    calendar?.(show&&page==='calendar')
     if(show)$('#content').scrollTop=scrollPositions.get(page)||0
     if(show)maybeLoad();else leaveForm()
     fallback.hidden=show||entry.isConnected

@@ -100,3 +100,14 @@ test('较早的账号查询不得覆盖后完成的设备码登录',async()=>{
   const stale=c.refreshProfile();await form.send({id:1,kind:'login',version:'A'})
   release({profile:{signedIn:false}});await stale;assert.equal(form.account.signedIn,true)
 })
+
+test('Windows 日历绑定从公开时间线读取，不向账号助手转发',async t=>{
+  const {c,calls,nodes,invoke}=fixture()
+  const page=nodes['reset-calendar']
+  let send,result
+  page.connect=fn=>send=fn
+  page.receive=(id,data)=>result=data
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({events:[{id:'r1',kind:'reset',at:'2026-12-01T00:00:00Z',quote:'reset',state:'confirmed'}]})}))
+  await attachPanel(c,'A',invoke);await send(randomUUID())
+  assert.equal(result.stats.total,1);assert.equal(calls.length,1)
+})

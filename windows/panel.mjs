@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs'
 import {execFile} from 'node:child_process'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
@@ -24,6 +25,7 @@ function install(name,token,state){
   const send=(channel,payload)=>window[name](token+'/'+channel+'/'+JSON.stringify(payload))
   find('startup-group').hidden=false
   find('startup').onclick=e=>{if(e.isTrusted)send('control',{kind:'settings'})}
+  find('reset-calendar')?.connect?.(id=>send('control',{kind:'calendar',id}))
   find('check-update').onclick=e=>{if(e.isTrusted)send('control',{kind:'update'})}
   const group=find('startup-group')
   if(group.querySelector?.('p'))group.querySelector('p').textContent='管理 Windows 托盘助手、登录启动与加载方式。'
@@ -109,6 +111,10 @@ export async function attachPanel(c,activeId='',request=invoke,official=false){
     try{data=JSON.parse(event.payload.slice(token.length+channel.length+2))}catch{return}
     const {id,kind}=data??{},ai=channel==='assistant'
     if(channel==='control'){
+      if(kind==='calendar'){
+        const {sendCalendar}=await import(existsSync(join(import.meta.dirname,'theme/reset-calendar.mjs'))?'./theme/reset-calendar.mjs':'../theme/reset-calendar.mjs')
+        return sendCalendar(c,id)
+      }
       if(['settings','update'].includes(kind))console.log('ui:'+kind)
       if(kind==='restartPreference'&&typeof data.enabled==='boolean'){
         const origin=c.onBinding

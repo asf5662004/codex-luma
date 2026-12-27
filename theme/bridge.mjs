@@ -1,4 +1,5 @@
 // Codex Luma integration, 2026-12-15. GPL-3.0-only.
+import {sendCalendar} from './reset-calendar.mjs'
 import {installed} from '../paths.mjs'
 import {readFileSync} from 'node:fs'
 const status=`(()=>{
@@ -43,6 +44,7 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
   const assistant=assistantService()
   connection.onBinding=event=>{
     if(event.name!==name)return
+    if(typeof event.payload==='string'&&event.payload.startsWith(token+'/calendar/'))return sendCalendar(connection,event.payload.slice(token.length+10))
     if(typeof event.payload==='string'&&event.payload.startsWith(token+'/assistant/')&&event.payload.length<260000){
       let form
       try{form=JSON.parse(event.payload.slice(token.length+11))}catch{return}
@@ -101,6 +103,7 @@ export function showUpgrade(connection,message,busy,update=null){
     }
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    if(typeof request==='function')root.querySelector('#reset-calendar')?.connect?.(id=>request(token+'/calendar/'+id))
     const writing=root.querySelector('#writing')
     if(typeof request==='function')writing?.connectAssistant?.(form=>request(token+'/assistant/'+JSON.stringify(form)))
     const checkBtn=root.querySelector('#check-update')

@@ -25,6 +25,7 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
       <section data-thread-composer-backdrop><textarea>草稿</textarea></section>
     </div></main><output></output><script>
     ${read('thread-width.js')}
+    ${read('reset-calendar.js')}
     const mount=${read('panel.js')}
     ;(async()=>{
       const $=s=>document.querySelector(s),check=(v,name)=>{if(!v)throw Error(name)}

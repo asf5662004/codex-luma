@@ -22,7 +22,7 @@ mkdir -p "$contents"/{MacOS,Frameworks} "$engine/theme" dist/standalone/Enhanced
 node theme/rebuild.mjs
 cp trial.mjs session.mjs paths.mjs control.mjs connection.mjs runtime.mjs reader.js verify.js package.json LICENSE "$engine/"
 cp launcher/installed-upgrade.mjs "$engine/upgrade.mjs"
-cp theme/{visual.js,bridge.mjs,usage.mjs,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md} "$engine/theme/"
+cp theme/{visual.js,bridge.mjs,reset-calendar.mjs,usage.mjs,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md} "$engine/theme/"
 mkdir -p "$engine/scripts"
 cp scripts/{assistant-model.mjs,activity.mjs,launcher-account.mjs,dev-route.mjs,quota-guard.mjs,update-check.mjs,model-sort.mjs,providers.mjs,route-migration.mjs,route-profiles.mjs,provider-settings.mjs,skydive.mjs,voice-relay.mjs,managed-codex,dev-login.command,dev-logout.command} "$engine/scripts/"
 cp -R scripts/toml "$engine/scripts/"
