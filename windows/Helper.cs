@@ -105,6 +105,20 @@ sealed partial class Launcher
         if(ambiguous){found?.Dispose();return null;}
         return found;
     }
+    record DesktopState(string exe,string appId,int[] pids);
+    async Task<DesktopState?> InspectRunning(){
+        using var p=Engine("--desktop-state");
+        var line=await p.StandardOutput.ReadLineAsync();
+        return string.IsNullOrEmpty(line)?null:JsonSerializer.Deserialize<DesktopState>(line);
+    }
+    static Process? SingleDesktop(DesktopState state){
+        if(state.pids.Length!=1)return null;
+        var app=Process.GetProcessById(state.pids[0]);
+        try{
+            if(string.Equals(app.MainModule?.FileName,state.exe,StringComparison.OrdinalIgnoreCase))return app;
+        }catch{app.Dispose();throw;}
+        app.Dispose();return null;
+    }
     async Task RestartDesktop(Process? detected=null){
         if(!CanAct)return;
         switching=true;
@@ -112,10 +126,18 @@ sealed partial class Launcher
         var expected=managedPid;
         string stage="核对客户端窗口";
         try{
-            using var app=detected??await Desktop();
-            if(app==null||expected!=managedPid||(expected!=0&&app.Id!=expected)){
-                MessageBox.Show(this,"无法确认唯一窗口。请从托盘打开客户端，或保存工作并完全退出后再试。","Codex Luma");
-                if(!managed)SendInspection();
+            var state=await InspectRunning();
+            if(quitting||expected!=managedPid)return;
+            if(state==null){status.Text="未能核对商店客户端，请稍后重试。";return;}
+            desktop=state.exe;
+            if(state.pids.Length==0&&expected==0){
+                phase="ready";detail="客户端已退出。";RenderState();
+                if(detected==null){switching=false;Send("start");}
+                return;
+            }
+            using var app=SingleDesktop(state);
+            if(app==null||(expected!=0&&app.Id!=expected)||(detected!=null&&detected.Id!=app.Id)){
+                status.Text="客户端进程已变化或存在多个实例，未执行重启。请保存工作并完全退出后重试。";
                 return;
             }
             Reveal();
@@ -126,7 +148,15 @@ sealed partial class Launcher
             }
             stage="请求退出";start.Text="正在重启…";
             if(quitting||managedPid!=expected||app.HasExited)return;
-            var sent=await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
+            if(app.MainWindowHandle==IntPtr.Zero){
+                stage="恢复后台客户端";status.Text="正在恢复后台客户端，等待正常退出…";
+                if(Activation.Run(state.appId,"reopen")!=0){status.Text="无法恢复后台窗口，请从客户端托盘菜单选择退出。";return;}
+                for(int i=0;i<50&&!quitting&&!app.HasExited&&app.MainWindowHandle==IntPtr.Zero;i++){
+                    await Task.Delay(100);app.Refresh();
+                }
+            }
+            if(quitting||managedPid!=expected)return;
+            var sent=!app.HasExited&&await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
             if(quitting)return;
             stage="等待客户端退出";
             status.Text=sent?"已请求退出，请处理客户端的保存提示。退出后将自动加载 Luma。":"未能确认退出快捷键，请在客户端菜单选择退出。60 秒内退出后将自动重启。";

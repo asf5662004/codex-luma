@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {verify,owner,expectClient,resolvePackage} from '../windows/runtime.mjs'
+import {verify,owner,expectClient,resolvePackage,processQuery} from '../windows/runtime.mjs'
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
 
@@ -16,10 +16,40 @@ const pkg={count:1,status:'Ok',family,files,processes:[],apps:[
   {exe:'app/ChatGPT.exe',id:'Skydive',parameters:'--open-skydive'},
   {exe:'app/resources/codex-command-runner.exe',id:'CodexCoreCommandRunner'}]}
 
+test('Windows 退出时仅剩辅助进程不阻止重开，保留隐藏主进程及多实例保护',()=>{
+  const rows=[{path:files.ChatGPT,pid:7,helper:true},{path:files.Codex,pid:9,helper:false}]
+  assert.deepEqual(resolvePackage({...pkg,processes:rows}).pids,[])
+  rows.push({path:files.ChatGPT.toLowerCase(),pid:10,helper:false})
+  assert.deepEqual(resolvePackage({...pkg,processes:rows}).pids,[10])
+  rows.push({path:files.ChatGPT,pid:11,helper:false})
+  assert.deepEqual(resolvePackage({...pkg,processes:rows}).pids,[10,11])
+})
+
+if(process.platform==='win32')test('真实 Windows 进程查询排除同路径的 Electron 辅助进程',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'luma-pids-'))
+  const exe=join(root,'ChatGPT.exe')
+  copyFileSync(process.execPath,exe)
+  const children=[[],['--type=renderer']].map(args=>spawn(exe,['-e','setInterval(()=>{},1000)','--',...args],{stdio:'ignore'}))
+  t.after(async()=>{
+    for(const child of children)if(child.exitCode===null&&child.signalCode===null){
+      const done=once(child,'close');child.kill();await done
+    }
+    rmSync(root,{force:true,recursive:true,maxRetries:5})
+  })
+  await Promise.all(children.map(child=>once(child,'spawn')))
+  const script=`$ErrorActionPreference='Stop';$files=@{ChatGPT=$env:LUMA_TEST_EXE}
+  ${processQuery}
+  ConvertTo-Json -InputObject $processes -Compress`
+  const rows=JSON.parse(execFileSync('powershell.exe',['-NoProfile','-Command',script],{encoding:'utf8',env:{...process.env,LUMA_TEST_EXE:exe}}))
+  assert.equal(rows.length,2)
+  assert.equal(rows.find(row=>row.pid===children[0].pid).helper,false)
+  assert.equal(rows.find(row=>row.pid===children[1].pid).helper,true)
+})
+
 test('Windows 26.1218.6710.0 主入口是 ChatGPT，不启动同路径 Skydive 或 Codex.exe',()=>{
-  assert.deepEqual(resolvePackage(pkg),{name:'ChatGPT',appId:entry,exe:files.ChatGPT,running:false})
-  assert.equal(resolvePackage({...pkg,processes:[files.ChatGPT.toLowerCase()]}).running,true)
-  assert.equal(resolvePackage({...pkg,processes:[files.Codex,'C:\\Temp\\ChatGPT.exe']}).running,false)
+  assert.deepEqual(resolvePackage(pkg),{name:'ChatGPT',appId:entry,exe:files.ChatGPT,pids:[],running:false})
+  assert.equal(resolvePackage({...pkg,processes:[{path:files.ChatGPT.toLowerCase(),pid:7}]}).running,true)
+  assert.equal(resolvePackage({...pkg,processes:[{path:files.Codex,pid:8},{path:'C:\\Temp\\ChatGPT.exe',pid:9}]}).running,false)
   assert.throws(()=>resolvePackage({...pkg,files:{Codex:files.Codex}}),/缺少清单指定的 ChatGPT/)
 })
 
@@ -79,11 +109,11 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
     export const discover=()=>{if(++checks<3)throw Error('未找到匹配的桌面启动入口');return {name:'ChatGPT',exe:'ChatGPT.exe',appId:'store!App',running:checks===3}},
       activate=(id,port)=>{if(id==='store!App'&&port==='reopen')return 99;if(id!=='store!App'||!Number(port))throw Error();
         if(++activations===1)throw Object.assign(Error(),{code:'ETIMEDOUT'});
-        if(activations===2)throw Object.assign(Error('private path'),{status:-2147024891});return 42},
-      expectClient=({exe})=>{if(exe!=='ChatGPT.exe')throw Error()},confirmServer=()=>false,windowVisible=()=>true,owner=()=>42,verify=()=>{}`)
+        if(activations===2)throw Object.assign(Error('private path'),{status:-2147024891});return process.pid},
+      expectClient=({exe})=>{if(exe!=='ChatGPT.exe')throw Error()},confirmServer=()=>false,windowVisible=()=>true,owner=()=>process.pid,verify=()=>{}`)
   put('connection.mjs',`import {appendFileSync} from 'node:fs'
     import {probe,verifySurface} from './surface.mjs'
-    let frames=0;export async function connect(){return {evaluate:async s=>s==='document.visibilityState'?'visible':s.includes('requestAnimationFrame')?(++frames===1?'hidden':'codex'):s===probe?'codex':s===verifySurface?'enabled':s==='remove'?'removed':s.endsWith('("off")')?'已恢复原样':'ok',
+    const frames=['hidden',...Array(20).fill('login'),'login','enabled'];export async function connect(){return {evaluate:async s=>s==='document.visibilityState'?'visible':s.includes('requestAnimationFrame')&&s.includes(verifySurface)?frames.shift():s===probe?'codex':s===verifySurface?'enabled':s==='remove'?'removed':s.endsWith('("off")')?'已恢复原样':'ok',
       close(){this.closed=true;appendFileSync('closed','1')}}}`)
   put('theme/bridge.mjs',`export const ensureVisual=async()=>'Codex Luma dark',removeVisual='remove'`)
   put('theme/usage.mjs',`export const monitorUsage=()=>()=>{}`)
@@ -92,7 +122,7 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
   const done=once(p,'close'),lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   assert.match((await lines.next()).value,/未找到匹配/)
   for(const [action,message] of [['start-native',/未找到匹配/],['start-native',/^external:ChatGPT 已在运行/],
-    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],['wake:41:1',/^ui:wake:1:failed$/],['wake:42:2',/^ui:wake:2:failed$/],['wake:42:3',/^ui:wake:3:ok$/],['restore',/^restored:已恢复/],['start-native',/已启用/]]){
+    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],[`wake:${p.pid+1}:1`,/^ui:wake:1:failed$/],[`wake:${p.pid}:2`,/^ui:wake:2:failed$/],[`wake:${p.pid}:3`,/^ui:wake:3:failed$/],[`wake:${p.pid}:4`,/^ui:wake:4:ok$/],['restore',/^restored:已恢复/],['start-native',/已启用/]]){
     p.stdin.write(action+'\n')
     if(message.source==='已启用')assert.match((await lines.next()).value,/^progress:ChatGPT 窗口已打开/)
     assert.match((await lines.next()).value,message)

@@ -68,7 +68,7 @@ internal static class DesktopQuit
     }
     public static async Task<bool> Request(Process app,Func<bool> cancelled){
         app.Refresh();var window=app.MainWindowHandle;
-        if(!Owns(window,app.Id)||cancelled())return false;
+        if(!Owns(window,app.Id)||FindWindow(app.Id,0)!=window||cancelled())return false;
         if(IsIconic(window))ShowWindowAsync(window,9);
         SetForegroundWindow(window);
         Input[] quit=[Key(0x11),Key(0x51),Key(0x51,true),Key(0x11,true)];

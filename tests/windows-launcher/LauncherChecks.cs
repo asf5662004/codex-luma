@@ -73,6 +73,9 @@ sealed partial class Launcher
         }
         Shown+=async (_,_)=>{
             try{
+                Check(Activation.Arguments("reopen")=="codex://launch","tray targets Codex primary window without opening ChatGPT or a new thread");
+                Check(Activation.Arguments("41234")=="--remote-debugging-address=127.0.0.1 --remote-debugging-port=41234","cold launch keeps loopback port");
+                Check(Activation.Arguments("")==null&&Activation.Arguments("codex://threads/new")==null,"no empty or arbitrary activation");
                 await Until(()=>CanAct&&accountLabel.Text.Contains("Pro"));
                 Check(start.Text=="配置并启动"&&AcceptButton==start,"first run");
                 var fixture=new Provider(Guid.NewGuid().ToString("N"),"https://example.invalid/v1","dummy","demo-model");
@@ -103,6 +106,10 @@ sealed partial class Launcher
                     desktop=Environment.ProcessPath;managedPid=target.Id;
                     await Command("hide");target.Refresh();
                     Check(target.MainWindowHandle==0,"tray hides MainWindowHandle");
+                    using(var hidden=SingleDesktop(new DesktopState(desktop!,"test",[target.Id])))
+                        Check(hidden?.Id==target.Id,"restart finds the hidden desktop process without a visible handle");
+                    Check(SingleDesktop(new DesktopState(desktop!,"test",[]))==null&&SingleDesktop(new DesktopState(desktop!,"test",[target.Id,Environment.ProcessId]))==null,"no restart target when absent or ambiguous");
+                    Check(LauncherState.Resolve("recovery",true,true,false).Action==LaunchAction.Restart,"login fallback requires confirmed restart");
                     workspace=0;await Primary();target.Refresh();
                     Check(target.MainWindowHandle==0&&status.Text.Contains("托盘"),"failed activation never exposes transparent frame");
                     await Primary();target.Refresh();await Command("painted");
