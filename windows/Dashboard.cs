@@ -8,9 +8,10 @@ sealed partial class Launcher
     readonly System.Windows.Forms.Panel card=new();
     readonly ContextMenuStrip optionsMenu=new();
     string phase="ready",detail="",savedRevision="";
-    bool pending,configured;
+    bool pending,configured,opening;
+    IntPtr workspace;
     LaunchAction primaryAction;
-    bool CanAct=>start.Enabled&&!switching&&!managing&&!quitting;
+    bool CanAct=>!opening&&start.Enabled&&!switching&&!managing&&!quitting;
     bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader";
     internal static bool Dark=>!SystemInformation.HighContrast&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
     internal static Color Ink(int rgb)=>Color.FromArgb(255,Color.FromArgb(rgb));
@@ -102,12 +103,42 @@ sealed partial class Launcher
     async Task Primary(){
         if(!CanAct)return;
         RenderState();
-        if(primaryAction==LaunchAction.Open){
-            try{using var app=await Desktop();if(app!=null&&app.Id==managedPid&&await DesktopQuit.Focus(app))return;}catch{}
-            status.Text="未能激活窗口，请从任务栏或系统托盘打开 Codex。";return;
-        }
+        if(primaryAction==LaunchAction.Open){await OpenWorkspace();return;}
         if(primaryAction==LaunchAction.Restart){await RestartDesktop();return;}
         Send("start");
+    }
+    async Task OpenWorkspace(){
+        int pid=managedPid;
+        bool Stale()=>quitting||IsDisposed||managedPid!=pid||primaryAction!=LaunchAction.Open;
+        bool exited=false;
+        opening=true;
+        try{
+            var path=await DesktopPath();
+            if(!Stale()){
+                using var app=Process.GetProcessById(pid);
+                if(string.IsNullOrEmpty(path)||!string.Equals(app.MainModule?.FileName,path,StringComparison.OrdinalIgnoreCase)){
+                    status.Text="无法确认原客户端身份，请从 Codex 托盘图标打开。";return;
+                }
+                workspace=DesktopQuit.FindWindow(pid,workspace);
+                var result=await DesktopQuit.Focus(app,workspace,Stale);
+                exited=app.HasExited;
+                if(!Stale())status.Text=result switch{
+                    DesktopQuit.FocusResult.Foreground=>detail,
+                    DesktopQuit.FocusResult.Visible=>"窗口已显示，请从任务栏切换到 Codex。",
+                    _=>"未确认唯一可用窗口，请从 Codex 托盘图标打开。"
+                };
+            }
+        }catch(ArgumentException){exited=true;}
+        catch{if(!Stale())status.Text="无法恢复窗口，请从 Codex 托盘图标打开。";}
+        finally{opening=false;}
+        // Only the worker's exit notification permits a new launch.
+        if(exited&&!Stale()){
+            status.Text="客户端已退出，正在等待启动状态更新。";
+            opening=true;
+            try{for(int i=0;i<25&&!quitting&&!IsDisposed&&managedPid==pid;i++)await Task.Delay(80);}
+            finally{opening=false;}
+        }
+        if(!quitting&&!IsDisposed&&!managed&&phase=="ready"&&CanAct)Send("start");
     }
     async Task Diagnostics(){
         try{

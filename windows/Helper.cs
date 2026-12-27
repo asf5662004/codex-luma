@@ -81,14 +81,17 @@ sealed partial class Launcher
             SaveOptions(new(watch.Checked,ask.Checked));
         }catch{MessageBox.Show("无法更新当前用户的登录启动项。请检查权限。");}
     }
-    async Task<Process?> Desktop(){
+    async Task<string?> DesktopPath(){
         if(desktop==null){
             using var p=Engine("--desktop");var line=await p.StandardOutput.ReadLineAsync();
             if(string.IsNullOrEmpty(line))return null;desktop=JsonSerializer.Deserialize<string>(line);
         }
-        if(string.IsNullOrEmpty(desktop))return null;
+        return desktop;
+    }
+    async Task<Process?> Desktop(){
+        if(string.IsNullOrEmpty(await DesktopPath()))return null;
         Process? found=null;desktopPresent=false;bool ambiguous=false;
-        foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(desktop))){
+        foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(desktop!))){
             try{
                 if(string.Equals(p.MainModule?.FileName,desktop,StringComparison.OrdinalIgnoreCase)){
                     desktopPresent=true;
@@ -103,7 +106,7 @@ sealed partial class Launcher
         return found;
     }
     async Task RestartDesktop(Process? detected=null){
-        if(switching||quitting||managing||!start.Enabled)return;
+        if(!CanAct)return;
         switching=true;
         start.Text="正在核对窗口…";
         var expected=managedPid;
