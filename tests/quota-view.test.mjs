@@ -26,12 +26,37 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
     const refresh=()=>$('#quota-refresh').click(),check=(v,k)=>{if(!v)throw Error(k)}
     try{
       const visible=mountResetCalendar(page,controller.signal)
+      let plans=[]
+      page.connect(id=>page.receive(id,{history:[],plans}))
       page.connectQuota(f=>page.receiveQuota(f.id,{identity:'pool',data}));visible(true)
       check(!$('.q-overview')&&$('#quota-time').textContent==='22:32 更新','单账号精简标题')
       check($('.q-metric strong').textContent==='97%'&&$('.q-track').getAttribute('aria-valuenow')==='3'&&$('.q-track div').style.width==='3%'&&$('.q-track i').style.left==='8.64%','剩余额度与用量时间对比')
-      check($('.q-outlook').innerText.includes('重置时预计剩余 65.13%'),'收起后仍显示预测')
+      check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
       check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details summary').offsetHeight+1,'预测说明默认隐藏')
       check($('.q-reset').textContent.includes('1 月 3 日 08:05 重置')&&$('.q-reset').textContent.includes('6 天 9 小时'),'跨年重置时间')
+      const burst={...weekly,usedPercent:5,remainingPercent:95,elapsedPercent:9.34,resetAt:at(152.31),forecast:{status:'insufficient',estimatedHoursLeft:55.1,hourlyPercent:1.7241,projectedUsedPercent:267.6}}
+      plans=[{id:'p',at:+new Date(at(24)),posted:now,pending:true,qualifier:'前'}];$('#rc-refresh').click()
+      account.windows[0]=burst;refresh()
+      check($('.q-window').dataset.risk==='ample'&&$('.q-outlook').textContent.includes('按周期均速，重置时预计剩余 46.47%'),'周均速度决定主结论')
+      check($('.q-events .q-depletion').textContent.includes('按近期速度耗尽')&&$('.q-details').textContent.includes('7.65%')&&$('.q-details').textContent.includes('41.38%'),'近期速度单独提示')
+      const position=selector=>parseFloat($('.q-track '+selector).style.left)
+      check(Math.abs(position('.q-plan')-23.625)<0.01&&Math.abs(position('.q-depletion')-42.137)<0.01,'两处标记按时间定位')
+      check($('.q-events .q-plan').textContent.includes('12/28 22:32前')&&!$('.q-window').textContent.includes('若全局重置')&&!$('.q-window').textContent.includes('近期消耗偏快'),'预告图例替代条件提示')
+      plans=[{...plans[0],at:+new Date(at(55.1))}];$('#rc-refresh').click()
+      check($('.q-track .q-plan').getBoundingClientRect().bottom<$('.q-track .q-depletion').getBoundingClientRect().top,'同时发生时上下分开')
+      plans=[{...plans[0],at:+new Date(at(180))}];$('#rc-refresh').click()
+      check(!$('.q-plan')&&$('.q-depletion'),'周期外预告不显示')
+      data.accounts.push({...account,id:'second'});data.pool.total=2;refresh()
+      check(!$('.q-overview .rc-wait'),'多账号汇总不把短时高峰当作周期不足')
+      data.accounts.pop();data.pool.total=1
+      account.windows[0]={...burst,forecast:{status:'ample',estimatedHoursLeft:298.14}};refresh()
+      check(!$('.q-events .q-depletion')&&$('.q-outlook').textContent.includes('46.47%'),'近期恢复正常')
+      account.windows[0]={...burst,elapsedPercent:0};refresh()
+      check(!$('.q-outlook')&&!$('.q-events .q-depletion'),'零周期进度不外推')
+      account.windows[0]={...burst,remainingPercent:0,usedPercent:100};refresh()
+      check($('.q-window').dataset.risk==='exhausted'&&!$('.q-outlook')&&!$('.q-events .q-depletion'),'耗尽优先')
+      account.windows[0]={...burst,usedPercent:72,remainingPercent:28,elapsedPercent:50,resetAt:at(84),forecast:{status:'ample',estimatedHoursLeft:200}};refresh()
+      check($('.q-window').dataset.risk==='insufficient'&&$('.q-outlook').textContent.includes('提前 2 天 3 小时')&&$('.q-events .q-depletion').textContent.includes('预计耗尽'),'周期不足不会因近期放缓消失')
       account.windows[0]={...weekly,forecast:{status:'unknown'},elapsedPercent:null};refresh()
       check(!$('.q-outlook')&&!$('.q-track i')&&$('.q-track div').style.width==='3%'&&$('.q-verdict').innerText.includes('暂无法预测'),'样本不足时只显示可用的实际数据')
       account.windows[0]={...weekly,usedPercent:48,remainingPercent:52,elapsedPercent:50,forecast:{status:'normal',projectedUsedPercent:96}};refresh()
@@ -42,7 +67,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       account.windows.unshift({...weekly,type:'five_hour',durationSeconds:18000,resetAt:at(2),forecast:{status:'fast',estimatedHoursLeft:1}})
       account.status='abnormal';refresh()
       check(!$('.q-details').open&&$('.q-window:nth-last-child(1) .q-details').open,'不同周期独立折叠')
-      check($('#quota-results').innerText.includes('账号异常')&&$('#quota-results').innerText.includes('预计提前'),'异常与提前耗尽直接可见')
+      check($('#quota-results').innerText.includes('账号异常')&&$('#quota-results').innerText.includes('按近期速度耗尽'),'异常与提前耗尽直接可见')
       for(const light of [true,false])for(const width of [320,350,406,560]){
         root.host.toggleAttribute('data-light',light);$('#drawer').style.width=width+'px'
         check($('#content').scrollWidth<=$('#content').clientWidth,'窄屏溢出 '+width)
