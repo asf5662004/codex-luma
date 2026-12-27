@@ -12,7 +12,7 @@ import {connect} from './connection.mjs'
 import {ensureVisual,removeVisual} from './theme/bridge.mjs'
 import {monitorUsage} from './theme/usage.mjs'
 
-if(process.argv[2]==='--desktop-state'){try{const {exe,pids}=discover();writeFileSync(1,JSON.stringify({exe,pids}))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
+if(process.argv[2]==='--desktop-state'){try{const {exe,pids,hidden,windowless}=discover({windows:true});writeFileSync(1,JSON.stringify({exe,pids,hidden,windowless}))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
 if(process.argv[2]==='--desktop'){try{writeFileSync(1,JSON.stringify(discover().exe))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
 if(process.argv[2]==='--voice'){await import('./voice.mjs');await new Promise(()=>{})}
 if(/^--account-(read|login|logout)$/.test(process.argv[2])){await (await import('./account.mjs')).run(process.argv[2].slice(10));process.exit(process.exitCode??0)}
@@ -43,7 +43,7 @@ const commands=createInterface({input:process.stdin})
 commands.on('close',()=>{closing=true})
 process.stdout.on('error',()=>commands.close())
 class LaunchError extends Error {}
-class AlreadyRunning extends LaunchError {}
+const hiddenMessage='hidden:检测到隐藏窗口。若托盘有 Codex，请从那里打开或退出。否则请重新检测。'
 function code(e){
   if(/^[A-Z][A-Z0-9_]{1,30}$/.test(e.code))return e.code
   if(Number.isInteger(e.status))return '0x'+(e.status>>>0).toString(16).toUpperCase()
@@ -66,13 +66,21 @@ function routeReady(){
 const unconfirmed=()=>route?.official?'未确认官方账号服务已加载，增强未启用。':'未确认第三方 API 已加载，增强未启用。请完全退出客户端，检查商店启动权限及模型配置。'
 async function launch(id,official){
   let app
-  try{app=discover({runtime:!!id})}catch(e){throw new LaunchError(e.message)}
+  try{
+    app=discover({runtime:!!id,windows:true})
+    if(!app.running&&app.windowless){
+      // Allow an in-progress startup to create its first window before deciding.
+      await wait(1000)
+      app=discover({runtime:!!id,windows:true})
+    }
+  }catch(e){throw new LaunchError(e.message)}
+  if(app.hidden)throw new LaunchError(hiddenMessage)
   const {exe,appId,running}=app
   if(official){
     const profile=await (await import('./account.mjs')).account('read',app.cli).catch(()=>null)
     if(!profile?.signedIn)throw new LaunchError('无法确认官方账号，请在「账号与模型」登录或选择第三方 API。未自动切换。')
   }
-  if(running)throw new AlreadyRunning(`${app.name} 已在运行。请保存工作，确认重启后加载增强。`)
+  if(running)throw new LaunchError(`external:${app.name} 已在运行。请保存工作，确认重启后加载增强。`)
   const server=createServer()
   try{
     server.listen(0,'127.0.0.1')
@@ -241,8 +249,8 @@ async function start(id='',official=false){
 }
 function inspectDesktop(){
   try{
-    const app=discover()
-    report(app.running?`external:${app.name} 已运行，请保存工作，确认重启后加载增强。`:`ready:已检测到 ${app.name} 桌面入口。`)
+    const app=discover({windows:true})
+    report(app.hidden?hiddenMessage:app.running?`external:${app.name} 已运行，请保存工作，确认重启后加载增强。`:`ready:已检测到 ${app.name} 桌面入口。`)
   }
   catch(e){report(e.message)}
 }
@@ -257,6 +265,6 @@ try{
     const native=command==='start-native'
     if(!request&&!official&&!native&&command!=='restore'){report('启动指令无效。');continue}
     try{report(official?await start(official[1],true):native?await start():request?await start(request[1]):'restored:'+await restore())}
-    catch(e){report(e instanceof AlreadyRunning?'external:'+e.message:e instanceof LaunchError?e.message:`${request||official||native?'启动增强':'恢复界面'}失败（${code(e)}）。`)}
+    catch(e){report(e instanceof LaunchError?e.message:`${request||official||native?'启动增强':'恢复界面'}失败（${code(e)}）。`)}
   }
 }finally{await restore().catch(()=>{})}

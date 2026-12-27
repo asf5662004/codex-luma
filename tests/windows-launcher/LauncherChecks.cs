@@ -4,6 +4,7 @@ internal static class LauncherChecks
 {
     [STAThread]
     static int Main(string[] args){
+        if(args is ["--headless-fixture"]){Console.WriteLine("ready");Console.ReadLine();return 0;}
         if(args is ["--window-fixture"]){
             ApplicationConfiguration.Initialize();
             using var form=new Form{Text="Luma workspace fixture"};
@@ -32,9 +33,11 @@ internal static class LauncherChecks
         File.WriteAllText(Path.Combine(engine,"worker.mjs"),"""
             import {createInterface} from 'node:readline'
             if(process.argv[2]==='--account-read')console.log('{"signedIn":true,"plan":"Pro"}')
+            else if(process.argv[2]==='--desktop-state')console.log(JSON.stringify({exe:process.execPath,pids:[],hidden:false,windowless:1}))
             else {
                 console.log('ready:已检测到 ChatGPT 桌面入口。')
                 for await(const line of createInterface({input:process.stdin})){
+                    if(line==='inspect')console.log('ready:已检测到 ChatGPT 桌面入口。')
                     if(line==='restore')console.log('restored:已恢复原界面。')
                     if(/^start:[a-f0-9]{32}$/.test(line))console.log('ui:managed:42\nenabled:已检测到 Codex 工作区，增强已启用。')
                 }
@@ -82,9 +85,19 @@ sealed partial class Launcher
                     editor.Controls.OfType<Button>().Single(b=>b.Text=="取消").PerformClick();editor.Close();
                     Check(Provider.Load()?.Official==false,"cancel keeps provider");
                 }
-                phase="ready";RenderState();File.Copy(Path.Combine(Provider.Folder,"connection.dat"),Path.Combine(Provider.Folder,"active.dat"));
-                start.PerformClick();Check(!start.Enabled,"double launch blocked");await Until(()=>CanRestore);
+                phase="hidden";RenderState();start.PerformClick();await Until(()=>phase=="ready");
+                Check(start.Text=="启动 Codex"&&!status.Text.Contains("60 秒"),"inspection clears stale hidden state");
+                phase="external";RenderState();File.Copy(Path.Combine(Provider.Folder,"connection.dat"),Path.Combine(Provider.Folder,"active.dat"));
+                start.PerformClick();Check(!CanAct,"double launch blocked");await Until(()=>CanRestore);
+                Check(!status.Text.Contains("60 秒"),"stale external state with windowless process starts without tray countdown");
                 Check(start.Text=="打开 Codex","enhanced");
+                Check(LauncherState.Resolve("hidden",true,false,false).Action==LaunchAction.Inspect,"hidden window offers inspection rather than restart");
+                using(var headless=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--headless-fixture"){
+                    UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,CreateNoWindow=true
+                })!){
+                    Check(await headless.StandardOutput.ReadLineAsync()=="ready"&&DesktopQuit.WindowState(headless.Id)=="none","same executable without any window is not a tray client");
+                    await headless.StandardInput.WriteLineAsync("exit");await headless.WaitForExitAsync();
+                }
                 using(var target=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--window-fixture"){
                     UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,CreateNoWindow=true
                 })!){
@@ -95,7 +108,7 @@ sealed partial class Launcher
                     }
                     desktop=Environment.ProcessPath;managedPid=target.Id;
                     await Command("hide");target.Refresh();
-                    Check(target.MainWindowHandle==0,"tray hides MainWindowHandle");
+                    Check(target.MainWindowHandle==0&&DesktopQuit.WindowState(target.Id)=="hidden","hidden workspace detected without assuming a tray icon");
                     using(var hidden=SingleDesktop(new DesktopState(desktop!,[target.Id])))
                         Check(hidden?.Id==target.Id,"restart finds the hidden desktop process without a visible handle");
                     Check(SingleDesktop(new DesktopState(desktop!,[]))==null&&SingleDesktop(new DesktopState(desktop!,[target.Id,Environment.ProcessId]))==null,"no restart target when absent or ambiguous");
@@ -119,7 +132,7 @@ sealed partial class Launcher
                     CheckPrompt(tray.ContextMenuStrip!.Items[3].PerformClick,"Luma tray shows the same instructions without restart confirmation");
                     Check(target.MainWindowHandle==0&&DesktopQuit.SingleVisibleWindow(target.Id)==0,"hidden workspace stays hidden");
                     await Command("show");await Command("painted");
-                    Check(DesktopQuit.SingleVisibleWindow(target.Id)==original,"native tray fixture returns original window");
+                    Check(DesktopQuit.WindowState(target.Id)=="visible"&&DesktopQuit.SingleVisibleWindow(target.Id)==original,"native tray fixture returns original window");
                     await Command("minimize");CheckPrompt(start.PerformClick,"minimized workspace uses taskbar guidance");
                     Check(DesktopQuit.IsIconic(original),"no forced restore");
                     await Command("show");await Command("second");

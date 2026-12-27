@@ -40,7 +40,17 @@ export const processQuery=String.raw`
         @{path=$_.ExecutablePath;pid=$_.ProcessId;helper=[bool]($_.CommandLine -match '(?:^|\s)"?--type(?:=|\s)')}
       }
     })`
-export function discover({runtime=false}={}){
+export function classifyWindows(app,inspectWindow){
+  const candidates=app.pids.map(pid=>({pid,state:inspectWindow(pid)}))
+  if(candidates.some(row=>!['visible','hidden','none'].includes(row.state)))throw Error('无法核对桌面窗口，请重试。')
+  const pids=candidates.filter(row=>row.state!=='none').map(row=>row.pid)
+  return {...app,pids,running:pids.length>0,hidden:pids.length>0&&!candidates.some(row=>row.state==='visible'),windowless:candidates.length-pids.length}
+}
+function inspectWindow(pid){
+  const launcher=join(import.meta.dirname,'..','CodexLuma.exe')
+  return execFileSync(launcher,['--window-state',String(pid)],{encoding:'utf8',windowsHide:true,timeout:5000,stdio:['ignore','pipe','ignore']}).trim()
+}
+export function discover({runtime=false,windows=false}={}){
   let info
   try{info=inspect(String.raw`
     $packages=@(Get-AppxPackage -Name OpenAI.Codex | Where-Object {
@@ -69,7 +79,10 @@ export function discover({runtime=false}={}){
     } catch { $apps=$null }
     @{count=1;status=$pkg.Status.ToString();family=$pkg.PackageFamilyName;apps=$apps;files=$files;processes=$processes} | ConvertTo-Json -Depth 4 -Compress`)}
   catch{throw Error('无法查询当前用户的 ChatGPT / Codex 商店包，请检查 Windows PowerShell 和应用部署服务。')}
-  const app=resolvePackage(info)
+  // The app-server bridge starts before the desktop creates its first window.
+  // Only interactive checks require a real top-level application window.
+  let app=resolvePackage(info)
+  if(windows)app=classifyWindows(app,inspectWindow)
   if(app.alias&&!app.running){
     try{execFileSync(join(import.meta.dirname,'..','CodexLuma.exe'),['--check-alias',app.appId],{stdio:'ignore',windowsHide:true,timeout:5000})}
     catch{app.alias=false}

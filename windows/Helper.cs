@@ -13,7 +13,7 @@ sealed partial class Launcher
     bool managed=>managedPid>0;
     int observed;
     string? desktop;
-    bool desktopPresent;
+    bool hiddenWindow;
     readonly System.Windows.Forms.Timer monitor=new(){Interval=4000};
     void SetupHelper(ContextMenuStrip menu){
         try{options=JsonSerializer.Deserialize<Options>(File.ReadAllText(Preferences))??new();}catch{}
@@ -35,14 +35,14 @@ sealed partial class Launcher
         menu.Items.Add(new ToolStripSeparator());
         monitor.Tick+=async (_,_)=>{
             if(tray.Icon!=Brand.Tray)tray.Icon=Brand.Tray;
-            if(managing||managed||(!options.Watch&&!Visible&&phase!="external")||checking||switching||quitting||updating||!start.Enabled)return;
+            if(managing||managed||(!options.Watch&&!Visible&&phase!="external"&&phase!="hidden")||checking||switching||quitting||updating||!start.Enabled)return;
             checking=true;
             try{
                 using var target=await Desktop();
                 if(updating||managing||managed||switching||quitting||!start.Enabled)return;
                 if(target==null){
                     observed=0;
-                    if(phase=="external"&&!desktopPresent)SendInspection();
+                    if(phase=="external"||phase=="hidden"&&!hiddenWindow||phase=="ready"&&hiddenWindow)SendInspection();
                     return;
                 }
                 if(phase!="external"){
@@ -90,12 +90,14 @@ sealed partial class Launcher
     }
     async Task<Process?> Desktop(){
         if(string.IsNullOrEmpty(await DesktopPath()))return null;
-        Process? found=null;desktopPresent=false;bool ambiguous=false;
+        Process? found=null;hiddenWindow=false;bool ambiguous=false;
+        using var self=Process.GetCurrentProcess();
         foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(desktop!))){
             try{
-                if(string.Equals(p.MainModule?.FileName,desktop,StringComparison.OrdinalIgnoreCase)){
-                    desktopPresent=true;
-                    if(p.MainWindowHandle!=IntPtr.Zero){
+                if(p.SessionId==self.SessionId&&string.Equals(p.MainModule?.FileName,desktop,StringComparison.OrdinalIgnoreCase)){
+                    var state=DesktopQuit.WindowState(p.Id);
+                    if(state=="hidden")hiddenWindow=true;
+                    if(state=="visible"){
                         if(found==null){found=p;continue;}
                         ambiguous=true;
                     }
@@ -105,7 +107,7 @@ sealed partial class Launcher
         if(ambiguous){found?.Dispose();return null;}
         return found;
     }
-    record DesktopState(string exe,int[] pids);
+    record DesktopState(string exe,int[] pids,bool hidden=false,int windowless=0);
     async Task<DesktopState?> InspectRunning(){
         using var p=Engine("--desktop-state");
         var line=await p.StandardOutput.ReadLineAsync();
@@ -143,19 +145,26 @@ sealed partial class Launcher
             Reveal();
             if(!managed&&!configured&&Configure(false)!=DialogResult.OK)return;
             if(!managed&&!configured){MessageBox.Show(this,"请先保存主对话配置，再重启。","Codex Luma");return;}
-            bool hidden=app.MainWindowHandle==IntPtr.Zero;
-            var prompt=hidden
-                ?"客户端正在后台运行。请先保存工作。确认后，请在 60 秒内从 Codex 客户端的系统托盘菜单选择退出。退出后 Luma 将按已保存的模式重新启动。"
-                :"现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。";
+            if(state.hidden||DesktopQuit.SingleVisibleWindow(app.Id)==0){
+                if(!managed)SendInspection();
+                status.Text="未确认唯一可见窗口，未执行重启。请先打开客户端窗口或退出后重试。";
+                return;
+            }
+            var prompt="现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。";
             if(MessageBox.Show(this,prompt,"Codex Luma",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                 status.Text="已保留当前窗口。稍后可从 Luma 托盘菜单重启。";return;
             }
             stage="请求退出";start.Text="正在重启…";
             if(quitting||managedPid!=expected||app.HasExited)return;
-            var sent=!hidden&&!app.HasExited&&await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
+            var sent=await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
+            if(!sent&&!app.HasExited){
+                status.Text="未确认退出操作，请保存工作并退出客户端后重试。";
+                if(!managed)SendInspection();
+                return;
+            }
             if(quitting)return;
             stage="等待客户端退出";
-            status.Text=hidden?"请在 60 秒内从 Codex 的系统托盘菜单选择退出，随后将自动重启。":sent?"已请求退出，请处理客户端的保存提示。退出后将自动加载 Luma。":"未能确认退出快捷键，请在客户端菜单选择退出。60 秒内退出后将自动重启。";
+            status.Text="已请求退出，请处理客户端的保存提示。退出后将自动加载 Luma。";
             using(var timeout=new CancellationTokenSource(60000)){
                 while(!quitting&&!app.HasExited)await Task.Delay(200,timeout.Token);
             }
@@ -170,7 +179,10 @@ sealed partial class Launcher
             if(managed||worker.HasExited||!start.Enabled){MessageBox.Show("客户端已退出，但启动器未就绪或已有新实例。请检查主窗口状态。","Codex Luma");return;}
             Reveal();switching=false;Send("start");
         }catch(OperationCanceledException){
-            if(!quitting)MessageBox.Show(stage+"超时。请检查客户端是否有未处理的保存提示或仍在托盘运行。未强制结束进程。","Codex Luma");
+            if(!quitting){
+                status.Text=stage+"超时，已停止等待。请检查客户端是否有保存提示。";
+                if(!managed)SendInspection();
+            }
         }catch(Exception ex){if(!quitting)MessageBox.Show($"{stage}失败（{ex.HResult:X8}）。已停止重启。","Codex Luma");}
         finally{
             switching=false;

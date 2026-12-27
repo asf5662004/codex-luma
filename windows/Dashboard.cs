@@ -90,6 +90,7 @@ sealed partial class Launcher
         primaryAction=state.Action;heading.Text=state.Title;start.Text=state.Button;
         dot.ForeColor=SystemInformation.HighContrast?ForeColor:Ink(state.Action switch{LaunchAction.Restart or LaunchAction.Configure=>0xc27d16,LaunchAction.Retry=>0xd94350,_=>0x15966b});
         hint.Text=state.Action switch{
+            LaunchAction.Inspect=>"退出客户端后可重新启动",
             LaunchAction.Open=>"请从系统托盘的 Codex 图标返回原工作区",LaunchAction.Restart=>"请先保存工作，确认后才会重启",
             LaunchAction.Configure=>"第三方 API 无需登录 ChatGPT",_=>"启动时自动加载 Luma 增强功能"};
         status.Text=pending?"下方为已保存的设置，重启后生效。":phase=="ready"&&!configured?"选择第三方 API 或 ChatGPT 账号后启动。":detail;
@@ -101,6 +102,7 @@ sealed partial class Launcher
     async Task Primary(){
         if(!CanAct)return;
         RenderState();
+        if(primaryAction==LaunchAction.Inspect){SendInspection();return;}
         if(primaryAction==LaunchAction.Open){
             // Store activation can open a separate ChatGPT sign-in window.
             MessageBox.Show(this,"请在 Windows 任务栏右下角点击 Codex 客户端图标，返回原工作区。\n\n若未看到图标，请先点击向上箭头（∧）展开系统托盘。请勿选择 Luma 图标。\n\n如果窗口只是最小化，请直接点击任务栏上的 Codex 图标。",
@@ -112,10 +114,10 @@ sealed partial class Launcher
     }
     async Task Diagnostics(){
         try{
-            using var check=Engine("--desktop");var line=await check.StandardOutput.ReadLineAsync();
-            using var app=await Desktop();RenderState();
-            var window=app==null?"未确认唯一窗口":app.Id==managedPid?"已确认 Luma 启动的窗口":"检测到其他客户端窗口";
-            MessageBox.Show(this,$"桌面入口　{(string.IsNullOrEmpty(line)?"未找到":"已检测到")}\n窗口状态　{window}\n增强引擎　{(worker.HasExited?"已停止":"运行中")}\n保存模式　{modeLabel.Text}\n配置状态　{(pending?"待重启":heading.Text)}\n\n{status.Text}\n\n详细连接检查请在工作区「账号与模型」中运行诊断。","运行诊断");
+            var state=await InspectRunning();RenderState();
+            var window=state==null?"查询失败":state.pids.Length==0?"未检测到客户端窗口":state.hidden?"仅检测到隐藏窗口":"检测到可见窗口";
+            var count=state==null?"未知":state.windowless.ToString();
+            MessageBox.Show(this,$"桌面入口　{(state==null?"未找到":"已检测到")}\n窗口状态　{window}\n无窗口进程　{count}\n增强引擎　{(worker.HasExited?"已停止":"运行中")}\n保存模式　{modeLabel.Text}\n配置状态　{(pending?"待重启":heading.Text)}\n\n{status.Text}\n\n详细连接检查请在工作区「账号与模型」中运行诊断。","运行诊断");
         }catch{status.Text="无法检查客户端，请确认商店版已安装。";}
     }
 }

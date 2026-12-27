@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {verify,owner,expectClient,resolvePackage,processQuery} from '../windows/runtime.mjs'
+import {verify,owner,expectClient,resolvePackage,processQuery,classifyWindows} from '../windows/runtime.mjs'
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -15,6 +15,18 @@ const pkg={count:1,status:'Ok',family,files,processes:[],apps:[
   {exe:'app/ChatGPT.exe',id:'App'},
   {exe:'app/ChatGPT.exe',id:'Skydive',parameters:'--open-skydive'},
   {exe:'app/resources/codex-command-runner.exe',id:'CodexCoreCommandRunner'}]}
+
+test('同路径无窗口进程不触发重启，隐藏、可见和查询失败分别处理',()=>{
+  const app=resolvePackage({...pkg,processes:[7,8].map(pid=>({pid,path:files.ChatGPT}))})
+  const empty=classifyWindows(app,()=> 'none')
+  assert.equal(empty.running,false);assert.equal(empty.windowless,2);assert.deepEqual(empty.pids,[])
+  const hidden=classifyWindows(app,pid=>pid===7?'hidden':'none')
+  assert.equal(hidden.hidden,true);assert.deepEqual(hidden.pids,[7])
+  const shown=classifyWindows(app,pid=>pid===7?'visible':'hidden')
+  assert.equal(shown.hidden,false);assert.equal(shown.running,true);assert.deepEqual(shown.pids,[7,8])
+  assert.throws(()=>classifyWindows(app,()=>''),/核对桌面窗口/)
+  assert.equal(app.running,true)
+})
 
 test('Windows 退出时仅剩辅助进程不阻止重开，保留隐藏主进程及多实例保护',()=>{
   const rows=[{path:files.ChatGPT,pid:7,helper:true},{path:files.Codex,pid:9,helper:false}]
