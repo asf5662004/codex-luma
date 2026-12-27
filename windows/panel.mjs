@@ -25,6 +25,7 @@ function install(name,token,state){
   const send=(channel,payload)=>window[name](token+'/'+channel+'/'+JSON.stringify(payload))
   find('startup-group').hidden=false
   find('startup').onclick=e=>{if(e.isTrusted)send('control',{kind:'settings'})}
+  find('reset-calendar')?.connectQuota?.(form=>send('control',{kind:'quota',form}))
   find('reset-calendar')?.connect?.(id=>send('control',{kind:'calendar',id}))
   find('check-update').onclick=e=>{if(e.isTrusted)send('control',{kind:'update'})}
   const group=find('startup-group')
@@ -111,6 +112,10 @@ export async function attachPanel(c,activeId='',request=invoke,official=false){
     try{data=JSON.parse(event.payload.slice(token.length+channel.length+2))}catch{return}
     const {id,kind}=data??{},ai=channel==='assistant'
     if(channel==='control'){
+      if(kind==='quota'&&event.payload.length<8192){
+        const {sendQuota}=await import(existsSync(join(import.meta.dirname,'theme/bridge.mjs'))?'./theme/bridge.mjs':'../theme/bridge.mjs')
+        return sendQuota(c,data.form)
+      }
       if(kind==='calendar'){
         const {sendCalendar}=await import(existsSync(join(import.meta.dirname,'theme/reset-calendar.mjs'))?'./theme/reset-calendar.mjs':'../theme/reset-calendar.mjs')
         return sendCalendar(c,id)

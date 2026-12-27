@@ -35,6 +35,24 @@ export async function ensureVisual(connection){
   })()`)
 }
 
+const pendingQuota=new WeakMap()
+export async function sendQuota(connection,form){
+  const {id,kind,source,endpoint='',identity='',confirm}=form||{}
+  if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['state','load'].includes(kind)||!['official','proxy'].includes(source)||
+     typeof endpoint!=='string'||endpoint.length>2048||typeof identity!=='string'||identity.length>64)return
+  const binding=connection.onBinding
+  let reply={code:'unavailable',error:'本地助手繁忙，请稍后重试。'}
+  const count=pendingQuota.get(connection)||0
+  if(count<2){
+    pendingQuota.set(connection,count+1)
+    try{
+      const {quotaRequest}=await import('./quota-service.mjs')
+      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true})
+    }catch{}finally{pendingQuota.set(connection,pendingQuota.get(connection)-1)}
+  }
+  if(!connection.closed&&binding===connection.onBinding)await connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('reset-calendar')?.receiveQuota?.(${JSON.stringify(id)},${JSON.stringify(reply)});return 'ok'})()`).catch(()=>{})
+}
+
 // Only whitelisted actions and proxy form fields are accepted. Never log binding payloads.
 export async function bindUpgrade(connection,notify,settings,account,checkUpdate){
   const name='lumaUpgrade'+crypto.randomUUID().replaceAll('-','')
@@ -44,6 +62,9 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
   const assistant=assistantService()
   connection.onBinding=event=>{
     if(event.name!==name)return
+    if(typeof event.payload==='string'&&event.payload.length<8192&&event.payload.startsWith(token+'/quota/')){
+      try{return sendQuota(connection,JSON.parse(event.payload.slice(token.length+7)))}catch{return}
+    }
     if(typeof event.payload==='string'&&event.payload.startsWith(token+'/calendar/'))return sendCalendar(connection,event.payload.slice(token.length+10))
     if(typeof event.payload==='string'&&event.payload.startsWith(token+'/assistant/')&&event.payload.length<260000){
       let form
@@ -103,6 +124,7 @@ export function showUpgrade(connection,message,busy,update=null){
     }
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
+    if(typeof request==='function')root.querySelector('#reset-calendar')?.connectQuota?.(form=>request(token+'/quota/'+JSON.stringify(form)))
     if(typeof request==='function')root.querySelector('#reset-calendar')?.connect?.(id=>request(token+'/calendar/'+id))
     const writing=root.querySelector('#writing')
     if(typeof request==='function')writing?.connectAssistant?.(form=>request(token+'/assistant/'+JSON.stringify(form)))

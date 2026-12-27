@@ -1,0 +1,77 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {createQuotaService} from '../theme/quota-service.mjs'
+import {routeForm,selectRoute} from '../scripts/route-profiles.mjs'
+
+const health={service:'cpa-quota-api',version:'1',status:'ok'}
+const sample={version:'1',stale:false,pool:{total:1},accounts:[{id:'anon1',status:'available',name:'private@example.test',windows:[{type:'weekly',usedPercent:14,remainingPercent:86,forecast:{status:'normal'}}]}],token:'private'}
+const config={ready:true,url:'https://proxy.test/v1',version:'test-1',key:'test-secret'}
+const proxy=async()=>config
+const load={source:'proxy',kind:'load'}
+const json=value=>({ok:true,json:async()=>value})
+function temporary(t){
+  const root=mkdtempSync(join(tmpdir(),'luma-quota-'))
+  t.after(()=>rmSync(root,{force:true,recursive:true}));return root
+}
+function recorder(requests){
+  return async(url,options)=>{requests.push([url,options]);return json(url.endsWith('/health')?health:sample)}
+}
+test('额度复用已保存连接，先匿名探测，再读取脱敏信息，不切换对话模式',async t=>{
+  const root=temporary(t),calls=[]
+  writeFileSync(join(root,'models_cache.json'),JSON.stringify([{slug:'main'}]))
+  selectRoute('save',routeForm(root).version,{url:config.url,key:config.key,ids:['main'],model:'main'},root)
+  const before=routeForm(root),request=createQuotaService({root,windows:null,send:recorder(calls)})
+  const state=await request({...load,kind:'state'})
+  assert.equal(state.defaultEndpoint,'https://proxy.test/luma/v1/quota');assert.equal(calls.length,0)
+  const reply=await request({...load,identity:state.identity,key:'wrong',url:'https://other.test'})
+  assert.equal(reply.data.pool.available,1);assert.equal(reply.data.accounts[0].name,'账号 01')
+  assert.doesNotMatch(JSON.stringify([state,reply]),/secret|private/)
+  assert.deepEqual(calls.map(([url,o])=>[url,o.headers.Authorization,o.redirect]),[['https://proxy.test/luma/v1/health',undefined,'error'],[state.defaultEndpoint,'Bearer test-secret','error']])
+  assert.deepEqual(routeForm(root),before)
+})
+test('不兼容服务、重定向、限流与无效密钥均停止请求',async()=>{
+  for(const [first,last,expected] of [[json({}),null,'unsupported'],[{status:302},null,'unavailable'],[json(health),{status:429},'limited'],[json(health),{status:401},'auth'],[json(health),json({...sample,pool:{total:2}}),'unsupported']]){
+    const calls=[]
+    const request=createQuotaService({proxy,send:async(url,o)=>{calls.push(o.headers);return calls.length===1?first:last}})
+    assert.equal((await request(load)).code,expected);assert.deepEqual(calls[0],{});assert.equal(calls.length,last?2:1)
+  }
+})
+test('独立地址在本机确认前不发送任何请求，授权绑定连接和目标',async t=>{
+  const root=temporary(t),calls=[],form={...load,endpoint:'https://quota.test/luma'}
+  let allow=false,version='v1'
+  const request=createQuotaService({root,proxy:async()=>({...config,version}),send:recorder(calls),confirm:async()=>allow})
+  for(const endpoint of ['http://other.test','https://x:y@other.test','https://other.test/unsafe','https://other.test/?key=test'])assert.equal((await request({...form,endpoint})).code,'invalid')
+  assert.equal((await request(form)).code,'confirm');assert.equal((await request({...form,confirm:true})).code,'cancelled');assert.equal(calls.length,0)
+  allow=true;assert.ok((await request({...form,confirm:true})).data);assert.ok((await request(form)).data)
+  assert.equal((await request({...form,endpoint:'https://other.test'})).code,'confirm')
+  version='v2';assert.equal((await request(form)).code,'confirm');assert.equal(calls.length,4)
+})
+test('连接变更时不发送密钥，也不向新连接返回旧结果',async()=>{
+  for(const changedAt of [2,3]){
+    let count=0;const calls=[]
+    const request=createQuotaService({proxy:async()=>({...config,version:++count>=changedAt?'v2':'v1'}),send:recorder(calls)})
+    assert.equal((await request(load)).code,'changed');assert.equal(calls.length,changedAt-1)
+  }
+})
+test('Windows 仅向原生进程提供目标、版本及确认状态，不传入网页密钥',async()=>{
+  const calls=[]
+  const request=createQuotaService({windows:async form=>{calls.push(form);return form.kind==='state'?{state:{ready:true,version:'v1',url:config.url}}:{data:sample}},send:assert.fail})
+  assert.ok((await request({...load,key:'private'})).data)
+  assert.deepEqual(calls,[{kind:'state'},{kind:'quota',version:'v1',endpoint:'https://proxy.test/luma/v1/quota',confirm:false},{kind:'state'}])
+})
+test('订阅基于实际消耗预测，额度回升记录历史，切换账号时隔离样本',async t=>{
+  const root=temporary(t),start=Date.UTC(2026,11,20),form={kind:'load',source:'official'}
+  let now=start,usedPercent=20,identity='official-1'
+  const request=createQuotaService({root,clock:()=>now,official:async()=>({identity,plan:'plus',limits:{rateLimits:{primary:{usedPercent,windowDurationMins:300,resetsAt:start/1000+14400}}}})})
+  const first=(await request(form)).data.accounts[0];assert.equal(first.status,'unknown');assert.equal(first.windows[0].elapsedPercent,20)
+  assert.equal(first.windows[0].forecast.status,'normal')
+  now+=900000;usedPercent=50
+  const second=(await request(form)).data.accounts[0].windows[0]
+  assert.equal(second.forecast.hourlyPercent,40);assert.equal(second.forecast.estimatedHoursLeft,1.25);assert.equal(second.forecast.status,'insufficient')
+  now+=900000;usedPercent=0
+  const refreshed=(await request(form)).data;assert.equal(refreshed.resets.length,1);assert.equal(refreshed.accounts[0].windows[0].forecast.status,'unknown')
+  identity='official-2';assert.equal((await request({...form,identity:'official-1'})).code,'changed');assert.deepEqual((await request(form)).data.resets,[])
+})

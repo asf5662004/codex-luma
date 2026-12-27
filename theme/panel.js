@@ -12,7 +12,7 @@
   const range=(key,label,min,max,suffix='')=>`<label>${label}<input type="range" min="${min}" max="${max}" name="${key}"><output data-unit="${suffix}"></output></label>`
   const select=(key,label,entries)=>`<label>${label}<select name="${key}">${Object.entries(entries).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>`
   const glyph=`<svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#4659c9"/><path d="m8 11 5 5-5 5m8 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 5Q22 10 26 11Q22 12 21 17Q20 12 16 11Q20 10 21 5" fill="#adfff6"/></svg>`
-  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手',calendar:'重置日历'}
+  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手',calendar:'用量与重置'}
   root.innerHTML=`<style>${css}</style>
     <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>

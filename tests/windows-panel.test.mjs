@@ -111,3 +111,17 @@ test('Windows 日历绑定从公开时间线读取，不向账号助手转发',a
   await attachPanel(c,'A',invoke);await send(randomUUID())
   assert.equal(result.history.length,1);assert.equal(calls.length,1)
 })
+
+test('Windows 额度绑定仅使用查询通道，拒绝错误类型和过大请求',async()=>{
+  const {c,calls,nodes,invoke}=fixture(),page=nodes['reset-calendar']
+  let send
+  page.connectQuota=fn=>send=fn
+  await attachPanel(c,'A',invoke)
+  const requests=[]
+  const binding=c.onBinding
+  c.onBinding=event=>{requests.push(event.payload);return binding(event)}
+  await send({id:randomUUID(),kind:'save',source:'proxy'})
+  await send({id:randomUUID(),kind:'load',source:'proxy',endpoint:'x'.repeat(9000)})
+  assert.equal(requests.length,2);assert.equal(calls.length,1)
+  assert.match(requests[0],/\/control\/\{"kind":"quota"/)
+})

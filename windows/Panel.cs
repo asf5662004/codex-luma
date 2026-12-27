@@ -43,6 +43,36 @@ internal static class Panel
         if(kind=="profile")return new {profile=await Account.Read()};
         var saved=Provider.Load()??new Provider("","","","");
         if(kind=="state")return new {state=State(saved)};
+        if(kind=="quota"){
+            if(!saved.Ready||Field("version")!=saved.Id)return new {code="changed"};
+            var target=new Uri(Provider.Endpoint(Field("endpoint")));
+            if(target.AbsolutePath!="/luma/v1/quota")return new {code="invalid"};
+            var origin=new Uri(Provider.Endpoint(saved.Url)).GetLeftPart(UriPartial.Authority);
+            if(!string.Equals(origin,target.GetLeftPart(UriPartial.Authority),StringComparison.OrdinalIgnoreCase)){
+                var file=Path.Combine(Provider.Folder,"quota-consent.dat");
+                var grant=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(saved.Id+"\n"+target.AbsoluteUri)));
+                if(!File.Exists(file)||File.ReadAllText(file)!=grant){
+                    if(!request.TryGetProperty("confirm",out var allow)||allow.ValueKind!=JsonValueKind.True)return new {code="confirm"};
+                    if(!Account.Confirm($"允许将 {origin} 的 API Key 用于以下额度服务？\n{target.AbsoluteUri}\n仅在你信任该服务时允许。"))return new {code="cancelled"};
+                    File.WriteAllText(file,grant);
+                }
+            }
+            if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
+            using var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(9),MaxResponseContentBufferSize=4194304};
+            using var health=await client.GetAsync(new Uri(target,"health"));
+            if(!health.IsSuccessStatusCode)return new {code=(int)health.StatusCode switch {429=>"limited",404=>"unsupported",_=>"unavailable"}};
+            using var probe=JsonDocument.Parse(await health.Content.ReadAsByteArrayAsync());
+            var info=probe.RootElement;
+            if(!info.TryGetProperty("service",out var service)||service.GetString()!="cpa-quota-api"||
+               !info.TryGetProperty("version",out var version)||version.GetString()!="1"||
+               !info.TryGetProperty("status",out var status)||status.GetString()!="ok")return new {code="unsupported"};
+            if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",saved.Key);
+            using var resp=await client.GetAsync(target);
+            if(!resp.IsSuccessStatusCode)return new {code=(int)resp.StatusCode switch {401 or 403=>"auth",429=>"limited",404=>"unsupported",_=>"unavailable"}};
+            using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());
+            return new {data=body.RootElement.Clone()};
+        }
         if(Field("version")!=saved.Id)return new {error="配置已变化，请恢复原界面并重新启用增强后重试。"};
         if(kind is "copy" or "reveal"){
             var secret=Field("key");

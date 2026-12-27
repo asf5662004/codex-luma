@@ -21,6 +21,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       <button data-composer-navigation-target="reasoning">模型</button>
     </form></main><output></output><script>
     ${read('thread-width.js')}
+    ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     ${['composer','next-actions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
     const mount=${read('panel.js')}
@@ -49,7 +50,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       icon.click()
       check(!drawer.hidden&&icon.ariaExpanded==='true','打开')
       const el=q=>root.querySelector(q),styleOf=q=>getComputedStyle(el(q))
-      check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手/重置日历','五页导航')
+      check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手/用量与重置','五页导航')
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
       check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#aiSuggest'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
@@ -297,6 +298,7 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
     <header data-app-shell-focus-area="main"><div data-control-group><button data-app-shell-workspace-layout-toggle="main">侧栏</button></div></header>
     <output></output><script>
     ${read('thread-width.js')}
+    ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const mount=${read('panel.js')}
     ;(async()=>{

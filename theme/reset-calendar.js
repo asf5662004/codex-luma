@@ -48,25 +48,36 @@ function mountResetCalendar(page,signal){
   const today=()=>new Date(new Date().getFullYear(),new Date().getMonth(),1)
   let month=today(),selected='',filter='all',data,send,timer,timeout,inflight,active=false,attempt=0,drawnDay=''
   page.innerHTML=`
+    <section id="quota-view"></section>
     <div class="rc-row"><strong>Codex 全局重置</strong><button class="link" id="rc-refresh">刷新</button></div>
+    <p id="rc-scope">全局重置是额外安排。个人订阅额度是否恢复，以上方账号数据为准。</p>
     <div id="rc-status" role="status"></div>
     <div id="rc-body" hidden>
       <div id="rc-plans"></div>
-      <div class="rc-row"><span>最近重置</span><strong id="rc-last"></strong></div>
+      <div class="rc-row"><span>最近一次全局重置</span><strong id="rc-last"></strong></div>
       <div id="rc-elapsed"></div><div id="rc-stats"></div>
+    </div>
+    <div id="rc-calendar">
+      <strong>重置日历</strong>
+      <label hidden>订阅账号<select id="rc-account"></select></label>
       <div class="rc-row rc-month"><strong></strong><div><button aria-label="上个月">‹</button><button>今天</button><button aria-label="下个月">›</button></div></div>
       <div id="rc-grid"></div>
-      <div class="rc-legend"><span class="rc-done">● 已重置</span><span class="rc-plan">◷ 预告</span><span class="rc-wait">◷ 待确认</span><span>◇ 备用</span></div>
-      <div class="rc-row rc-history"><strong>历史记录</strong><div><button data-kind="all">全部</button><button data-kind="reset">全局</button><button data-kind="banked">备用</button></div></div>
+      <div class="rc-legend"><span class="rc-sub">◆ 订阅</span><span class="rc-done">● 全局重置</span><span class="rc-plan">◷ 预告</span><span class="rc-wait">◷ 待确认</span><span>◇ 备用</span></div>
+      <div class="rc-row rc-history"><strong>重置记录</strong><div><button data-kind="all">全部</button><button data-kind="subscription">订阅</button><button data-kind="reset">全局</button><button data-kind="banked">备用</button></div></div>
       <button class="link" id="rc-clear" hidden></button><div id="rc-list"></div>
     </div>
-    <p>数据来自 <a href="https://codex-reset.com/" target="_blank" rel="noopener noreferrer">codex-reset.com ↗</a>，按本地时间显示。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。备用额度不计入统计。</p>`
+    <p>日历仅标记一天及以上的订阅周期。全局公告来自 <a href="https://codex-reset.com/" target="_blank" rel="noopener noreferrer">codex-reset.com ↗</a>，按本地时间显示。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。备用额度不计入统计。</p>`
+  const quota=mountQuota(page,signal,{node,display,duration,onChange(){
+    const open=[...page.querySelectorAll('#rc-list details[open]')].map(el=>el.dataset.event)
+    quota.filter($('#rc-account'));drawGrid();drawList()
+    for(const item of page.querySelectorAll('#rc-list details'))if(open.includes(item.dataset.event))item.open=true
+  }})
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
   function detail(r){
     const item=node('details'),summary=node('summary'),body=node('div',null,'rc-copy')
     item.dataset.event=r.id
-    const label=r.banked?'◇ 备用额度':r.pending?'◷ 重置预告':'● 已重置'
+    const label=r.banked?'◇ 备用额度':r.pending?'◷ 全局重置预告':'● 全局重置'
     summary.append(node('span',r.pending?'公告详情':display(r.at)),node('span',label,r.banked?'':r.pending?'rc-plan':'rc-done'))
     const author=r.author==='thsottiaux'?'Tibo':r.author
     body.append(node('small',[author,r.scope,'公告 '+display(r.posted)].filter(Boolean).join(' · ')))
@@ -95,7 +106,7 @@ function mountResetCalendar(page,signal){
     $('.rc-month strong').textContent=`${y} 年 ${m+1} 月`
     grid.replaceChildren(...Array.from('一二三四五六日',s=>node('span',s)))
     const dates=new Map()
-    for(const r of [...data.plans,...data.history]){
+    for(const r of [...(data?.plans||[]),...(data?.history||[]),...quota.events()]){
       if(!r.at)continue
       const cursor=new Date(Math.max(r.at,month.getTime()))
       cursor.setHours(0,0,0,0)
@@ -116,11 +127,12 @@ function mountResetCalendar(page,signal){
       button.setAttribute('aria-pressed',String(key===selected))
       if(rows.length){
         const plan=rows.find(r=>r.pending)
-        button.className=plan?waiting(plan)?'rc-wait':'rc-plan':rows.some(r=>!r.banked)?'rc-done':'rc-bank'
-        button.append(node('small',rows.length>1?rows.length:plan?'◷':button.className==='rc-bank'?'◇':'●'))
+        const sub=rows.some(r=>r.subscription)
+        button.className=rows.every(r=>r.subscription)?'rc-sub':plan?waiting(plan)?'rc-wait':'rc-plan':rows.some(r=>!r.banked)?'rc-done':'rc-bank'
+        button.append(node('small',rows.length>1?(sub?'◆':'')+rows.length:sub?'◆':plan?'◷':button.className==='rc-bank'?'◇':'●'))
         button.onclick=()=>{
           selected=selected===key?'':key;filter='all';drawGrid();drawList()
-          const target=plan&&selected?[...$('#rc-plans').children].find(el=>el.dataset.id===plan.id):$('.rc-history')
+          const target=plan&&selected&&!sub?[...$('#rc-plans').children].find(el=>el.dataset.id===plan.id):$('.rc-history')
           target?.scrollIntoView({block:'start'})
         }
       }
@@ -131,34 +143,44 @@ function mountResetCalendar(page,signal){
     for(const b of page.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===filter))
     $('#rc-clear').hidden=!selected
     $('#rc-clear').textContent=selected+'  × 清除日期'
-    const rows=data.history.filter(r=>(!selected||dateKey(r.at)===selected)&&(filter==='all'||r.banked===(filter==='banked')))
+    const rows=[...(data?.history||[]),...quota.events(),...(selected?data?.plans||[]:[])].filter(r=>
+      (!selected||dateKey(r.at)===selected||(r.end&&dateKey(r.at)<=selected&&dateKey(r.end)>=selected))&&
+      (filter==='all'||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
+    rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const list=$('#rc-list')
-    list.replaceChildren(...rows.map(detail))
-    if(!rows.length)list.append(node('p','该条件下暂无历史记录'))
+    list.replaceChildren(...rows.map(r=>{
+      if(!r.subscription)return detail(r)
+      const item=node('div',null,'rc-sub-event')
+      item.append(node('span','◆ '+r.name+' · '+r.period,'rc-sub'),node('div',display(r.at)+(r.future?' 预计周期重置':r.cycle?' 检测到周期更新':' 检测到额度回升')))
+      return item
+    }))
+    if(!rows.length)list.append(node('p','该条件下暂无记录'))
     if(selected)for(const item of list.children)if(item.tagName==='DETAILS')item.open=true
   }
   function draw(){
     const open=new Set([...page.querySelectorAll('details[open]')].map(el=>el.dataset.event))
+    quota.global(data)
     $('#rc-body').hidden=false
     const plans=$('#rc-plans')
     plans.replaceChildren()
-    if(!data.plans.some(r=>!r.banked))plans.append(node('div',data.warning?'预告数据不完整，请重试':'暂未查询到下一次重置预告','rc-empty'))
+    if(!data.plans.some(r=>!r.banked))plans.append(node('div',data.warning?'预告数据不完整，请重试':'暂未查到新的全局重置预告','rc-empty'))
     for(const r of data.plans){
       const card=node('div',null,'rc-card'),when=r.dateOnly?dateKey:display
       card.dataset.id=r.id
       const range=r.end?' 至 '+when(r.end)+' ':' '+(r.qualifier||'')
-      const title=r.at?'预计 '+when(r.at)+range+'重置':'重置时间待定'
-      card.append(node('strong',(r.banked?'备用额度 · ':'')+title),
+      const action=r.banked?'发放备用额度':'重置'
+      const title=r.at?'预计 '+when(r.at)+range+action:r.banked?'备用额度发放时间待定':'全局重置时间待定'
+      card.append(node('strong',title),
         node('div',null,'rc-count'),node('div',r.zh||r.en,'rc-excerpt'),detail(r))
       plans.append(card)
     }
     const s=data.stats
     $('#rc-last').textContent=s.last?display(s.last):'暂无记录'
-    $('#rc-stats').replaceChildren(...[['历史重置',s.total+' 次'],['平均间隔',s.average?s.average+' 天':'—'],['中位间隔',s.median?s.median+' 天':'—']].map(([title,v])=>{
+    $('#rc-stats').replaceChildren(...[['全局重置',s.total+' 次'],['平均间隔',s.average?s.average+' 天':'—'],['中位间隔',s.median?s.median+' 天':'—']].map(([title,v])=>{
       const cell=node('div');cell.append(node('strong',v),node('span',title));return cell
     }))
     drawGrid();drawList();updateClock()
-    for(const item of page.querySelectorAll('details'))if(open.has(item.dataset.event))item.open=true
+    for(const item of page.querySelectorAll('details[data-event]'))if(open.has(item.dataset.event))item.open=true
   }
   function updateClock(){
     $('#rc-elapsed').textContent=data.stats.last?'距今 '+duration(Date.now()-data.stats.last):''
@@ -167,7 +189,7 @@ function mountResetCalendar(page,signal){
       const r=data.plans[i],end=deadline(r),due=!!waiting(r)
       if(el.classList.contains('rc-wait')!==due)redraw=true
       el.classList.toggle('rc-wait',due)
-      el.textContent=!end?'已预告':due?'已到预计时间，等待确认':'重置倒计时 '+duration(end-Date.now())
+      el.textContent=!end?'已预告':due?'已到预计时间，等待确认':(r.banked?'备用额度发放倒计时 ':'全局重置倒计时 ')+duration(end-Date.now())
     })
     if(redraw)drawGrid()
   }
@@ -202,6 +224,7 @@ function mountResetCalendar(page,signal){
     status();if(active)draw()
   }
   function tick(){
+    quota.tick()
     if(data)updateClock()
     const near=data?.plans.some(r=>deadline(r)&&Math.abs(deadline(r)-Date.now())<=3600000)
     if(Date.now()-Math.max(attempt,data?.direct?data.synced:0)>=(near?60000:300000))refresh()
@@ -217,7 +240,7 @@ function mountResetCalendar(page,signal){
   signal.addEventListener('abort',()=>{clearInterval(timer);clearTimeout(timeout);active=false},{once:true})
   return visible=>{
     if(active===visible)return
-    active=visible;clearInterval(timer)
+    active=visible;clearInterval(timer);quota.visible(visible)
     if(!active)return
     if(!data){
       try{
@@ -225,7 +248,7 @@ function mountResetCalendar(page,signal){
         if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
       }catch{}
     }
-    if(data)draw()
+    if(data)draw();else{drawGrid();drawList()}
     attempt=0;status(inflight?'更新中…':'');tick();timer=setInterval(tick,10000)
   }
 }

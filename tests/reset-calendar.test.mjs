@@ -75,7 +75,8 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
     const file=join(dir,'calendar.html')
     const read=f=>readFileSync('theme/'+f,'utf8')
     writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
-      ${read('reset-calendar.js')}
+      ${read('quota-view.js')}
+    ${read('reset-calendar.js')}
       const root=document.querySelector('#dock').attachShadow({mode:'open'})
       root.innerHTML='<style>'+${JSON.stringify(read('panel.css'))}+'</style><section id="drawer"><div id="content"><article id="reset-calendar"></article></div></section>'
       const $=s=>root.querySelector(s),page=$('article'),controller=new AbortController(),data=${JSON.stringify(parseTimeline(timeline,feed))}
@@ -87,10 +88,12 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         const visible=mountResetCalendar(page,controller.signal)
         page.connect(id=>{count++;page.receive(id,fail?null:data)})
         check(count===0,'不应后台加载');visible(true)
+        check($('#rc-scope').textContent.includes('个人订阅额度')&&$('#rc-scope').getBoundingClientRect().bottom<=$('#rc-plans').getBoundingClientRect().top,'订阅说明在预告之前')
+        check(page.textContent.includes('最近一次全局重置')&&$('#rc-list').textContent.includes('全局重置')&&!page.textContent.includes('已重置'),'全局公告与个人状态分开')
         const plans=$('#rc-plans').textContent
         check(count===1&&plans.includes('已到预计时间，等待确认')&&plans.includes('重置时间待定'),'预告')
         check(/^预计 .* 前重置$/.test($('[data-id="7"] strong').textContent),'截止时间')
-        check(/^重置倒计时 [0-9]+ 小时 [0-9]{2} 分钟$/.test($('[data-id="7"] .rc-count').textContent),'倒计时')
+        check(/^全局重置倒计时 [0-9]+ 小时 [0-9]{2} 分钟$/.test($('[data-id="7"] .rc-count').textContent),'倒计时')
         check(/^距今 .* 小时 [0-9]{2} 分钟$/.test($('#rc-elapsed').textContent),'距今')
         check(!page.querySelector('img'),'纯文本')
         for(const w of [320,406,560]){ $('#drawer').style.width=w+'px';check($('#content').scrollWidth<=$('#content').clientWidth,'overflow '+w) }
@@ -111,4 +114,73 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
     const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
     assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
   }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('订阅与全局日历独立加载，切换、权限清理、回升和预测',{skip:!existsSync(chrome)},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-quota-view-'))
+  try{
+    const file=join(dir,'quota.html'),read=f=>readFileSync('theme/'+f,'utf8')
+    writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
+      ${read('quota-view.js')}
+      ${read('reset-calendar.js')}
+      const root=document.querySelector('#dock').attachShadow({mode:'open'})
+      root.innerHTML='<style>'+${JSON.stringify(read('panel.css'))}+'</style><section id="drawer"><div id="content"><article id="reset-calendar"></article></div></section>'
+      const $=s=>root.querySelector(s),page=$('article'),controller=new AbortController()
+      let now=+new Date(new Date().getFullYear(),new Date().getMonth(),14,10),loads=0,error='',last=0,tick,used=72,stale=false
+      Date.now=()=>now;window.setInterval=fn=>{tick=fn;return 1}
+      const at=h=>new Date(now+h*3600000).toISOString()
+      const account=id=>({id,name:'账号 <img>'+id,status:'available',plan:'Plus',updatedAt:at(0),windows:[
+        {type:'weekly',durationSeconds:604800,usedPercent:used,remainingPercent:100-used,elapsedPercent:50,resetAt:at(84),forecast:{status:'insufficient',estimatedHoursLeft:32.67,hourlyPercent:0.857,recommendedDailyPercent:8}},
+        {type:'five_hour',durationSeconds:18000,usedPercent:100,remainingPercent:0,elapsedPercent:60,resetAt:at(2)}]})
+      const check=(v,k)=>{if(!v)throw Error(k)}
+      try{
+        const visible=mountResetCalendar(page,controller.signal)
+        page.connect(id=>page.receive(id,last?{history:[{id:String(last),at:last,posted:last,banked:false}],plans:[]}:null))
+        page.connectQuota(f=>{
+          if(f.kind==='load')loads++
+          const accounts=f.source==='proxy'?[account('a'),account('b')]:[account('c')]
+          page.receiveQuota(f.id,error?{error,code:error}:{identity:f.source,data:{accounts,updatedAt:at(0),stale,pool:{total:accounts.length,available:1,abnormal:0,exhausted:1}}})
+        })
+        check(!loads,'页面关闭');visible(true)
+        check(loads===1&&!page.querySelector('img')&&$('.q-track div').style.width==='72%'&&$('.q-track i').style.left==='50%','进度条与文本')
+        check($('#quota-results').textContent.includes('建议每天不超过 8%')&&$('#quota-results').textContent.includes('剩余 0%'),'预算和耗尽')
+        check($('#rc-status').textContent.includes('失败')&&$('#rc-list').children.length===2,'全局离线不影响订阅')
+        check($('#rc-grid button:enabled small').textContent==='◆2','多账号同日')
+        $('#rc-account').value='b';$('#rc-account').onchange();check($('#rc-list').children.length===1,'账号筛选')
+        for(const light of [true,false])for(const w of [320,406,560]){
+          root.host.toggleAttribute('data-light',light);$('#drawer').style.width=w+'px'
+          check($('#content').scrollWidth<=$('#content').clientWidth,'溢出 '+w)
+        }
+        last=now-86400000;$('#rc-refresh').click();used=10;last=now;$('#rc-refresh').click()
+        check($('#quota-status').textContent.includes('额度回升'),'全局确认后复查')
+        stale=true;$('#quota-refresh').click();check($('#quota-results').textContent.includes('暂停预测')&&!$('#quota-results').textContent.includes('建议每天'),'过期')
+        error='auth';$('#quota-refresh').click();const previous=loads;now+=400000;tick()
+        check(!$('#quota-results').children.length&&loads===previous,'鉴权失败清空并暂停')
+        error='';stale=false;$('#quota-config').click();$('#quota-source').value='official';$('#quota-source').onchange();$('#quota-apply').click()
+        check($('#quota-title').textContent==='我的订阅'&&!$('.q-overview')&&$('#rc-account').parentElement.hidden,'切换来源')
+        visible(false);check(!$('#quota-results').children.length,'离开清理');controller.abort();document.querySelector('output').textContent='pass'
+      }catch(e){document.querySelector('output').textContent=e.message}
+    </script>`)
+    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+    assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('macOS 额度绑定按白名单传递请求，旧连接不接收结果',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-binding-'))
+  const original=process.env.CODEX_HOME
+  process.env.CODEX_HOME=dir
+  t.after(()=>{if(original===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=original;rmSync(dir,{recursive:true,force:true})})
+  let send,result
+  const page={connectQuota:fn=>send=fn,receiveQuota:(id,data)=>result=data}
+  const root={getElementById:()=>page,querySelector:s=>s==='#reset-calendar'?page:s==='#upgrade'?{}:null}
+  const c={send:async()=>{},evaluate:async code=>{
+    const {name}=c.upgradeBinding
+    return runInNewContext(code,{document:{getElementById:()=>({shadowRoot:root})},window:{[name]:payload=>c.onBinding({name,payload})}})
+  }}
+  await bindUpgrade(c,()=>{});await showUpgrade(c,'',false)
+  const form={id:crypto.randomUUID(),kind:'state',source:'proxy',key:'test-secret'}
+  await send({...form,kind:'save'});assert.equal(result,undefined)
+  await send(form);assert.equal(result.code,'unconfigured');assert.doesNotMatch(JSON.stringify(result),/test-secret/)
+  result=null;const previous=send(form);c.onBinding=null;await previous;assert.equal(result,null)
 })
