@@ -132,8 +132,7 @@ Do not reproduce history unless needed to clarify the draft.`
   function payload(draft,count){
     let history=null
     if([1,2,3,4].includes(count)&&draft.thread){
-      const turn=suggestionTurn(draft.editor.closest('main'))
-      if(turn?.thread===draft.thread&&turn.id===draft.thread+'/'+draft.turn)history=turn.read(count)
+      history=optimizationHistory(draft.editor.closest('main'),draft,count)
       if(history&&(history.reduce((n,item)=>n+item.text.length,0)>6000||
         JSON.stringify({history,draft:draft.text}).length>32000))history=null
     }
@@ -166,37 +165,58 @@ function mountWriting(panel,parentSignal){
   const signal=AbortSignal.any([parentSignal,controller.signal])
   signal.addEventListener('abort',()=>{if(window[owner]===controller)delete window[owner]},{once:true})
   const page=panel.writing,key='local.luma.writing.v1'
-  const prefs={enhanced:true,contextTurns:0,aiSuggest:false,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
+  const prefs={apiPrediction:false,enhanced:true,contextTurns:0,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
   try{Object.assign(prefs,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
   const $=selector=>page.querySelector(selector)
   page.innerHTML=`<div class="provider-row"><span id="assistant-service" role="status">正在读取第三方 API…</span><button class="link" id="provider">管理服务 ›</button></div>
-    <div class="title"><h3 id="model-heading">提示词优化</h3></div>
+    <div class="title"><h3 id="model-heading">提示词优化</h3>${panelHelp('optimize-note','提示词优化','点击优化会将草稿和模板发送至第三方 API，可能计费。')}</div>
     <label>显示优化按钮<input type="checkbox" role="switch" id="optimize"></label>
     <label>优化方式<select id="optimizer"><option value="enhance">Prompt Enhancement</option><option value="legacy">Luma 原有模板</option></select></label>
     <label>优化模型<select id="model" disabled><option>等待读取模型</option></select></label>
-    <label id="context-setting">附带上下文<select id="context-turns"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select></label>
-    <p class="note" id="context-note">开启后，最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。</p>
-    <label>快捷替换，跳过常规预览<input type="checkbox" role="switch" id="quick"></label>
-    <p id="model-source"></p><p>点击优化即向第三方 API 发送草稿和模板，可能计费。关键限制变化时仍需预览。</p>
+    <div id="context-setting"><label>附带上下文<select id="context-turns" aria-describedby="context-note"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select></label>
+      ${panelHelp('context-note','附带上下文','最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。')}</div>
+    <div class="help-switch"><label for="quick">快捷替换</label>${panelHelp('quick-note','快捷替换','跳过常规预览，直接替换草稿。关键限制变化时仍需预览。')}<input type="checkbox" role="switch" id="quick" aria-describedby="quick-note"></div>
+    <p id="model-source"></p>
     <div id="legacy-templates"><div class="title"><h3 id="templates">优化模板</h3><button class="link" id="reset-mode">重置模板</button><button class="link" id="remove-mode">删除模板</button></div>
     <label>优化模式<select id="modes"></select></label>
     <textarea rows="4" id="template" aria-label="优化模板" maxlength="7800"></textarea>
     <input hidden type="text" id="mode-name" placeholder="新模板名称" maxlength="24" aria-label="新模板名称">
     <div class="actions"><button id="new-mode">另存为新模板</button><button id="edit-mode" class="primary">保存模板</button></div>
     <p id="template-status" role="status"></p></div>
-    <h3>AI 下一步建议</h3>
-    <label>回复后生成四条建议<input type="checkbox" role="switch" id="aiSuggest" disabled></label>
-    <label>建议模型<select id="suggest-model" disabled></select></label>
-    <p class="note">每次回复后，第三方 API 会收到最近最多三轮的提问和最终回复片段，可能计费。点击建议只填入草稿。</p>
-    <p id="suggest-status" role="status"></p>`
+    <div class="title"><h3 id="native-predictions">显示预测消息</h3>${panelHelp('prediction-help','显示预测消息',`
+      <span id="prediction-description">根据对话内容预测你的下一条消息。按 Tab 键即可接受。</span>
+      <p id="official-note">在 Codex「设置 → 常规」开启「显示预测消息」。计划模式不提供预测。</p>
+      <p id="prediction-mode-note"></p>`)}<button class="link" id="prediction-account">主对话模式 ›</button></div>
+    <p id="prediction-status" role="status">正在确认主对话模式…</p>
+    <div id="api-options" hidden>
+      <div class="help-switch"><label for="apiPrediction">使用第三方 API 进行预测</label>${panelHelp('api-help','第三方 API 预测',`
+        <span id="prediction-note">每轮最多使用当前会话模型和上下文额外请求一次，可能计费。按 Esc 键可忽略预测消息。</span><p id="api-status"></p>`)}<input type="checkbox" role="switch" id="apiPrediction" aria-describedby="prediction-description prediction-note"></div>
+      <p role="status" id="prediction-error" class="provider-error"></p></div>`
+  page.updatePredictionStatus=({runningMode,mainMode,signedIn,error})=>{
+    const state=$('#prediction-status'),proxy=runningMode==='proxy'
+    predictions.mode(proxy)
+    $('#api-options').hidden=!proxy
+    $('#official-note').hidden=proxy
+    const message=proxy?(mainMode==='chatgpt'?'已选择 ChatGPT 账号，当前仍使用第三方 API。重启后新建会话再试。':'当前使用第三方 API，无需登录 ChatGPT。'):
+      error||runningMode!=='chatgpt'?'无法确认主对话模式，请检查「账号与模型」。':
+      !signedIn?'请先登录 ChatGPT 以使用官方预测。':
+      '当前由 ChatGPT 提供官方预测。旧会话可能仍使用第三方 API，请在新会话中测试。'
+    const regular=proxy?mainMode!=='chatgpt':runningMode==='chatgpt'&&signedIn&&!error
+    state.hidden=regular
+    if(state.textContent!==message){state.textContent=message;$('#prediction-mode-note').textContent=regular?message:''}
+  }
+  $('#prediction-account').onclick=()=>{
+    const root=page.getRootNode()
+    root.querySelector('[data-tab="account"]').click()
+    if(!root.querySelector('#provider-form').hidden)root.querySelector('#main-modes').scrollIntoView({block:'center'})
+  }
   const bar=panel.assistantBar||page
   bar.insertAdjacentHTML('beforeend',`<div id="assistant-actions">
     <p role="status" id="assistant-state">配置已保存</p><p role="status" id="notice"></p>
     <div class="config-actions"><button id="test" disabled>测试连接</button><button id="assistant-cancel" disabled>取消修改</button><button id="assistant-save" class="primary" disabled>保存配置</button></div></div>`)
   const actionBar=bar.querySelector('#assistant-actions'),action=id=>actionBar.querySelector('#'+id)
   const testButton=action('test'),saveButton=action('assistant-save'),cancelButton=action('assistant-cancel'),feedback=action('assistant-state')
-  delete prefs.suggest
-  delete prefs.target
+  for(const key of ['suggest','target','aiSuggest','suggestionModel','approvedHost','expanded'])delete prefs[key]
   const host=document.createElement('div')
   host.id='luma-writing'
   host.style.cssText='display:contents;'
@@ -207,15 +227,7 @@ function mountWriting(panel,parentSignal){
     :host{color:var(--ink,inherit);font:13px/20px -apple-system,BlinkMacSystemFont,sans-serif;--edge:color-mix(in srgb,currentColor 13%,transparent)}
     [hidden]{display:none!important}*{box-sizing:border-box}button{color:inherit;font:inherit;background:none;cursor:pointer;white-space:nowrap;border:1px solid transparent;border-radius:8px;padding:4px 7px;-webkit-app-region:no-drag}
     button:hover,button:focus-visible{background:var(--edge)}button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:-2px}button:disabled{color:var(--muted);background:var(--subtle);cursor:default}
-    .line{position:relative;display:block;pointer-events:auto;padding:4px 0;margin-bottom:5px;border-top:1px solid var(--edge);max-height:32vh;overflow:auto;overscroll-behavior:contain}
-    .line button{border:0;border-radius:6px;font-size:13px;line-height:20px}
-    #ideas button{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 8px}
-    #ideas span{flex:0 0 46px;text-align:center;font-weight:500;font-size:12px;color:var(--muted)}
-    #ideas button:first-child{background:var(--selected);padding-right:72px;font-weight:500}
-    #ideas button:first-child span,#more-ideas{color:var(--accent)}
-    #ideas button:hover,#ideas button:focus-visible{background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
-    .line:not(.expanded) #ideas button:not(:first-child),#hint:empty{display:none}
-    #more-ideas{position:absolute;right:3px;top:4px;font-size:12px}
+    #hint:empty{display:none}
     #hint{position:fixed;inset:auto;margin:0;background:var(--surface,Canvas);color:var(--ink,CanvasText);border:1px solid var(--edge);box-shadow:0 6px 24px #0002;border-radius:11px}
     #hint{padding:7px 10px;overflow-wrap:anywhere;white-space:pre-wrap;max-height:80px;overflow:auto;width:max-content;max-width:min(400px,90vw);pointer-events:none}
     dialog{background:var(--surface,Canvas);color:var(--ink,CanvasText);border:1px solid var(--line,CanvasText);border-radius:16px;width:min(720px,90vw);max-height:80vh;padding:20px;box-shadow:0 16px 60px #0003;font:inherit}
@@ -223,7 +235,7 @@ function mountWriting(panel,parentSignal){
     #compare{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));overflow:auto;min-height:0}
     pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--subtle);border-radius:8px;margin:8px 0 0}
     #actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}#actions button{border-color:var(--control);padding:6px 12px;min-height:34px;font-weight:500}#actions button:last-child{background:var(--accent,Highlight);color:var(--on-accent,HighlightText);font-weight:600}
-  </style><div class="line" hidden><div id="ideas"></div><button type="button" id="more-ideas" aria-controls="ideas"></button></div><div id="hint" popover="manual" role="status"></div>`
+  </style><div id="hint" popover="manual" role="status"></div>`
   const entry=document.createElement('span')
   entry.id='luma-optimize'
   const icon=entry.attachShadow({mode:'open'})
@@ -264,8 +276,9 @@ function mountWriting(panel,parentSignal){
     b.onclick=action;parent.append(b);return b
   }
   let editor,composing=false,pending,undo,preview,hintTimer
-  const ideas=get('ideas'),notice=action('notice')
+  const notice=action('notice')
   const snapshot=()=>composing?null:composerSnapshot(editor)
+  const predictions=mountPredictions({signal,snapshot,prefs,status:$('#api-status'),errorStatus:$('#prediction-error'),activeThread:()=>composerRow(editor)?.dataset.responseUpdateThread})
   const tip=get('hint')
   function placePopup(popup){
     const rect=editor.closest('[data-composer-surface-variant]').getBoundingClientRect()
@@ -318,7 +331,6 @@ function mountWriting(panel,parentSignal){
   }
   run.oncontextmenu=e=>{e.preventDefault();settings('#model-heading')}
   let dispatch
-  const suggestions=mountSuggestions({page,prefs,save,changed,signal,ideas,snapshot,apply,send:form=>dispatch?.(form)})
   document.addEventListener('visibilitychange',refresh,{signal})
   page.connectAssistant=send=>{const first=!dispatch;dispatch=send;if(first)refresh()}
   function testState(){
@@ -344,7 +356,6 @@ function mountWriting(panel,parentSignal){
     refresh()
   }
   page.receive=(id,result)=>{
-    if(suggestions.receive(id,result)){refresh();return}
     if(!pending||pending.id!==id||signal.aborted)return
     const {draft,enhanced,timer}=pending
     clearTimeout(timer);pending=null;testState();refresh()
@@ -366,18 +377,15 @@ function mountWriting(panel,parentSignal){
     if(result.tested){notice.className='success';notice.textContent='连接测试通过'}
   }
   let provider
-  const modelFields=[$('#model'),$('#suggest-model')]
-  for(const field of modelFields)field.addEventListener('change',()=>{field.title=field.value})
   const models=$('#model')
   let activeModel='',baseline,mode=prefs.mode
   function testTarget(){
-    const suggestion=$('#suggest-model').value
-    const model=suggestion&&baseline&&suggestion!==baseline.suggestion&&models.value===baseline.model?suggestion:models.value
+    const model=models.value
     return model&&provider?{version:provider.version,model}:null
   }
   function values(){
-    return {model:models.value,suggestion:$('#suggest-model').value,aiSuggest:$('#aiSuggest').checked,
-      optimize:$('#optimize').checked,quick:$('#quick').checked,enhanced:optimizer.value==='enhance',contextTurns:Number(turns.value),mode}
+    return {model:models.value,
+      apiPrediction:$('#apiPrediction').checked,optimize:$('#optimize').checked,quick:$('#quick').checked,enhanced:optimizer.value==='enhance',contextTurns:Number(turns.value),mode}
   }
   page.isDirty=()=>!!(modified()||baseline&&JSON.stringify(baseline)!==JSON.stringify(values()))
   function changed(){
@@ -392,11 +400,10 @@ function mountWriting(panel,parentSignal){
   function restoreFields(){
     mode=prefs.mode;showMode()
     optimizer.value=prefs.enhanced?'enhance':'legacy';turns.value=String(prefs.contextTurns)
-    for(const k of ['optimize','quick'])$('#'+k).checked=prefs[k]
+    for(const k of ['apiPrediction','optimize','quick'])$('#'+k).checked=prefs[k]
     showOptimizer()
-    if(provider)suggestions.configure(provider)
     models.value=activeModel
-    for(const field of modelFields)field.title=field.value
+    models.title=models.value
     baseline=values();changed()
   }
   page.cancelChanges=()=>{if(pending?.kind==='test')cancel();restoreFields()}
@@ -412,9 +419,8 @@ function mountWriting(panel,parentSignal){
       if(!nameField.hidden)draft.mode=next.modes.push([name,text])-1
       else next.modes[mode][1]=text
     }
-    for(const k of ['optimize','quick','enhanced','contextTurns','mode'])next[k]=draft[k]
+    for(const k of ['apiPrediction','optimize','quick','enhanced','contextTurns','mode'])next[k]=draft[k]
     if(draft.model&&draft.model!==baseline.model)next.optimizationModel={url:provider.url,model:draft.model}
-    if(draft.suggestion!==baseline.suggestion||draft.aiSuggest!==baseline.aiSuggest)suggestions.commit(next)
     if(!save(next))return false
     if(pending)cancel()
     if(!prefs.optimize){undo=null;close()}
@@ -441,7 +447,7 @@ function mountWriting(panel,parentSignal){
     notice.textContent=''
     refresh()
   }
-  models.onchange=changed
+  models.onchange=()=>{models.title=models.value;changed()}
   $('#provider').onclick=()=>page.getRootNode().querySelector('[data-tab="account"]').click()
   testButton.onclick=e=>{
     const target=testTarget()
@@ -466,7 +472,7 @@ function mountWriting(panel,parentSignal){
   const optimizer=$('#optimizer'),turns=$('#context-turns')
   function showOptimizer(){
     const enhanced=optimizer.value==='enhance'
-    $('#context-setting').hidden=$('#context-note').hidden=!enhanced
+    $('#context-setting').hidden=!enhanced
     $('#legacy-templates').hidden=enhanced
   }
   optimizer.onchange=turns.onchange=()=>{
@@ -475,7 +481,7 @@ function mountWriting(panel,parentSignal){
     }
     showOptimizer();changed()
   }
-  for(const k of ['optimize','quick'])$('#'+k).onchange=changed
+  for(const k of ['apiPrediction','optimize','quick'])$('#'+k).onchange=changed
   function options(el,list,index){
     el.replaceChildren(...list.map(([name],i)=>new Option(name,String(i))))
     el.selectedIndex=Math.min(Math.max(index,0),list.length-1)
@@ -545,7 +551,8 @@ function mountWriting(panel,parentSignal){
     }
     const visible=[...document.querySelectorAll('main [data-composer-surface-variant] .ProseMirror[contenteditable=true]')].filter(e=>e.offsetWidth)
     const current=visible.length===1?visible[0]:null
-    if(editor!==current){invalidate();editor=current;composing=false;entry.remove();host.remove();suggestions.refresh(null);get('hint').textContent=''}
+    if(editor!==current){invalidate();editor=current;composing=false;entry.remove();host.remove();get('hint').textContent=''}
+    predictions.refresh()
     if(!editor)return
     const box=editor.closest('[data-composer-surface-variant]')
     if(box.previousElementSibling!==host)box.before(host)
@@ -559,14 +566,51 @@ function mountWriting(panel,parentSignal){
       run.title=label+' · 右键打开优化设置'
       run.querySelector('path').setAttribute('d',symbols[label])
     }
-    suggestions.refresh(editor,!!dispatch)
   }
   for(const event of ['compositionstart','compositionend','input'])document.addEventListener(event,e=>{
     if(!editor?.contains(e.target))return
     if(event!=='input')composing=event==='compositionstart'
     invalidate();refresh()
   },{signal,capture:true})
-  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);entry.remove();host.remove();delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
+  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);entry.remove();host.remove();delete page.updatePredictionStatus;delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
   restoreFields();refresh()
-  return {refresh}
+  return {refresh,predictions}
+}
+
+// Only sample visible user bubbles and final replies, never the transcript of tool calls.
+function contextText(node,limit){
+  if(!node)return ''
+  const clone=node.cloneNode(true)
+  clone.querySelectorAll('pre,code,blockquote,button,[hidden],[aria-hidden=true],[data-code-block],[data-attachment-id],[data-file-chip],img,svg').forEach(n=>n.remove())
+  return clone.textContent.trim().replace(/(?:sk-|Bearer\s+)[\w.-]{8,}|(?:password|api[_-]?key|token|密钥|密码)\s*[:=：]\s*\S+/gi,'[已隐藏]').slice(-limit)
+}
+function optimizationHistory(main,draft,historyCount){
+  const visible=selector=>[...main.querySelectorAll(selector)].filter(n=>n.getClientRects().length)
+  const rows=visible('[data-response-update-thread][data-response-update-turn]'),row=rows.at(-1)
+  if(!row)return null
+  const {responseUpdateThread:thread,responseUpdateTurn:turn}=row.dataset
+  const transcript=visible('[data-turn-transcript]').at(-1)
+  const live=transcript?.dataset.turnTranscript==='live'
+  if(live)return null
+  const userSelector='[data-user-message-bubble],[data-conversation-role=user],[data-markdown-text-tone=user-message]'
+  const user=visible(userSelector).at(-1)
+  if(user&&row.compareDocumentPosition(user)&Node.DOCUMENT_POSITION_FOLLOW&&!row.contains(user))return null
+  const busy=visible('[data-testid="stop-button"],button[aria-label^="停止生成"],button[aria-label="停止"],button[aria-label="Stop"],button[aria-label^="Stop generating"]').length>0
+  if(busy||!isFinalResponse(row)||thread!==draft.thread||turn!==draft.turn)return null
+  const turns=new Map()
+  for(const r of rows){
+    if(r.dataset.responseUpdateThread!==thread||!isFinalResponse(r))continue
+    const box=r.closest('[data-content-search-turn-key]')
+    const question=box?.querySelector(userSelector)
+    const answer=(r.closest('[data-local-conversation-final-assistant]')||r).querySelector('[data-markdown-text-style="assistant-message"]')
+    if(answer)turns.set(r.dataset.responseUpdateTurn,{question,answer})
+  }
+  if(!turns.has(turn))return null
+  const history=[]
+  for(const {question,answer} of [...turns.values()].slice(-historyCount)){
+    const q=contextText(question,6001),a=contextText(answer,6001)
+    if(!q||!a)return null
+    history.push({role:'user',text:q},{role:'assistant',text:a})
+  }
+  return history
 }

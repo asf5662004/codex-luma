@@ -21,9 +21,10 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       <button data-composer-navigation-target="reasoning">模型</button>
     </form></main><output></output><script>
     ${read('thread-width.js')}
+    ${read('panel-help.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
-    ${['composer','next-actions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
+    ${['composer','predictions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
     const mount=${read('panel.js')}
     ;(async()=>{
       const $=s=>document.querySelector(s),check=(v,name)=>{if(!v)throw Error(name)}
@@ -53,7 +54,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手/用量与重置','五页导航')
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
-      check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#aiSuggest'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
+      check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#native-predictions'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
       check(!root.querySelector('details[open],details details'),'低频分组单层默认收起')
       const folds=[...root.querySelectorAll('article:not(#provider-form) details')]
       folds.forEach(d=>d.open=true)
@@ -65,6 +66,16 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       el('#route-badge').textContent='第三方 API'
       el('#provider-form').connect({mainMode:'proxy',ready:true,saved:true,url:'https://example.org/v1',ids:[longName],model:longName,imports:[{id:'other',name:'custom',url:'https://other.invalid',model:longName}]},()=>{})
       el('#provider-form').renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
+      const accountForm=el('#provider-form'),prediction=el('#prediction-status')
+      check(workspace.querySelector('[name=dynamicTitles]')&&workspace.querySelector('#title-search'),'工作区包含动态标题和历史搜索')
+      check(prediction.textContent.includes('无需登录')&&!el('#apiPrediction').checked,'第三方建议默认关闭')
+      accountForm.renderAccount({signedIn:true,mainMode:'chatgpt',runningMode:'proxy'})
+      check(prediction.textContent.includes('当前仍使用第三方'),'切换尚未生效')
+      accountForm.renderAccount({signedIn:false,mainMode:'chatgpt',runningMode:'chatgpt'})
+      check(prediction.textContent.includes('先登录'),'未登录指引')
+      accountForm.renderAccount({signedIn:true,mainMode:'chatgpt',runningMode:'chatgpt'})
+      check(prediction.textContent.includes('旧会话')&&!prediction.textContent.includes('已开启'),'账号模式不承诺官方预测可用')
+      accountForm.renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
       Object.assign(drawer.style,{top:'0',bottom:'auto',height:'820px'})
       for(theme of ['crystal','alabaster','warm','obsidian','crystal']){
         panel.reflect()
@@ -79,6 +90,18 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
             tab.click()
             const content=el('#content')
             check(!root.querySelectorAll('article')[i].hidden&&content.scrollWidth<=content.clientWidth,theme+w+' '+tab.textContent+' 溢出')
+            const article=root.querySelectorAll('article')[i],tips=article.querySelectorAll('.panel-info')
+            check(tips.length>0&&[...tips].every(b=>b.nextElementSibling.id===b.getAttribute('aria-describedby')&&!b.nextElementSibling.offsetHeight),tab.dataset.tab+' 说明默认隐藏并关联控件')
+            const first=tips[0],height=article.offsetHeight
+            first.click()
+            const tip=first.nextElementSibling,rect=tip.getBoundingClientRect()
+            check(tip.matches(':popover-open')&&article.offsetHeight===height&&rect.left>=8&&rect.right<=innerWidth-8&&rect.bottom<=innerHeight-8,tab.dataset.tab+' 提示浮层不占位、不越界 '+w+JSON.stringify([tip.matches(':popover-open'),height,article.offsetHeight,rect.left,rect.right,rect.bottom,innerHeight,first.disabled,innerWidth]))
+            first.click()
+            if(tab.dataset.tab==='calendar'){
+              el('#quota-config').click();el('#quota-source').value='proxy';el('#quota-source').onchange()
+              check(el('#quota-proxy p').offsetHeight&&el('#quota-proxy p').innerText.includes('API Key'),'密钥外发警告保持可见')
+              el('#quota-config').click()
+            }
             if(['account','assistant'].includes(tab.dataset.tab)){
               const bar=el('#'+tab.dataset.tab+'-bar'),y=bar.getBoundingClientRect().top
               content.scrollTop=content.scrollHeight
@@ -106,7 +129,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
             }
           }
         }
-        check(el('#suggest-model').title===longName&&el('#model').title===longName,'长模型名提示')
+        check(el('#model').title===longName,'长模型名提示')
         if(light){
           check(styleOf('nav button[aria-pressed=true]').color==='rgb(35, 86, 149)','导航选中态')
           check(styleOf('header small').color==='rgb(82, 96, 120)','版本文字')
@@ -114,7 +137,17 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       }
       root.querySelector('[data-tab="account"]').click()
       panel.showWriting();check(!el('#writing').hidden&&el('#assistant-service').textContent.includes('已配置'),'AI 助手服务状态')
-      el('#provider').click()
+      const info=el('#writing .panel-info'),help=el('#optimize-note'),bodyHeight=el('#writing').offsetHeight
+      check(root.querySelectorAll('#writing .panel-info').length===5&&!help.offsetHeight&&!prediction.offsetHeight,'常规提示默认不占空间')
+      info.dispatchEvent(new FocusEvent('focus'));check(help.matches(':popover-open')&&help.textContent.includes('可能计费')&&bodyHeight===el('#writing').offsetHeight,'聚焦提示不改变布局')
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))
+      check(!help.matches(':popover-open')&&!drawer.hidden,'Esc 优先关闭提示')
+      const apiInfo=el('[aria-describedby="api-help"]'),enabled=el('#apiPrediction').checked
+      apiInfo.click();check(el('#api-help').matches(':popover-open')&&el('#apiPrediction').checked===enabled,'点击提示不切换开关')
+      apiInfo.click();check(!el('#api-help').matches(':popover-open'),'再次点击收起')
+      info.click()
+      el('#prediction-account').click();check(!accountForm.hidden&&el('#mode-confirm').hidden&&!help.matches(':popover-open'),'切页收起提示并定位主对话模式')
+      panel.showWriting();el('#provider').click()
       const form=root.querySelector('#provider-form')
       check(!form.hidden&&!form.querySelector('#provider-official')&&!form.querySelector('#provider-url').readOnly&&root.querySelector('#upgrade'),'第三方 API 地址可编辑且保留升级入口')
       let action
@@ -298,6 +331,7 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
     <header data-app-shell-focus-area="main"><div data-control-group><button data-app-shell-workspace-layout-toggle="main">侧栏</button></div></header>
     <output></output><script>
     ${read('thread-width.js')}
+    ${read('panel-help.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const mount=${read('panel.js')}

@@ -74,19 +74,9 @@ test('设置面板与后台绑定只转发允许的命令',async()=>{
   await Promise.resolve();assert.equal(reply.id,id);assert.match(reply.error,/第三方 API/)
 })
 
-test('建议复用第三方模型，独立取消，不阻塞手动优化',async t=>{
+test('旧版建议请求不会向第三方发送对话',async t=>{
   let count=0
-  const {model,draft}=setup(t,async(url,{body,signal})=>{
-    count++
-    const req=JSON.parse(body)
-    if(req.input==='草稿')return {ok:true,json:async()=>({output_text:'新草稿'})}
-    assert.equal(req.store,false);assert.match(req.instructions,/四条/);assert.doesNotMatch(req.instructions,/模板/)
-    return new Promise((_,reject)=>signal.addEventListener('abort',reject))
-  })
-  const form={...draft,id:'suggestion',kind:'suggest',text:'示例对话'}
-  const job=model(form)
-  assert.match((await model(form)).error,/等待/)
-  assert.deepEqual(await model(draft),{text:'新草稿'})
-  await model({kind:'cancel',id:form.id});assert.match((await job).error,/取消/)
-  assert.equal(count,2)
+  const {model,draft}=setup(t,async()=>{count++})
+  assert.match((await model({...draft,kind:'suggest'})).error,/不支持/)
+  assert.equal(count,0)
 })

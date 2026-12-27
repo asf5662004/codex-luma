@@ -15,14 +15,17 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     el.append(node('span',left),node('b',right));return el
   }
   let source=read(storage)==='official'?'official':'proxy',identity='',endpoint='',current,selected='',active=false,send,job,timer,attempt=0,blocked=false,stale=false,plan,confirmed=null,checkRecovery=false
-  region.innerHTML=`<div class="rc-row"><strong id="quota-title"></strong><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
+  region.innerHTML=`<div class="rc-row"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','切换额度来源不会改变主对话模式。实色表示已用额度，竖线表示周期已过时间。预测按当前消耗速度估算。')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden><label>额度来源<select id="quota-source"><option value="proxy">CLIProxy 共享账号池</option><option value="official">已登录的 ChatGPT 账号</option></select></label>
     <div id="quota-proxy"><label for="quota-endpoint">独立查询地址（可选）</label><input id="quota-endpoint" type="url" placeholder="留空使用当前第三方连接" autocomplete="off" spellcheck="false">
-    <p>沿用「账号与模型」中保存的 API Key。独立地址会收到该密钥，请只填写可信服务地址。无需管理密钥。</p></div>
-    <p>仅切换额度来源，不改变主对话模式。</p><button id="quota-apply">连接并保存</button></div>
+    <p>独立地址会收到已保存的 API Key，请只填写可信地址。</p></div>
+    <button id="quota-apply">连接并保存</button></div>
     <div id="quota-status" role="status"></div><div id="quota-results"></div>`
   const status=$('#quota-status'),results=$('#quota-results'),settings=$('#quota-settings'),input=$('#quota-endpoint'),picker=$('#quota-source')
-  function report(message,warn=false){
+  function report(message,warn=false,updated=0){
+    const time=$('#quota-time')
+    time.textContent=updated?display(updated).slice(-5)+' 更新':''
+    time.title=updated?display(updated):''
     status.textContent=message;status.classList.toggle('rc-wait',warn)
     $('#quota-refresh').disabled=!!job;$('#quota-apply').disabled=!!job
   }
@@ -34,74 +37,99 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   $('#quota-config').onclick=()=>viewSettings(settings.hidden)
   const title=()=>{$('#quota-title').textContent=sourceLabel[source]}
   title()
-  function drawWindow(account,w){
+  const compactDuration=ms=>ms>=24*hour?Math.floor(ms/(24*hour))+' 天 '+Math.floor(ms/hour)%24+' 小时':duration(ms)
+  function drawWindow(account,w,caption,open){
     const box=node('div',null,'q-window'),reset=Date.parse(w.resetAt),left=reset-now()
-    const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-Date.parse(w.updatedAt||account.updatedAt)>15*60000
-    const f=w.forecast||{},used=w.usedPercent,elapsed=w.elapsedPercent
-    const risk=outdated?'unknown':w.remainingPercent===0?'exhausted':Object.hasOwn(labels,f.status)?f.status:'unknown'
-    box.dataset.risk=risk
-    box.append(row(typeLabel(w.type)+'额度','剩余 '+pct(w.remainingPercent),'q-caption'))
-    const bar=node('div',null,'q-track')
-    if(Number.isFinite(used)){
-      const fill=node('div');fill.style.width=Math.min(100,Math.max(0,used))+'%';bar.append(fill)
-      bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',typeLabel(w.type)+'已用额度');bar.setAttribute('aria-valuenow',String(used))
-    }
-    if(Number.isFinite(elapsed)){
-      const mark=node('i');mark.style.left=Math.min(100,Math.max(0,elapsed))+'%';bar.append(mark)
-    }
-    box.append(bar,row('已用 '+pct(used),'时间已过 '+pct(elapsed),'q-scale'))
     const usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
-    const baseline=Number.isFinite(usedAt)?usedAt:now()
-    const exhaust=Number.isFinite(f.estimatedHoursLeft)?baseline+hour*f.estimatedHoursLeft:null
-    let verdict=outdated?'数据已过期，暂停预测':labels[risk]
-    if(!outdated&&risk!=='unknown'&&risk!=='exhausted'){
-      if(exhaust&&exhaust<reset)verdict+=' · 预计提前 '+duration(reset-exhaust)+' 耗尽'
-      else if(Number.isFinite(f.projectedUsedPercent)&&f.projectedUsedPercent<=100)verdict+=' · 重置时预计剩余 '+pct(100-f.projectedUsedPercent)
+    const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-usedAt>15*60000
+    const f=w.forecast||{},remaining=w.remainingPercent
+    const risk=outdated?'unknown':remaining===0?'exhausted':Number.isFinite(remaining)&&left>0&&Object.hasOwn(labels,f.status)?f.status:'unknown'
+    const predict=risk!=='unknown'&&risk!=='exhausted'
+    const exhaust=predict&&Number.isFinite(f.estimatedHoursLeft)?(Number.isFinite(usedAt)?usedAt:now())+hour*f.estimatedHoursLeft:null
+    const early=exhaust&&exhaust<reset
+    box.dataset.risk=risk
+    const heading=node('div',null,'rc-row q-heading')
+    heading.append(node('span',caption||typeLabel(w.type)+'额度'),node('span',outdated?'数据已过期，暂停预测':labels[risk],'q-verdict'))
+    const metric=node('div',null,'q-metric')
+    metric.append(node('span',(caption?typeLabel(w.type):'')+'剩余 '),node('strong',pct(remaining)))
+    box.append(heading,metric)
+    const used=w.usedPercent,elapsed=w.elapsedPercent
+    if(Number.isFinite(used)){
+      const bar=node('div',null,'q-track'),fill=node('div')
+      fill.style.width=used+'%';bar.append(fill)
+      bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',typeLabel(w.type)+'已用额度');bar.setAttribute('aria-valuenow',String(used))
+      if(Number.isFinite(elapsed)){
+        const mark=node('i');mark.style.left=elapsed+'%';bar.append(mark)
+        bar.setAttribute('aria-valuetext','已用 '+pct(used)+'，周期已过 '+pct(elapsed))
+      }
+      box.append(bar,row('已用 '+pct(used),Number.isFinite(elapsed)?'周期已过 '+pct(elapsed):'','q-scale'))
     }
-    box.append(node('div',verdict,'q-verdict'))
-    if(reset)box.append(node('p',display(reset)+' 周期重置'+(left>0?' · 还剩 '+duration(left):' · 待更新')))
-    if(!outdated&&risk!=='unknown'&&risk!=='exhausted'){
+    if(early){
+      box.append(node('div',exhaust<=now()?'预计已耗尽，请刷新确认':'预计提前 '+compactDuration(reset-exhaust)+' 耗尽','q-outlook'))
+      if(plan>now()&&plan<reset&&exhaust>now())box.append(node('p',exhaust<plan?'预计在全局预告时间前耗尽。':'若全局重置按时覆盖此账号，预计可用到那时。'))
+    }else if(predict){
+      const projected=f.projectedUsedPercent
+      const text=Number.isFinite(projected)&&projected<=100?'重置时预计剩余 '+pct(100-projected):
+        (projected>100||risk==='fast'||risk==='insufficient')?'预计在重置前耗尽':'预计可用到重置'
+      box.append(node('div',text,'q-outlook'))
+    }
+    if(reset){
+      const date=new Date(reset)
+      const when=left>31*24*hour||left<0?display(reset):`${date.getMonth()+1} 月 ${date.getDate()} 日 ${display(reset).slice(-5)}`
+      box.append(row(when+' 重置',left>0?'还剩 '+compactDuration(left):'待更新','q-reset'))
+    }
+    const details=node('details',null,'q-details')
+    details.dataset.key=account.id+':'+w.type;details.open=open.has(details.dataset.key)
+    details.append(node('summary',predict?'用量详情与预测':'用量详情'))
+    if(Number.isFinite(used)&&Number.isFinite(elapsed))details.append(node('p','色条表示已用额度，竖线表示周期已过时间。'))
+    if(predict){
       const short=w.durationSeconds<=86400,unit=short?'小时':'天',limit=short?f.recommendedHourlyPercent:f.recommendedDailyPercent
-      const parts=[]
-      if(Number.isFinite(f.hourlyPercent))parts.push('平均每'+unit+'消耗 '+pct(f.hourlyPercent*(short?1:24)))
-      if(Number.isFinite(limit))parts.push('建议每'+unit+'不超过 '+pct(limit))
-      if(parts.length)box.append(node('p',parts.join(' · ')))
-      if(exhaust&&exhaust<reset)box.append(node('p','预计 '+display(exhaust)+' 耗尽'))
-      if(plan>now()&&plan<reset&&exhaust&&exhaust<reset)box.append(node('p',exhaust<plan?'预计在全局预告时间前耗尽。':'若全局重置按时覆盖此账号，预计可用到那时。','q-tip'))
+      if(Number.isFinite(f.hourlyPercent))details.append(row('平均每'+unit+'消耗 ',pct(f.hourlyPercent*(short?1:24))))
+      if(Number.isFinite(limit))details.append(row('建议每'+unit+'不超过 ',pct(limit)))
+      if(early)details.append(row('预计耗尽时间 ',display(exhaust)))
     }
+    const shared=source==='proxy'?'用量包含所有共享成员。'+(current.accounts.length>1?'平均剩余按同套餐、同周期分别计算。':''):''
+    if(shared||predict)details.append(node('p',shared+(predict?'预测按当前消耗速度估算。':'')))
+    box.append(details)
     return box
   }
   function render(){
-    const focused=page.getRootNode().activeElement?.closest?.('#quota-results summary')?.parentElement.dataset.account
+    const focused=page.getRootNode().activeElement?.closest?.('#quota-results summary')?.parentElement.dataset.key
     if(!current){results.replaceChildren();onChange();return}
-    const accounts=current.accounts,p=current.pool,open=new Set([...results.querySelectorAll('details[open]')].map(d=>d.dataset.account))
-    const first=!results.childElementCount
+    const accounts=current.accounts,p=current.pool,open=new Set([...results.querySelectorAll('details[open]')].map(d=>d.dataset.key))
+    const first=!results.querySelector('.q-account>details')
     results.replaceChildren()
-    if(source==='proxy'){
+    if(source==='proxy'&&accounts.length>1){
       const overview=node('div',null,'q-overview')
       overview.append(row('共 '+p.total+' 个账号',p.available+' 可用 · '+p.exhausted+' 耗尽 · '+p.abnormal+' 异常'))
       const risks=accounts.filter(a=>!a.stale&&a.status==='available'&&a.windows.some(w=>!w.stale&&['fast','insufficient'].includes(w.forecast?.status))).length
       if(p.unknown||p.disabled)overview.append(node('p',`${p.unknown||0} 状态未知 · ${p.disabled||0} 已停用`))
       if(!stale&&risks)overview.append(node('div',`${risks} 个可用账号可能在周期重置前耗尽`,'rc-wait'))
       for(const g of p.groups||[])overview.append(row([g.plan,typeLabel(g.type),g.count+' 个账号'].join(' · '),'平均剩余 '+pct(g.remainingPercent)))
-      if(!stale&&!current.stale&&Date.parse(p.nextRecoveryAt)>now())overview.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
       results.append(overview)
     }
-    if(source==='proxy'&&accounts.length)results.append(node('p','用量包含所有共享成员。平均剩余按同套餐、同周期分别计算。'))
+    if(source==='proxy'&&!stale&&Date.parse(p.nextRecoveryAt)>now())results.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
     if(!accounts.length)results.append(node('p','没有可查看的订阅账号。'))
     for(const [i,a] of accounts.entries()){
-      const item=node('details'),head=node('summary'),windows=a.windows||[]
-      item.dataset.account=a.id;item.open=first?i===0:open.has(a.id)
-      const name=source==='official'?'ChatGPT':a.name
-      head.append(node('span',[name,a.plan].filter(Boolean).join(' · ')),node('span',stale||current.stale||a.stale?'缓存':accountLabels[a.status]||'状态未知'))
-      item.append(head,...windows.map(w=>drawWindow(a,w)))
-      if(!windows.length)item.append(node('p','暂无可用的周期额度数据。'))
-      const line=node('div',null,'q-account');line.append(item)
-      if(windows.length)line.append(node('div',windows.map(w=>typeLabel(w.type)+'剩余 '+pct(w.remainingPercent)).join('　'),'q-brief'))
+      const windows=a.windows||[],line=node('div',null,'q-account')
+      const name=source==='official'?'ChatGPT':a.name.replace(/^账号\s*/,'')
+      const caption=[a.plan,name].filter(Boolean).join(' · ')
+      const state=stale||current.stale||a.stale?'缓存':accountLabels[a.status]||'状态未知'
+      if(accounts.length===1&&windows.length){
+        if(state!=='可用'&&state!=='缓存'&&!(state==='额度耗尽'&&windows.some(w=>w.remainingPercent===0)))line.append(node('div','账号'+state,'rc-wait'))
+        line.append(...windows.map((w,index)=>drawWindow(a,w,index===0?caption:'',open)))
+      }else{
+        const item=node('details'),head=node('summary')
+        item.dataset.key=a.id;item.open=first?i===0:open.has(a.id)
+        head.append(node('span',caption),node('span',state,state==='可用'?'':'rc-wait'))
+        item.append(head,...windows.map(w=>drawWindow(a,w,'',open)))
+        if(!windows.length)item.append(node('p','暂无可用的周期额度数据。'))
+        line.append(item)
+        if(windows.length)line.append(node('div',windows.map(w=>typeLabel(w.type)+'剩余 '+pct(w.remainingPercent)).join('　'),'q-brief'))
+      }
       results.append(line)
     }
-    if(accounts.some(a=>a.windows?.length))results.append(node('p','色条表示已用额度，竖线表示周期已过时间。预测按当前消耗速度估算。'))
-    if(focused)[...results.querySelectorAll('details')].find(d=>d.dataset.account===focused)?.querySelector('summary')?.focus({preventScroll:true})
+    if(focused)[...results.querySelectorAll('details')].find(d=>d.dataset.key===focused)?.querySelector('summary')?.focus({preventScroll:true})
     if(!accounts.some(a=>a.id===selected))selected=''
     onChange()
   }
@@ -146,11 +174,13 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         const before=current.accounts.find(x=>x.id===a.id&&!x.stale)?.windows.find(x=>x.type===w.type&&!x.stale)?.remainingPercent
         return Number.isFinite(before)&&Number.isFinite(w.remainingPercent)&&w.remainingPercent>before
       })).length
-      recovery=recovered?' · '+recovered+' 个账号额度回升':' · 暂未检测到额度回升'
+      recovery=recovered?recovered+' 个账号额度回升':'暂未检测到额度回升'
     }
     page.quotaMinute=Math.floor(now()/60000)
     current=d;stale=!!d.stale;blocked=false;checkRecovery=false
-    report((stale?'缓存已过期':d.partial?'部分账号数据已过期':'已更新')+(Date.parse(d.updatedAt)?' · '+display(Date.parse(d.updatedAt)):'')+recovery,stale||d.partial)
+    const updated=Date.parse(d.updatedAt),warning=stale?'缓存已过期':d.partial?'部分账号数据已过期':''
+    if(warning)report([warning,updated&&display(updated),recovery].filter(Boolean).join(' · '),true)
+    else report(recovery,false,updated)
     render()
   }
   $('#quota-apply').onclick=()=>{

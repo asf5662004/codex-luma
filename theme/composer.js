@@ -8,9 +8,12 @@ function composerBlocker(editor){
   if(editor.querySelector(':not(p,br,span,strong,b,em,i,u,s,del,mark,code,a,pre,div,ol,ul,li,blockquote,h1,h2,h3,h4,h5,h6),[hidden],[aria-hidden=true]'))return '输入框含特殊内容，请粘贴为纯文本再优化。'
   return ''
 }
+function composerRow(editor){
+  const main=editor?.closest('main')
+  return main&&[...main.querySelectorAll('[data-response-update-thread]')].findLast(n=>n.offsetWidth)
+}
 function composerSnapshot(editor){
   if(composerBlocker(editor))return null
-  const box=editor.closest('[data-composer-surface-variant]')
   // Formatted drafts can be read, but replacing them would discard formatting.
   const copyOnly=!!editor.querySelector(':not(p,br,span),span:not(:empty)[style]')||
     [...editor.childNodes].some(n=>n.nodeName!=='P')
@@ -25,8 +28,7 @@ function composerSnapshot(editor){
     return line==='\n'&&p.querySelectorAll('br').length===1?'':line
   }
   const text=copyOnly?editor.innerText:[...editor.childNodes].map(paragraph).join('\n')
-  const main=box.closest('main')
-  const row=[...main.querySelectorAll('[data-response-update-thread]')].filter(n=>n.offsetWidth).at(-1)
+  const row=composerRow(editor)
   return {editor,text,copyOnly,thread:row?.dataset.responseUpdateThread,turn:row?.dataset.responseUpdateTurn,route:location.href}
 }
 function sameDraft(a,b){

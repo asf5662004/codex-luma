@@ -1,4 +1,20 @@
-# macOS 安装版维护
+# Codex Luma 双端发布与维护
+
+## 版本分级
+
+macOS 和 Windows 共用 `package.json` 的 `version`。按上次正式发布以来的全部变化定级，混合发布只取最高等级，同一批次只升一次。
+
+| 等级 | 适用变更 | 版本示例 |
+|---|---|---|
+| 主版本 `X` | 产品正式成熟、重大架构变革、破坏现有兼容性的升级 | `0.9.0 → 1.0.0` |
+| 次版本 `Y` | 新增独立模块、重大功能升级、核心交互重构 | `0.6.4 → 0.7.0` |
+| 修订版本 `Z` | 缺陷修复、局部界面调整、性能优化 | `0.7.0 → 0.7.1` |
+
+1. 核对最近正式版及远端标签，列出本批次用户可见的变化。按最高等级将对应数字加一，右侧数字归零。`0.x` 阶段也按此分级，首次进入 `1.0.0` 须由负责人确认产品已达到正式成熟的里程碑。
+2. 新增独立模块或范围扩大时主动提出版本建议并说明理由。普通开发不自动升版。候选版本未发布时，按最近正式版重新定级。例如在 `0.6.4` 后新增「用量与重置」，即使同时修复多个问题，本批次仍定为 `0.7.0`。
+3. 确认后修改 `package.json`，同步 `releases/X.Y.Z.html`，保留已发布版本的说明。预览批次和 `DEV` 标识不参与比较。双端从同一提交构建，核对应用、安装包、更新清单与 `vX.Y.Z` 标签一致。不得覆盖已发布的产物或复用标签。
+
+## macOS 构建环境
 
 安装版使用 Codex 客户端自带的 Node.js。开发机还需要 macOS、Xcode、Node.js 22 以上和支持 venv 的 Python 3.11 以上。首次构建从 GitHub 下载固定版本的 Sparkle 并校验摘要，从 PyPI 在 dist 下安装 dmgbuild。
 
@@ -18,7 +34,7 @@ npm run verify:release -- test
 
 ## 正式构建
 
-1. 更新 `package.json` 和 `releases/<版本>.html`。正式版使用严格递增的三段数字版本号，不复用标签。
+1. 按「版本分级」核对 `package.json` 和 `releases/<版本>.html`，确保版本严格递增。
 2. 用 `security find-identity -v -p codesigning` 确认 Developer ID Application 身份。将证书指纹设为 `LUMA_SIGN_ID`，把已验证的 notarytool 钥匙串配置名称设为 `LUMA_NOTARY_PROFILE`。
 3. 本机 Sparkle 私钥保存在登录钥匙串，账户名为 `io.github.asf5662004.codex-luma`。备份时使用受控的加密存储。不得把私钥、开发者证书或公证凭据提交仓库。切换构建机应迁移同一密钥，重新生成会使原有客户端无法验证更新。
 4. 执行 `npm run build:release`，待应用和 DMG 先后通过公证并装订票据，再执行 `npm run verify:release`。仅发布 `dist/release/` 下本次版本对应的 DMG、ZIP、appcast.xml、SHA256SUMS.txt。

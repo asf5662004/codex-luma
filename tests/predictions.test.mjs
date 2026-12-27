@@ -1,0 +1,75 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {execFileSync} from 'node:child_process'
+import {runInNewContext} from 'node:vm'
+const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const read=name=>readFileSync(new URL('../theme/'+name,import.meta.url),'utf8')
+test('预测仅接受单条短消息，过滤空结果、敏感信息及代替用户授权',()=>{
+  const clean=runInNewContext(read('predictions.js')+';predictionText')
+  for(const value of [null,'','NONE','NONE。','确认执行','可以执行','可以直接发布吗？','好的按推荐执行','直接发布','git push','sk-fake','token=secret','第一步\n第二步','a'.repeat(101)])assert.equal(clean(value),'')
+  assert.equal(clean('可以先检查一下吗？'),'可以先检查一下吗？')
+  assert.equal(clean(' 请列出仍未覆盖的测试。 '),'请列出仍未覆盖的测试。')
+})
+test('第三方预测按轮次请求，保护草稿、原生预测和输入法，释放过期任务',{skip:!existsSync(chrome)},t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-predict-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'test.html')
+  writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>${read('theme.css')}</style>
+  <main><div data-response-update-thread="a" data-response-update-turn="1">模拟</div>
+  <div data-composer-surface-variant><div class="ProseMirror" contenteditable="true"><p class="placeholder"><br></p></div></div></main>
+  <article></article><output></output><script>${['panel-help','composer','predictions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
+  ;(async()=>{
+    const check=(v,m)=>{if(!v)throw Error(m)}
+    const page=document.querySelector('article'),editor=document.querySelector('.ProseMirror'),row=document.querySelector('main>div'),box=editor.parentNode
+    const controller=new AbortController(),ui=mountWriting({writing:page},controller.signal),api=ui.predictions
+    const toggle=page.querySelector('#apiPrediction'),mode=runningMode=>page.updatePredictionStatus({runningMode,signedIn:false})
+    const visible=()=>editor.dataset.lumaPrediction
+    let calls=0,disposed=0,resolve,params,provider='cliproxyapi',fail=false
+    const manager={getCachedConversationMetadata:async()=>({threadSource:'user',latestTurnId:row.dataset.responseUpdateTurn,modelProvider:provider}),
+      sendRequest(method,p){calls++;params=p;if(fail)throw Error('offline');const req=new Promise(r=>resolve=r);req[Symbol.dispose]=()=>disposed++;return req}}
+    const finish=async(id,answer='请列出待测项',sourceTurnId=id)=>{
+      row.dataset.responseUpdateTurn=id
+      const task=api.completed(manager,'a',{id,status:'completed'})
+      await Promise.resolve();resolve?.({sourceTurnId,text:answer});await task
+    }
+    mode('proxy');toggle.click();await finish('1');check(!calls&&page.isDirty(),'保存前禁用')
+    page.saveChanges();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).apiPrediction,'保存开关')
+    mode('chatgpt');await finish('2');mode('proxy');provider='openai';await finish('3');check(!calls,'账号与旧会话保护')
+    provider='luma_windows';await finish('4');check(calls===1&&visible()&&!editor.textContent&&getComputedStyle(editor,'::before').content.includes('列出'),'建议不入稿')
+    check(params.threadId==='a'&&params.expectedTurnId==='4'&&params.disableMcp&&params.interruptOnCancel&&!('model'in params),'继承模型')
+    await finish('4');check(calls===1,'重复通知')
+    editor.dispatchEvent(new CompositionEvent('compositionstart'));check(!visible(),'输入法取消');editor.dispatchEvent(new CompositionEvent('compositionend'))
+    const chip=document.createElement('i');box.append(chip)
+    for(const attr of ['data-attachment-id','data-cumberbatch','aria-label']){chip.setAttribute(attr,'移除引用');await finish('5');chip.removeAttribute(attr)}
+    check(calls===1,'附件、原生预测和引用保护');chip.remove()
+    const status=()=>page.querySelector('#api-status').textContent
+    await finish('6','NONE');check(!visible()&&status().includes('未能预测'),'无结果')
+    row.dataset.responseUpdateThread='b';ui.refresh();check(!status().includes('未能预测'),'会话状态隔离')
+    row.dataset.responseUpdateThread='a';ui.refresh();check(status().includes('未能预测'),'返回原会话')
+    await finish('7','迟到','6');check(!visible()&&status().includes('轮次不匹配'),'轮次校验')
+    row.dataset.responseUpdateTurn='8';const pending=api.completed(manager,'a',{id:'8',status:'completed'});await Promise.resolve()
+    editor.firstChild.textContent='原稿';editor.dispatchEvent(new Event('input',{bubbles:true}));resolve({sourceTurnId:'8',text:'迟到'});await pending
+    await finish('9');check(disposed===1&&!visible()&&editor.textContent==='原稿'&&calls===4,'输入取消和保护草稿')
+    editor.innerHTML='<p><br></p>';await finish('10');row.dataset.responseUpdateThread='b';ui.refresh();check(!visible(),'切换会话')
+    row.dataset.responseUpdateThread='a';fail=true;await finish('11');check(page.querySelector('#prediction-error').textContent.includes('失败'),'失败状态直接显示');fail=false
+    await finish('12');check(!page.querySelector('#prediction-error').textContent,'恢复成功清除错误');api.started('a');check(!visible(),'新轮取消')
+    await finish('13');toggle.click();page.saveChanges();check(!visible(),'关闭即时生效')
+    toggle.click();page.saveChanges();await finish('14',null);check(!visible()&&status().includes('没有返回'),'空文本')
+    await finish('15','确认执行');check(!visible()&&status().includes('安全检查'),'拒绝代授权')
+    editor.style.width='24px';await finish('16');check(!visible()&&status().includes('宽度'),'窄屏')
+    editor.style.width='600px';const before=calls
+    await api.completed(manager,'a',{id:'17',status:'completed'})
+    await new Promise(r=>setTimeout(r,450));row.dataset.responseUpdateTurn='17';ui.refresh()
+    await new Promise(r=>setTimeout(r,200));check(calls===before+1,'延迟绘制后仅请求一次')
+    resolve({sourceTurnId:'17',text:'可以先检查一下吗？'});await Promise.resolve()
+    check(visible()==='可以先检查一下吗？'&&status().includes('已显示'),'正常追问显示')
+    controller.abort();check(!visible(),'热加载清理')
+    document.querySelector('output').textContent='pass'
+  })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)
+  const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=3000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,maxBuffer:8000000,stdio:['ignore','pipe','pipe']})
+  assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+})

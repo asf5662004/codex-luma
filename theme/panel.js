@@ -9,6 +9,8 @@
   const $=sel=>root.querySelector(sel)
   const all=sel=>[...root.querySelectorAll(sel)]
   const sw=(key,label)=>`<label>${label}<input type="checkbox" name="${key}" role="switch"></label>`
+  const heading=(label,id,text)=>`<div class="title help-heading"><h3>${label}</h3>${panelHelp(id,label,text)}</div>`
+  const helpSwitch=(key,label,text)=>`<div class="help-switch"><label for="switch-${key}">${label}</label>${panelHelp(key+'-note',label,text)}<input id="switch-${key}" name="${key}" type="checkbox" role="switch" aria-describedby="${key}-note"></div>`
   const range=(key,label,min,max,suffix='')=>`<label>${label}<input type="range" min="${min}" max="${max}" name="${key}"><output data-unit="${suffix}"></output></label>`
   const select=(key,label,entries)=>`<label>${label}<select name="${key}">${Object.entries(entries).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>`
   const glyph=`<svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#4659c9"/><path d="m8 11 5 5-5 5m8 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 5Q22 10 26 11Q22 12 21 17Q20 12 16 11Q20 10 21 5" fill="#adfff6"/></svg>`
@@ -24,15 +26,14 @@
       <div id="content">
         <article hidden data-page="appearance">
           ${sw('enabled','启用 Luma 外观')}${sw('followSystem','跟随系统外观')}
-          <p id="appearance-hint"></p><h3>主题与配色</h3>
+          <p id="appearance-hint"></p>${heading('主题与配色','theme-note','跟随系统时，浅色使用日光水晶，深色使用黑曜石。手动选色会关闭跟随并启用外观。')}
           <div id="palette">${[['obsidian','黑曜石','#111114','#468aca'],['warm','暖炭灰','#382820','#fdc480'],['crystal','日光水晶','#ffffff','#628ed9'],['alabaster','雪花石膏','#f8ebd8','#d2945b']].map(([id,name,c,a])=>`<button data-theme="${id}"><i style="background:linear-gradient(115deg,${c} 67%,${a} 68%)"></i>${name}</button>`).join('')}</div>
-          <h3>壁纸与背景</h3>
+          ${heading('壁纸与背景','wallpaper-note','媒体只保存在本机当前配置中。视频静音循环，在后台自动暂停。')}
           <div class="actions two"><button id="pick">选取图片或视频</button><button id="original">还原默认壁纸</button></div>
           <input id="file" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm">
           <p id="source"></p>
           ${sw('wallpaper','显示壁纸')}
           ${select('fit','图片布局',{cover:'铺满',contain:'完整显示'})}
-          <p>媒体只保存在本机当前配置中。视频静音循环，在后台自动暂停。</p>
           <details><summary>画面精细调整</summary>
             ${range('opacity','不透明度',0,100,'%')}
             ${range('exposure','曝光',40,135,'%')}
@@ -55,17 +56,22 @@
             ${range('ambient','环境光',0,100,'%')}
             ${sw('ripples','首页字符涟漪')}
             ${sw('conversation','会话字符涟漪')}
-            ${sw('motion','动态效果')}
-            <p>开启动态效果时仍会遵循系统的「减少动态效果」。</p>
+            ${helpSwitch('motion','动态效果','开启动态效果时仍会遵循系统的「减少动态效果」。')}
           </details>
         </article>
         <article hidden data-page="workspace">
-          <h3>布局与交互</h3>
+          ${heading('布局与交互','layout-help','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}
           <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
             <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
           </div></div>
           ${sw('compact','紧凑侧栏')}
           ${sw('smooth','平滑滚动')}
+          ${heading('会话标题','titles-note','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}
+          ${sw('dynamicTitles','跟随话题自动更新标题')}
+          <p id="title-status" role="status"></p>
+          <details id="title-checks" hidden><summary>最近评估记录</summary><div id="title-entries"></div></details>
+          <input type="text" id="title-search" placeholder="搜索本机曾用标题" aria-label="搜索本机曾用标题">
+          <div id="title-results" aria-live="polite"></div>
           <h3>字体与阅读</h3>
           ${range('textSize','正文大小',12,22,' px')}
           ${select('font','界面字体',{default:'跟随系统',pingfang:'苹方',song:'宋体',mono:'等宽'})}
@@ -77,20 +83,17 @@
           ${sw('readLead','自动结论框')}
           ${sw('readTable','表格状态高亮')}
           <details><summary>性能统计</summary>
-            ${sw('statLive','实时输出速度')}
+            ${helpSwitch('statLive','实时输出速度','正文末尾显示最近 3 秒的估算速度，≈ 表示估算值。完成后仅计算最终正文速度，缺少记录时不显示速度。总耗时含工具等待。首字取自 Codex 记录。关闭历史统计会隐藏首次启用前的回复数据。')}
             ${sw('statSpeed','显示正文速度')}
             ${sw('statFirst','显示首字时间')}
             ${sw('statOutput','显示整轮输出量')}
             ${sw('statTime','显示总耗时')}
             ${sw('statDetails','悬停显示详细统计')}
             ${sw('statHistory','历史会话统计')}
-            <p>正文末尾显示最近 3 秒的估算速度，≈ 表示估算值。完成后仅计算最终正文速度，缺少记录时不显示速度。总耗时含工具等待。首字取自 Codex 记录。关闭历史统计会隐藏首次启用前的回复数据。</p>
           </details>
           <details id="startup-group" hidden><summary>启动设置</summary>
-            <div class="actions two"><button id="startup">打开启动设置…</button></div>
-            <p>管理菜单栏助手、登录项和增强加载方式。直接打开官方客户端时会先询问。</p>
+            <div class="help-heading"><button id="startup">打开启动设置…</button>${panelHelp('startup-help','启动设置','<span id="startup-note">管理菜单栏助手、登录项和增强加载方式。直接打开官方客户端时会先询问。</span>')}</div>
           </details>
-          <p>拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</p>
         </article>
         <article hidden id="provider-form" data-page="account">
           <div id="provider-account-box">
@@ -114,7 +117,7 @@
             <p id="mode-message"></p>
             <div class="actions"><button id="mode-cancel">取消</button><button class="primary" id="mode-apply">确认切换</button></div>
           </div>
-          <h3>第三方 API 配置</h3>
+          ${heading('第三方 API 配置','provider-help','<span id="provider-scope">在这里管理服务地址、密钥和默认模型。</span>')}
           <div id="provider-fields">
             <label hidden id="imported-row">已迁移连接<select id="imported-route"></select></label>
             <label>API 地址<input id="provider-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"></label>
@@ -135,8 +138,7 @@
           </div>
           <button id="provider-adopt" hidden>导入当前第三方 API</button>
           <p id="provider-impact"></p>
-          <div class="section"><label>登录或更改主对话配置后自动重启<input id="provider-restart" type="checkbox" role="switch" checked></label>
-            <p>有任务运行时，先询问何时重启。</p></div>
+          <div class="section help-switch"><label id="restart-label" for="provider-restart">登录或更改主对话配置后自动重启</label>${panelHelp('restart-help','重启设置','<span id="restart-note">有任务运行时，先询问何时重启。</span>')}<input id="provider-restart" type="checkbox" role="switch" checked aria-describedby="restart-help"></div>
           <details><summary>高级设置与诊断</summary>
             <p id="dev-gate"></p>
           </details>
@@ -160,6 +162,7 @@
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
       </div>
     </section>`
+  const hideHelp=mountPanelHelp($('#content'),signal)
   const view=$('#provider-view'),copy=$('#provider-copy')
   let revealing=false
   function mask(){
@@ -191,7 +194,7 @@
     if(mode==='proxy'&&!initial.ready){notice.textContent='请先填写并保存第三方 API 配置。';url.focus();return}
     desired=login?'login':mode
     $('#mode-message').textContent=login?'请先登录 ChatGPT，完成后再选择账号模式。':mode==='chatgpt'?
-      '切换后主对话使用 ChatGPT 账号额度。保留第三方 API，自动建议首次外发前需确认。':
+      '切换后主对话使用 ChatGPT 账号额度。保留第三方 API 配置，供提示词优化使用。':
       '切换后主对话将发送至 '+initial.url+'，使用 '+initial.model+'，由第三方计费。'
     $('#mode-apply').textContent=login?'先登录':'确认切换'
     if(!login)$('#mode-message').textContent+=' 旧会话可能保留原模型，若不可用请重新选择模型或新建会话。'
@@ -206,6 +209,7 @@
   const planNames={free:'Free',plus:'Plus',pro:'Pro',team:'Team',enterprise:'Enterprise',business:'Business'}
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
+    $('#writing')?.updatePredictionStatus?.(data)
     host.toggleAttribute('data-hide-dot',data.signedIn===true)
     account.disabled=busy||!!dirty()
     const email=typeof data.email==='string'?data.email.trim():''
@@ -310,7 +314,8 @@
     notice.textContent=''
     notice.className=''
     dismiss()
-    $('#provider-impact').textContent=initial.issue||(initial.mainMode==='chatgpt'?'仅供辅助 AI 使用。保存不会切换主对话。':initial.mainMode==='proxy'?'主对话和辅助 AI 共用此服务，辅助模型可在「AI 助手」中单独选择。':'当前沿用 Codex 原有配置。请选择主对话模式。')
+    $('#provider-scope').textContent=initial.mainMode==='chatgpt'?'仅供辅助 AI 使用。保存不会切换主对话。':'主对话和辅助 AI 可共用此服务，优化模型可在「AI 助手」中单独选择。'
+    $('#provider-impact').textContent=initial.issue||(['chatgpt','proxy'].includes(initial.mainMode)?'':'当前沿用 Codex 原有配置。请选择主对话模式。')
     choices(initial.ids,initial.model)
     $('#writing')?.setProvider?.(initial)
     maybeLoad()
@@ -527,7 +532,7 @@
   function reflect(){
     host.toggleAttribute('data-light',['crystal','alabaster'].includes(activeTheme()))
     $('#writing')?.syncPalette?.(host.hasAttribute('data-light'))
-    $('#appearance-hint').textContent=opt.enabled?'浅色用日光水晶，深色用黑曜石。手动选色会关闭跟随。':'主题、壁纸和光效已暂停。手动选色会启用外观。'
+    $('#appearance-hint').textContent=opt.enabled?'':'主题、壁纸和光效已暂停。'
     width.reflect()
     for(const b of all('[data-width]'))b.setAttribute('aria-pressed',(b.dataset.width==='wide')===opt.wideThread)
     for(const b of all('[data-theme]'))b.setAttribute('aria-pressed',activeTheme()===b.dataset.theme)
@@ -579,6 +584,7 @@
   function tab(id){
     if(!Object.hasOwn(tabs,id)||id!==$('article:not([hidden])')?.dataset.page&&!canLeave(()=>tab(id)))return false
     $('#account-bar').hidden=id!=='account'
+    hideHelp()
     $('#assistant-bar').hidden=id!=='assistant'
     const content=$('#content'),previous=$('article:not([hidden])')
     if(previous&&!$('#drawer').hidden)scrollPositions.set(previous.dataset.page,content.scrollTop)
@@ -593,6 +599,7 @@
     return true
   }
   function open(show,focus=true){
+    if(!show)hideHelp()
     if(!show&&!canLeave(()=>open(false,focus)))return
     const page=$('article:not([hidden])').dataset.page
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
@@ -661,7 +668,8 @@
       e.preventDefault(); e.stopPropagation(); open($('#drawer').hidden)
     }else if(!$('#drawer').hidden&&e.key==='Escape'){
       e.preventDefault();e.stopPropagation()
-      if(!$('#credits').hidden){$('#about').click();$('#about').focus()}
+      if(hideHelp())return
+      else if(!$('#credits').hidden){$('#about').click();$('#about').focus()}
       else if(!confirmation.hidden)$('#mode-cancel').click()
       else open(false)
     }
@@ -680,5 +688,5 @@
   }
   tab(setup?'account':'appearance')
   placeEntry()
-  return {paletteCSS:css.split('/* Panel layout */')[0],writing:$('#writing'),assistantBar:$('#assistant-bar'),showWriting(){if(!tab('assistant'))return false;open(true);return true},reflect,place(){width.place();placeEntry()}}
+  return {close:()=>open(false),paletteCSS:css.split('/* Panel layout */')[0],writing:$('#writing'),assistantBar:$('#assistant-bar'),showWriting(){if(!tab('assistant'))return false;open(true);return true},reflect,place(){width.place();placeEntry()}}
 })

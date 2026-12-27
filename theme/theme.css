@@ -595,3 +595,9 @@ html[data-cp-still] .cp-live-speed { transition: none; }
 .cp-voice-document :is(th,td) { padding:7px 10px; text-align:left; vertical-align:top; border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent); }
 .cp-voice-document th { white-space:nowrap; font-weight:600; }
 .cp-voice-document pre { white-space:pre-wrap; }
+/* Generated content keeps the suggestion outside the editable document and undo stack. */
+[data-composer-surface-variant] .ProseMirror[data-luma-prediction] .placeholder::before{display:none!important}
+[data-composer-surface-variant] .ProseMirror[data-luma-prediction]::before{
+  content:attr(data-luma-prediction);position:absolute;max-width:100%;overflow:hidden;white-space:nowrap;
+  color:var(--color-text-secondary,currentColor);opacity:.78;pointer-events:none;user-select:none;
+}

@@ -69,7 +69,7 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
     if(typeof event.payload==='string'&&event.payload.startsWith(token+'/assistant/')&&event.payload.length<260000){
       let form
       try{form=JSON.parse(event.payload.slice(token.length+11))}catch{return}
-      if(!form||!['test','optimize','suggest','cancel'].includes(form.kind)||!/^[-a-f0-9]{36}$/.test(form.id))return
+      if(!form||!['test','optimize','cancel'].includes(form.kind)||!/^[-a-f0-9]{36}$/.test(form.id))return
       const id=form.id
       assistant(form).then(result=>{
         if(connection.closed||form.kind==='cancel')return

@@ -28,9 +28,8 @@ function install(name,token,state){
   find('reset-calendar')?.connectQuota?.(form=>send('control',{kind:'quota',form}))
   find('reset-calendar')?.connect?.(id=>send('control',{kind:'calendar',id}))
   find('check-update').onclick=e=>{if(e.isTrusted)send('control',{kind:'update'})}
-  const group=find('startup-group')
-  if(group.querySelector?.('p'))group.querySelector('p').textContent='管理 Windows 托盘助手、登录启动与加载方式。'
-  if(group.nextElementSibling)group.nextElementSibling.textContent='拖动面板左边缘改变宽度。Alt+Shift+P 开关面板，Esc 收起。'
+  find('startup-note').textContent='管理 Windows 托盘助手、登录启动与加载方式。'
+  find('layout-note').textContent='拖动面板左边缘改变宽度。Alt+Shift+P 开关面板，Esc 收起。'
   find('prism').title='Codex Luma 设置 · Alt+Shift+P'
   const restart=find('provider-restart')
   restart.checked=state.askRestart!==false
@@ -44,8 +43,8 @@ function install(name,token,state){
     restart.checked=ok?enabled:!enabled
     if(!ok)find('dev-notice').textContent='重启偏好保存失败，已恢复原值。'
   }
-  if(restart.parentNode?.firstChild?.nodeType===3)restart.parentNode.firstChild.textContent='登录或更改主对话配置后询问是否重启'
-  if(restart.closest('.section').querySelector?.('p'))restart.closest('.section').querySelector('p').textContent='重启前会再次询问，请先保存任务。'
+  find('restart-label').textContent='登录或更改主对话配置后询问是否重启'
+  find('restart-note').textContent='重启前会再次询问，请先保存任务。'
   form.updateRoute=data=>{
     form.current=data
     const label=data.runningMode==='chatgpt'?'ChatGPT 账号':data.runningMode==='proxy'?'第三方 API':'原有配置'
@@ -99,7 +98,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false){
   c.stopPanel?.()
   const token=randomUUID(),jobs=new Map()
   const decorate=state=>({...state,pending:official?state.mainMode!=='chatgpt':activeId!==state.version,runningMode:official?'chatgpt':activeId?'proxy':'native',
-    issue:state.mainMode==='chatgpt'?'第三方 API 仅用于 AI 助手，主对话使用 ChatGPT。':'主对话修改下次启动生效。自动建议会向所选服务发送最近的对话片段。'})
+    issue:state.mainMode==='chatgpt'?'第三方 API 仅用于 AI 助手，主对话使用 ChatGPT。':'主对话修改下次启动生效。'})
   const initial=await request({kind:'state'})
   if(!initial.state)throw Error('无法读取设置')
   let profileRevision=0
@@ -131,7 +130,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false){
     }
     if(ai?!/^[0-9a-f-]{36}$/.test(String(id))||typeof id!=='string':!Number.isSafeInteger(id))return
     if(ai&&kind==='cancel'){jobs.get(id)?.abort();return}
-    if(!(ai?['test','optimize','suggest']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
+    if(!(ai?['test','optimize']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
     const controller=new AbortController();jobs.set(id,controller)
     try{
       let result

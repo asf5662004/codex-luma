@@ -6,7 +6,7 @@
   const defaults={...currentPrism,theme:'obsidian',followSystem:true,nightSidebar:100,enabled:true,motion:true,winter:false,camp:'gemini',habitat:'auto',typing:false,
     ambient:100,opacity:86.8,grain:28,exposure:112.5111,blur:source.blur,focalX:21,focalY:48,fit:'cover',
     sidebar:42.5,titlebar:100,composer:100,settings:47,font:'default',code:'jetbrains',ligatures:true,compact:false,
-    wideThread:false,readLayout:true,readMeaning:true,readLead:true,readTable:true,
+    dynamicTitles:true,wideThread:false,readLayout:true,readMeaning:true,readLead:true,readTable:true,
     statLive:true,statSpeed:true,statFirst:true,statOutput:true,statTime:false,statDetails:true,statHistory:true,
     bubble:true,smooth:false,textSize:15,width:406,wallpaper:true,custom:false,picker:'native',slider:false}
   const systemDark=matchMedia('(prefers-color-scheme: dark)')
@@ -274,11 +274,12 @@
       draw(performance.now())
     }
     function place(){friends.hidden=true}
-    let panel,writing
+    let panel,writing,refreshTitles
     function current(){
       if(objects.signal.aborted)return
       panel?.place()
       writing?.refresh()
+      refreshTitles?.()
       layoutTimer=0
       renderMetrics()
       const main=[...document.querySelectorAll('main[data-app-shell-main-surface]')].find(el=>el.clientWidth>0)
@@ -342,6 +343,7 @@
     panel=await mountPanel({development:lumaDevelopment,opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
     if(objects.signal.aborted)return
     writing=mountWriting(panel,objects.signal)
+    refreshTitles=mountDynamicTitles(panel.writing.getRootNode(),opt,objects.signal,panel.close,writing.predictions)
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
       apply('followSystem',true)
@@ -352,7 +354,7 @@
       if(opt.typing&&e.target.closest('main [contenteditable=true]'))mascots?.onUserType(/[!！?？]/.test(e.data?.slice(-1))?e.data.slice(-1):'')
     })
     observer=new MutationObserver(refresh)
-    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-label','hidden','inert','data-final-response','data-local-conversation-final-assistant','data-turn-transcript','data-response-update-thread','data-response-update-turn']})
+    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['data-cumberbatch','aria-label','hidden','inert','data-final-response','data-local-conversation-final-assistant','data-turn-transcript','data-response-update-thread','data-response-update-turn']})
     let trackedComposer=null
     function clearGlow(el){
       if(!el)return
