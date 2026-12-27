@@ -89,12 +89,8 @@ sealed partial class Launcher : Form
             _ = ScheduleUpdates();
             _ = LoadAccount();
             while (await worker.StandardOutput.ReadLineAsync() is string line) {
-                if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;workspace=0;continue;}
-                if(line.StartsWith("ui:wake:")){
-                    if(line.StartsWith($"ui:wake:{wakeId}:"))wakeReply?.TrySetResult(line==$"ui:wake:{wakeId}:ok");
-                    continue;
-                }
-                if(line=="ui:unmanaged"){wakeReply?.TrySetResult(false);managedPid=0;workspace=0;continue;}
+                if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;continue;}
+                if(line=="ui:unmanaged"){managedPid=0;continue;}
                 if(line=="ui:settings"){Settings();continue;}
                 if(line=="ui:update"){_ = CheckUpdates();continue;}
                 if(line=="ui:profile"){RenderState();_ = LoadAccount();continue;}
@@ -106,7 +102,6 @@ sealed partial class Launcher : Form
                 var parts=line.Split(':',2);
                 phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "recovery" or "restored"?parts[0]:"error";
                 detail=phase=="error"?line:parts[1];
-                if(managed&&phase is "enabled" or "reader")workspace=DesktopQuit.FindWindow(managedPid,workspace);
                 RenderState();
                 start.Enabled = provider.Enabled = !quitting;
             }

@@ -107,13 +107,13 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
     .replace("process.platform!=='win32'",'false'))
   put('runtime.mjs',`let checks=0,activations=0
     export const discover=()=>{if(++checks<3)throw Error('未找到匹配的桌面启动入口');return {name:'ChatGPT',exe:'ChatGPT.exe',appId:'store!App',running:checks===3}},
-      activate=(id,port)=>{if(id==='store!App'&&port==='reopen')return 99;if(id!=='store!App'||!Number(port))throw Error();
+      activate=(id,port)=>{if(id!=='store!App'||!Number(port))throw Error();
         if(++activations===1)throw Object.assign(Error(),{code:'ETIMEDOUT'});
         if(activations===2)throw Object.assign(Error('private path'),{status:-2147024891});return process.pid},
       expectClient=({exe})=>{if(exe!=='ChatGPT.exe')throw Error()},confirmServer=()=>false,windowVisible=()=>true,owner=()=>process.pid,verify=()=>{}`)
   put('connection.mjs',`import {appendFileSync} from 'node:fs'
     import {probe,verifySurface} from './surface.mjs'
-    const frames=['hidden',...Array(20).fill('login'),'login','enabled'];export async function connect(){return {evaluate:async s=>s==='document.visibilityState'?'visible':s.includes('requestAnimationFrame')&&s.includes(verifySurface)?frames.shift():s===probe?'codex':s===verifySurface?'enabled':s==='remove'?'removed':s.endsWith('("off")')?'已恢复原样':'ok',
+    export async function connect(){return {evaluate:async s=>s===probe?'codex':s===verifySurface?'enabled':s==='remove'?'removed':s.endsWith('("off")')?'已恢复原样':'ok',
       close(){this.closed=true;appendFileSync('closed','1')}}}`)
   put('theme/bridge.mjs',`export const ensureVisual=async()=>'Codex Luma dark',removeVisual='remove'`)
   put('theme/usage.mjs',`export const monitorUsage=()=>()=>{}`)
@@ -122,7 +122,7 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
   const done=once(p,'close'),lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   assert.match((await lines.next()).value,/未找到匹配/)
   for(const [action,message] of [['start-native',/未找到匹配/],['start-native',/^external:ChatGPT 已在运行/],
-    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],[`wake:${p.pid+1}:1`,/^ui:wake:1:failed$/],[`wake:${p.pid}:2`,/^ui:wake:2:failed$/],[`wake:${p.pid}:3`,/^ui:wake:3:failed$/],[`wake:${p.pid}:4`,/^ui:wake:4:ok$/],['restore',/^restored:已恢复/],['start-native',/已启用/]]){
+    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],[`wake:${p.pid}:1`,/启动指令无效/],['restore',/^restored:已恢复/],['start-native',/已启用/]]){
     p.stdin.write(action+'\n')
     if(message.source==='已启用')assert.match((await lines.next()).value,/^progress:ChatGPT 窗口已打开/)
     assert.match((await lines.next()).value,message)

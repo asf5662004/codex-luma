@@ -12,7 +12,7 @@ import {connect} from './connection.mjs'
 import {ensureVisual,removeVisual} from './theme/bridge.mjs'
 import {monitorUsage} from './theme/usage.mjs'
 
-if(process.argv[2]==='--desktop-state'){try{const {exe,appId,pids}=discover();writeFileSync(1,JSON.stringify({exe,appId,pids}))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
+if(process.argv[2]==='--desktop-state'){try{const {exe,pids}=discover();writeFileSync(1,JSON.stringify({exe,pids}))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
 if(process.argv[2]==='--desktop'){try{writeFileSync(1,JSON.stringify(discover().exe))}catch{process.exitCode=1}process.exit(process.exitCode??0)}
 if(process.argv[2]==='--voice'){await import('./voice.mjs');await new Promise(()=>{})}
 if(/^--account-(read|login|logout)$/.test(process.argv[2])){await (await import('./account.mjs')).run(process.argv[2].slice(10));process.exit(process.exitCode??0)}
@@ -37,8 +37,7 @@ if(process.argv[2]==='--prepare'&&process.platform==='win32'){
 }
 if(process.argv[2]==='--prepare')process.exit(process.exitCode??0)
 if(process.argv[2]!=='--run'||process.platform!=='win32')process.exit(64)
-let waking=false
-let child,desktopId,clientName,port,session,stopUsage,timer,refresh,closing=false
+let child,clientName,port,session,stopUsage,timer,refresh,closing=false
 const report=text=>{if(!closing)console.log(text)}
 const commands=createInterface({input:process.stdin})
 commands.on('close',()=>{closing=true})
@@ -134,7 +133,6 @@ async function launch(id,official){
     }
   }
   if(process.platform==='win32')report('ui:managed:'+child.pid)
-  desktopId=appId
   clientName=app.name
   expectClient({port,exe,pid:child.pid})
 }
@@ -215,7 +213,7 @@ async function start(id='',official=false){
       stopUsage=monitorUsage(()=>session,()=>{})
       let previous=state
       timer=setInterval(async()=>{
-        if(refresh||waking)return
+        if(refresh)return
         const c=session
         if(!c||c.closed){c?.stopPanel?.();clearInterval(timer);stopUsage?.();report('连接已断开，请重新启用增强。');return}
         if(!routeReady()){await restore().catch(()=>{});report(unconfirmed());return}
@@ -241,32 +239,6 @@ async function start(id='',official=false){
   }
   return (visible||windowVisible()?`${clientName} 窗口已打开，增强未连接。`:'未确认桌面窗口。')+reason
 }
-// A native HWND can be visible while Electron still considers its page hidden.
-// Request the primary Codex window and verify the same enhanced page.
-async function wake(pid){
-  const c=session,app=child
-  const current=()=>!closing&&app===child&&app?.pid===pid&&c===session&&c&&!c.closed
-  await refresh
-  if(!current()||!c.lumaMounted||!desktopId||!routeReady()||owner(port)!==pid)return false
-  activate(desktopId,'reopen')
-  const painted=`new Promise(resolve=>{
-    const timer=setTimeout(()=>resolve('timeout'),3000)
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      clearTimeout(timer)
-      resolve(document.visibilityState==='visible'?${verifySurface}:'hidden')
-    }))
-  })`
-  for(let i=0;i<20&&current();i++){
-    if(await c.evaluate("document.visibilityState")==='visible'){
-      const state=await c.evaluate(painted)
-      if(state!=='login')return enabled(state)&&current()&&routeReady()
-      // A login surface can briefly precede the intended route. Do not
-      // navigate, retry Store activation or detach the existing session.
-    }
-    await wait(150)
-  }
-  return false
-}
 function inspectDesktop(){
   try{
     const app=discover()
@@ -278,13 +250,6 @@ try{
   inspectDesktop()
   for await(const command of commands){
     if(closing)break
-    const wakeRequest=/^wake:(\d+):(\d+)$/.exec(command)
-    if(wakeRequest){
-      waking=true
-      const ok=await wake(Number(wakeRequest[1])).catch(()=>false).finally(()=>{waking=false})
-      report(`ui:wake:${wakeRequest[2]}:${ok?'ok':'failed'}`)
-      continue
-    }
     if(command==='inspect'){if(!child)inspectDesktop();continue}
     if(command==='refresh-account'){void session?.refreshProfile?.();continue}
     const request=/^start:([a-f0-9]{32})$/.exec(command)

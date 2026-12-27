@@ -9,13 +9,6 @@ internal static class LauncherChecks
             using var form=new Form{Text="Luma workspace fixture"};
             using var tool=new Form{FormBorderStyle=FormBorderStyle.FixedToolWindow,Text="Helper"};
             using var second=new Form{Text="Another workspace"};
-            var signal=Path.Combine(AppContext.BaseDirectory,"engine","wake-"+Environment.ProcessId);
-            using var poll=new System.Windows.Forms.Timer{Interval=30};
-            poll.Tick+=(_,_)=>{
-                if(!File.Exists(signal))return;
-                File.Delete(signal);form.Opacity=1;form.Show();form.Activate();
-            };
-            poll.Start();
             form.Shown+=async (_,_)=>{
                 tool.Show();tool.Hide();
                 Console.WriteLine(form.Handle.ToInt64());
@@ -24,7 +17,8 @@ internal static class LauncherChecks
                     if(command=="hide"){form.Hide();form.Opacity=0;}
                     if(command=="painted"){Console.WriteLine(form.Visible&&form.Opacity==1?"done":"blank");continue;}
                     if(command=="minimize")form.WindowState=FormWindowState.Minimized;
-                    if(command=="second"){second.Show();second.Hide();}
+                    if(command=="show"){form.Opacity=1;form.Show();form.WindowState=FormWindowState.Normal;}
+                    if(command=="second")second.Show();
                     Console.WriteLine("done");
                 }
                 form.Close();
@@ -36,21 +30,11 @@ internal static class LauncherChecks
         var engine=Path.Combine(AppContext.BaseDirectory,"engine");Directory.CreateDirectory(engine);
         File.Copy(args[0],Path.Combine(engine,"node.exe"),true);
         File.WriteAllText(Path.Combine(engine,"worker.mjs"),"""
-            import {existsSync,writeFileSync} from 'node:fs'
             import {createInterface} from 'node:readline'
             if(process.argv[2]==='--account-read')console.log('{"signedIn":true,"plan":"Pro"}')
             else {
                 console.log('ready:已检测到 ChatGPT 桌面入口。')
-                let wakes=0
                 for await(const line of createInterface({input:process.stdin})){
-                    if(line.startsWith('wake:')){
-                        const [,pid,id]=line.split(':'),file='wake-'+pid
-                        if(++wakes===1){console.log('ui:wake:'+id+':failed');continue}
-                        writeFileSync(file,'')
-                        while(existsSync(file))await new Promise(r=>setTimeout(r,40))
-                        await new Promise(r=>setTimeout(r,100))
-                        console.log('ui:wake:'+id+':ok')
-                    }
                     if(line==='restore')console.log('restored:已恢复原界面。')
                     if(/^start:[a-f0-9]{32}$/.test(line))console.log('ui:managed:42\nenabled:已检测到 Codex 工作区，增强已启用。')
                 }
@@ -63,6 +47,12 @@ internal static class LauncherChecks
 }
 sealed partial class Launcher
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetLastActivePopup(IntPtr owner);
+    [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window,System.Text.StringBuilder text,int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window,uint message,IntPtr param,IntPtr data);
     internal int VerifyDashboard(){
         var result=1;
         void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("Verified "+name);}
@@ -73,7 +63,7 @@ sealed partial class Launcher
         }
         Shown+=async (_,_)=>{
             try{
-                Check(Activation.Arguments("reopen")=="codex://launch","tray targets Codex primary window without opening ChatGPT or a new thread");
+                Check(Activation.Arguments("reopen")==null,"reject secondary Store activation");
                 Check(Activation.Arguments("41234")=="--remote-debugging-address=127.0.0.1 --remote-debugging-port=41234","cold launch keeps loopback port");
                 Check(Activation.Arguments("")==null&&Activation.Arguments("codex://threads/new")==null,"no empty or arbitrary activation");
                 await Until(()=>CanAct&&accountLabel.Text.Contains("Pro"));
@@ -106,27 +96,38 @@ sealed partial class Launcher
                     desktop=Environment.ProcessPath;managedPid=target.Id;
                     await Command("hide");target.Refresh();
                     Check(target.MainWindowHandle==0,"tray hides MainWindowHandle");
-                    using(var hidden=SingleDesktop(new DesktopState(desktop!,"test",[target.Id])))
+                    using(var hidden=SingleDesktop(new DesktopState(desktop!,[target.Id])))
                         Check(hidden?.Id==target.Id,"restart finds the hidden desktop process without a visible handle");
-                    Check(SingleDesktop(new DesktopState(desktop!,"test",[]))==null&&SingleDesktop(new DesktopState(desktop!,"test",[target.Id,Environment.ProcessId]))==null,"no restart target when absent or ambiguous");
+                    Check(SingleDesktop(new DesktopState(desktop!,[]))==null&&SingleDesktop(new DesktopState(desktop!,[target.Id,Environment.ProcessId]))==null,"no restart target when absent or ambiguous");
                     Check(LauncherState.Resolve("recovery",true,true,false).Action==LaunchAction.Restart,"login fallback requires confirmed restart");
-                    workspace=0;await Primary();target.Refresh();
-                    Check(target.MainWindowHandle==0&&status.Text.Contains("托盘"),"failed activation never exposes transparent frame");
-                    await Primary();target.Refresh();await Command("painted");
-                    Check(target.MainWindowHandle==original&&managedPid==target.Id,"restore hidden window with original handle and PID");
-                    Check(status.Text==detail||status.Text.Contains("任务栏"),"foreground or visible fallback");
-                    Console.WriteLine("Focus result: "+status.Text);
-                    await Command("minimize");await Primary();target.Refresh();
-                    Check(target.MainWindowHandle==original&&workspace==original&&!DesktopQuit.IsIconic(original),"restore minimized window");
-                    await Command("hide");await Command("second");
-                    Check(DesktopQuit.FindWindow(target.Id,0)==0,"refuse ambiguous hidden windows");
-                    Check(DesktopQuit.FindWindow(target.Id,original)==original,"prefer previously verified workspace");
-                    await Primary();target.Refresh();
-                    await Command("painted");
-                    Check(target.MainWindowHandle==original&&Provider.Load()?.Id==fixture.Id,"repeat wake keeps session and route");
+                    void CheckPrompt(Action click,string scenario){
+                        string? title=null;
+                        using var poll=new System.Windows.Forms.Timer{Interval=50};
+                        poll.Tick+=(_,_)=>{
+                            var popup=GetLastActivePopup(Handle);
+                            if(popup==0||popup==Handle)return;
+                            var text=new System.Text.StringBuilder(120);
+                            GetWindowText(popup,text,text.Capacity);title=text.ToString();
+                            PostMessage(popup,0x10,0,0);
+                        };
+                        poll.Start();click();poll.Stop();target.Refresh();
+                        Check(title=="请从系统托盘打开 Codex"&&managedPid==target.Id&&CanRestore,scenario);
+                    }
+                    CheckPrompt(start.PerformClick,"dashboard shows tray instructions");
+                    CheckPrompt(start.PerformClick,"repeated click shows instructions only");
+                    options=options with{Ask=true};
+                    CheckPrompt(tray.ContextMenuStrip!.Items[3].PerformClick,"Luma tray shows the same instructions without restart confirmation");
+                    Check(target.MainWindowHandle==0&&DesktopQuit.SingleVisibleWindow(target.Id)==0,"hidden workspace stays hidden");
+                    await Command("show");await Command("painted");
+                    Check(DesktopQuit.SingleVisibleWindow(target.Id)==original,"native tray fixture returns original window");
+                    await Command("minimize");CheckPrompt(start.PerformClick,"minimized workspace uses taskbar guidance");
+                    Check(DesktopQuit.IsIconic(original),"no forced restore");
+                    await Command("show");await Command("second");
+                    phase="reader";RenderState();CheckPrompt(start.PerformClick,"reader mode with two windows shows instructions");
+                    Check(DesktopQuit.SingleVisibleWindow(target.Id)==0&&Provider.Load()?.Id==fixture.Id,"no ambiguous quit or provider change");
                     await target.StandardInput.WriteLineAsync("exit");await target.WaitForExitAsync();
-                    var reopen=Primary();await Task.Delay(100);managedPid=0;phase="ready";RenderState();
-                    await reopen;await Until(()=>CanRestore);Check(managedPid==42,"relaunch after confirmed exit");
+                    managedPid=0;phase="ready";RenderState();Check(start.Text=="启动 Codex","start available after exit");
+                    await Primary();await Until(()=>CanRestore);Check(managedPid==42,"relaunch after confirmed exit");
                 }
                 Send("restore");await Until(()=>CanAct);
                 Check(primaryAction==LaunchAction.Enable,"restore");
