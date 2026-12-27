@@ -26,10 +26,17 @@ WizardStyle=modern
 Source: "..\dist\Codex-Luma-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{autoprograms}\Codex Luma"; Filename: "{app}\CodexLuma.exe"
+[Run]
+Filename: "{app}\CodexLuma.exe"; Flags: nowait; Check: IsLumaUpdate
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunName = 'Codex Luma';
+function IsLumaUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:LUMAUPDATE|0}') = '1';
+end;
+
 function TrayCommand: String;
 begin
   Result := ExpandConstant('"{app}\CodexLuma.exe" --tray');

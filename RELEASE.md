@@ -61,3 +61,9 @@ npm run verify:release -- test
 在 Windows x64 安装 .NET 10 SDK、Node.js 24 和 Inno Setup 6。执行 `node windows/build.mjs` 后执行 `./windows/setup.ps1`，生成 `dist/Codex-Luma-Windows-x64-v<版本>-Setup.exe`。默认未签名。推送 `release/windows-*` 分支或手动运行 Windows 工作流，在 GitHub 临时主机用 0.0.1 和目标版本运行 `windows/verify-setup.ps1`，验证首次安装、模拟 preview07 数据与登录启动项迁移、覆盖升级、程序自检和卸载保留数据。此脚本仅用于一次性主机。另行验证 Windows 桌面实际加载。
 
 从同一提交下载通过验证的安装器，附加版本化的免安装 ZIP 供旧版检查更新使用。将两者的 SHA-256 加入 macOS 校验文件。macOS 工作流仅生成草稿，必须补齐 Windows 文件并核验后才可公开。升级中断时退出托盘助手后重新运行已校验的安装器，保留 `%LOCALAPPDATA%\Codex Luma Preview07`。不要删除原配置或关闭系统防护。
+
+### Windows 更新检查验收
+
+执行 `dotnet run --project tests/windows-update` 检查版本选择、安装器匹配、损坏文件和取消下载。正式发布时核对 GitHub 最新正式版的 Windows 安装器文件名、`size` 和 `digest`。缺少 SHA-256 时客户端将拒绝安装。
+
+在隔离 Windows 环境用支持自动检查的较低版本验证前台和托盘启动、稍后提醒、手动重查、断网重试、取消下载。确认更新后检查旧托盘退出、安装向导启动、完成后仅打开一个新版 Luma、账号模式和配置保持。普通安装不应触发更新专用重启。
