@@ -36,7 +36,7 @@ if(process.argv[2]==='--prepare'&&process.platform==='win32'){
 }
 if(process.argv[2]==='--prepare')process.exit(process.exitCode??0)
 if(process.argv[2]!=='--run'||process.platform!=='win32')process.exit(64)
-let child,clientName,port,session,stopUsage,timer,refresh,closing=false
+let child,desktopId,clientName,port,session,stopUsage,timer,refresh,closing=false
 const report=text=>{if(!closing)console.log(text)}
 const commands=createInterface({input:process.stdin})
 commands.on('close',()=>{closing=true})
@@ -132,6 +132,7 @@ async function launch(id,official){
     }
   }
   if(process.platform==='win32')report('ui:managed:'+child.pid)
+  desktopId=appId
   clientName=app.name
   expectClient({port,exe,pid:child.pid})
 }
@@ -238,6 +239,26 @@ async function start(id='',official=false){
   }
   return (visible||windowVisible()?`${clientName} 窗口已打开，增强未连接。`:'未确认桌面窗口。')+reason
 }
+// A native HWND can be visible while Electron still considers its page hidden.
+// Let the Store shortcut handler show the existing session without navigating.
+async function wake(pid){
+  const c=session,app=child
+  const current=()=>!closing&&app===child&&app?.pid===pid&&c===session&&c&&!c.closed
+  if(!current()||!c.lumaMounted||!desktopId||owner(port)!==pid)return false
+  activate(desktopId,'reopen')
+  const painted=`new Promise(resolve=>{
+    const timer=setTimeout(()=>resolve('timeout'),3000)
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      clearTimeout(timer)
+      resolve(document.visibilityState==='visible'?${probe}:'hidden')
+    }))
+  })`
+  for(let i=0;i<20&&current();i++){
+    if(await c.evaluate("document.visibilityState")==='visible')return await c.evaluate(painted)==='codex'&&current()
+    await wait(150)
+  }
+  return false
+}
 function inspectDesktop(){
   try{
     const app=discover()
@@ -249,6 +270,12 @@ try{
   inspectDesktop()
   for await(const command of commands){
     if(closing)break
+    const wakeRequest=/^wake:(\d+):(\d+)$/.exec(command)
+    if(wakeRequest){
+      const ok=await wake(Number(wakeRequest[1])).catch(()=>false)
+      report(`ui:wake:${wakeRequest[2]}:${ok?'ok':'failed'}`)
+      continue
+    }
     if(command==='inspect'){if(!child)inspectDesktop();continue}
     if(command==='refresh-account'){void session?.refreshProfile?.();continue}
     const request=/^start:([a-f0-9]{32})$/.exec(command)

@@ -10,6 +10,17 @@ sealed partial class Launcher
     string phase="ready",detail="",savedRevision="";
     bool pending,configured,opening;
     IntPtr workspace;
+    int wakeId;
+    TaskCompletionSource<bool>? wakeReply;
+    async Task<bool> WakeHidden(int pid){
+        var reply=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wakeReply=reply;
+        try{
+            status.Text="正在唤醒 Codex 工作区…";
+            worker.StandardInput.WriteLine($"wake:{pid}:{++wakeId}");
+            return await reply.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }finally{wakeReply=null;}
+    }
     LaunchAction primaryAction;
     bool CanAct=>!opening&&start.Enabled&&!switching&&!managing&&!quitting;
     bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader";
@@ -120,6 +131,13 @@ sealed partial class Launcher
                     status.Text="无法确认原客户端身份，请从 Codex 托盘图标打开。";return;
                 }
                 workspace=DesktopQuit.FindWindow(pid,workspace);
+                if(workspace!=0&&!DesktopQuit.IsWindowVisible(workspace)){
+                    bool ready=await WakeHidden(pid);
+                    if(Stale())return;
+                    if(!ready||!DesktopQuit.IsWindowVisible(workspace)){
+                        status.Text="未确认工作区恢复，请点击 Codex 自己的托盘图标打开。";return;
+                    }
+                }
                 var result=await DesktopQuit.Focus(app,workspace,Stale);
                 exited=app.HasExited;
                 if(!Stale())status.Text=result switch{
