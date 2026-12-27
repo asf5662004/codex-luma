@@ -17,9 +17,6 @@ internal static class Activation
 
     internal static string? Arguments(string request)
     {
-        // An empty Store activation opens the ChatGPT shortcut. Target the
-        // existing primary window without navigating to a new conversation.
-        if (request=="reopen") return "codex://launch";
         if (!ushort.TryParse(request,out var port) || port<1024) return null;
         return $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}";
     }

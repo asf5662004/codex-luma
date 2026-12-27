@@ -20,7 +20,7 @@ sealed partial class Launcher
         var state=menu.Items.Add("Codex Luma");state.Enabled=false;
         menu.Items.Add(new ToolStripSeparator());
         var primary=menu.Items.Add("启动 Codex",null,async (_,_)=>{
-            if(!options.Ask||Account.Confirm($"{start.Text}？")){Reveal();await Primary();}
+            if(primaryAction==LaunchAction.Open||!options.Ask||Account.Confirm($"{start.Text}？")){Reveal();await Primary();}
         });
         var restart=menu.Items.Add("重启 Codex 并加载 Luma…",null,async (_,_)=>await RestartDesktop());
         menu.Opening+=(_,_)=>{primary.Text=start.Text;primary.Enabled=CanAct;restart.Enabled=managed&&CanAct;};
@@ -105,7 +105,7 @@ sealed partial class Launcher
         if(ambiguous){found?.Dispose();return null;}
         return found;
     }
-    record DesktopState(string exe,string appId,int[] pids);
+    record DesktopState(string exe,int[] pids);
     async Task<DesktopState?> InspectRunning(){
         using var p=Engine("--desktop-state");
         var line=await p.StandardOutput.ReadLineAsync();
@@ -143,23 +143,19 @@ sealed partial class Launcher
             Reveal();
             if(!managed&&!configured&&Configure(false)!=DialogResult.OK)return;
             if(!managed&&!configured){MessageBox.Show(this,"请先保存主对话配置，再重启。","Codex Luma");return;}
-            if(MessageBox.Show(this,"现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。","Codex Luma",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+            bool hidden=app.MainWindowHandle==IntPtr.Zero;
+            var prompt=hidden
+                ?"客户端正在后台运行。请先保存工作。确认后，请在 60 秒内从 Codex 客户端的系统托盘菜单选择退出。退出后 Luma 将按已保存的模式重新启动。"
+                :"现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。";
+            if(MessageBox.Show(this,prompt,"Codex Luma",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                 status.Text="已保留当前窗口。稍后可从 Luma 托盘菜单重启。";return;
             }
             stage="请求退出";start.Text="正在重启…";
             if(quitting||managedPid!=expected||app.HasExited)return;
-            if(app.MainWindowHandle==IntPtr.Zero){
-                stage="恢复后台客户端";status.Text="正在恢复后台客户端，等待正常退出…";
-                if(Activation.Run(state.appId,"reopen")!=0){status.Text="无法恢复后台窗口，请从客户端托盘菜单选择退出。";return;}
-                for(int i=0;i<50&&!quitting&&!app.HasExited&&app.MainWindowHandle==IntPtr.Zero;i++){
-                    await Task.Delay(100);app.Refresh();
-                }
-            }
-            if(quitting||managedPid!=expected)return;
-            var sent=!app.HasExited&&await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
+            var sent=!hidden&&!app.HasExited&&await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
             if(quitting)return;
             stage="等待客户端退出";
-            status.Text=sent?"已请求退出，请处理客户端的保存提示。退出后将自动加载 Luma。":"未能确认退出快捷键，请在客户端菜单选择退出。60 秒内退出后将自动重启。";
+            status.Text=hidden?"请在 60 秒内从 Codex 的系统托盘菜单选择退出，随后将自动重启。":sent?"已请求退出，请处理客户端的保存提示。退出后将自动加载 Luma。":"未能确认退出快捷键，请在客户端菜单选择退出。60 秒内退出后将自动重启。";
             using(var timeout=new CancellationTokenSource(60000)){
                 while(!quitting&&!app.HasExited)await Task.Delay(200,timeout.Token);
             }

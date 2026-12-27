@@ -1,5 +1,4 @@
 using Microsoft.Win32;
-using System.Diagnostics;
 
 sealed partial class Launcher
 {
@@ -8,21 +7,9 @@ sealed partial class Launcher
     readonly System.Windows.Forms.Panel card=new();
     readonly ContextMenuStrip optionsMenu=new();
     string phase="ready",detail="",savedRevision="";
-    bool pending,configured,opening;
-    IntPtr workspace;
-    int wakeId;
-    TaskCompletionSource<bool>? wakeReply;
-    async Task<bool> WakeHidden(int pid){
-        var reply=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        wakeReply=reply;
-        try{
-            status.Text="正在唤醒 Codex 工作区…";
-            worker.StandardInput.WriteLine($"wake:{pid}:{++wakeId}");
-            return await reply.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        }finally{wakeReply=null;}
-    }
+    bool pending,configured;
     LaunchAction primaryAction;
-    bool CanAct=>!opening&&start.Enabled&&!switching&&!managing&&!quitting;
+    bool CanAct=>start.Enabled&&!switching&&!managing&&!quitting;
     bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader";
     internal static bool Dark=>!SystemInformation.HighContrast&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
     internal static Color Ink(int rgb)=>Color.FromArgb(255,Color.FromArgb(rgb));
@@ -103,7 +90,7 @@ sealed partial class Launcher
         primaryAction=state.Action;heading.Text=state.Title;start.Text=state.Button;
         dot.ForeColor=SystemInformation.HighContrast?ForeColor:Ink(state.Action switch{LaunchAction.Restart or LaunchAction.Configure=>0xc27d16,LaunchAction.Retry=>0xd94350,_=>0x15966b});
         hint.Text=state.Action switch{
-            LaunchAction.Open=>"切换到已打开的 Codex 工作区",LaunchAction.Restart=>"请先保存工作，确认后才会重启",
+            LaunchAction.Open=>"请从系统托盘的 Codex 图标返回原工作区",LaunchAction.Restart=>"请先保存工作，确认后才会重启",
             LaunchAction.Configure=>"第三方 API 无需登录 ChatGPT",_=>"启动时自动加载 Luma 增强功能"};
         status.Text=pending?"下方为已保存的设置，重启后生效。":phase=="ready"&&!configured?"选择第三方 API 或 ChatGPT 账号后启动。":detail;
     }
@@ -114,49 +101,14 @@ sealed partial class Launcher
     async Task Primary(){
         if(!CanAct)return;
         RenderState();
-        if(primaryAction==LaunchAction.Open){await OpenWorkspace();return;}
+        if(primaryAction==LaunchAction.Open){
+            // Store activation can open a separate ChatGPT sign-in window.
+            MessageBox.Show(this,"请在 Windows 任务栏右下角点击 Codex 客户端图标，返回原工作区。\n\n若未看到图标，请先点击向上箭头（∧）展开系统托盘。请勿选择 Luma 图标。\n\n如果窗口只是最小化，请直接点击任务栏上的 Codex 图标。",
+                "请从系统托盘打开 Codex",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return;
+        }
         if(primaryAction==LaunchAction.Restart){await RestartDesktop();return;}
         Send("start");
-    }
-    async Task OpenWorkspace(){
-        int pid=managedPid;
-        bool Stale()=>quitting||IsDisposed||managedPid!=pid||primaryAction!=LaunchAction.Open;
-        bool exited=false;
-        opening=true;
-        try{
-            var path=await DesktopPath();
-            if(!Stale()){
-                using var app=Process.GetProcessById(pid);
-                if(string.IsNullOrEmpty(path)||!string.Equals(app.MainModule?.FileName,path,StringComparison.OrdinalIgnoreCase)){
-                    status.Text="无法确认原客户端身份，请从 Codex 托盘图标打开。";return;
-                }
-                workspace=DesktopQuit.FindWindow(pid,workspace);
-                if(workspace!=0&&!DesktopQuit.IsWindowVisible(workspace)){
-                    bool ready=await WakeHidden(pid);
-                    if(Stale())return;
-                    if(!ready||!DesktopQuit.IsWindowVisible(workspace)){
-                        status.Text="未确认工作区恢复，请点击 Codex 自己的托盘图标打开。";return;
-                    }
-                }
-                var result=await DesktopQuit.Focus(app,workspace,Stale);
-                exited=app.HasExited;
-                if(!Stale())status.Text=result switch{
-                    DesktopQuit.FocusResult.Foreground=>detail,
-                    DesktopQuit.FocusResult.Visible=>"窗口已显示，请从任务栏切换到 Codex。",
-                    _=>"未确认唯一可用窗口，请从 Codex 托盘图标打开。"
-                };
-            }
-        }catch(ArgumentException){exited=true;}
-        catch{if(!Stale())status.Text="无法恢复窗口，请从 Codex 托盘图标打开。";}
-        finally{opening=false;}
-        // Only the worker's exit notification permits a new launch.
-        if(exited&&!Stale()){
-            status.Text="客户端已退出，正在等待启动状态更新。";
-            opening=true;
-            try{for(int i=0;i<25&&!quitting&&!IsDisposed&&managedPid==pid;i++)await Task.Delay(80);}
-            finally{opening=false;}
-        }
-        if(!quitting&&!IsDisposed&&!managed&&phase=="ready"&&CanAct)Send("start");
     }
     async Task Diagnostics(){
         try{

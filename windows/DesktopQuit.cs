@@ -23,7 +23,7 @@ internal static class DesktopQuit
     static bool Owns(IntPtr window,int id)=>window!=IntPtr.Zero&&GetWindowThreadProcessId(window,out var pid)!=0&&pid==id&&IsWindowEnabled(window);
     delegate bool WindowCallback(IntPtr window,IntPtr context);
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback,IntPtr context);
-    [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window,uint command);
     [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr window,int index);
 
@@ -36,39 +36,18 @@ internal static class DesktopQuit
             (GetWindowLong(window,extended)&(toolWindow|noActivate))==0&&
             (GetWindowLong(window,style)&(resizeFrame|systemMenu))!=0;
     }
-    internal static IntPtr FindWindow(int pid,IntPtr previous){
-        IntPtr visible=0,hidden=0;int shown=0,concealed=0;
+    internal static IntPtr SingleVisibleWindow(int pid){
+        IntPtr visible=0;
         if(!EnumWindows((window,_)=>{
-            if(Candidate(window,pid)){
-                if(IsWindowVisible(window)){visible=window;shown++;}
-                else{hidden=window;concealed++;}
-            }
-            return true;
+            if(!IsWindowVisible(window)||!Candidate(window,pid))return true;
+            if(visible!=0)return false;
+            visible=window;return true;
         },0))return 0;
-        if(shown>0)return shown==1?visible:0;
-        if(Candidate(previous,pid))return previous;
-        return concealed==1?hidden:0;
-    }
-    internal enum FocusResult { Unavailable, Visible, Foreground }
-    internal static async Task<FocusResult> Focus(Process app,IntPtr window,Func<bool> cancelled){
-        bool Valid()=>!cancelled()&&!app.HasExited&&Candidate(window,app.Id);
-        if(!Valid())return FocusResult.Unavailable;
-        if(IsIconic(window))ShowWindowAsync(window,9); // SW_RESTORE
-
-        for(int i=0;i<25&&Valid();i++){
-            if(IsWindowVisible(window)&&!IsIconic(window)){
-                SetForegroundWindow(window);
-                await Task.Delay(60);
-                if(!Valid()||!IsWindowVisible(window)||IsIconic(window))return FocusResult.Unavailable;
-                return GetForegroundWindow()==window?FocusResult.Foreground:FocusResult.Visible;
-            }
-            await Task.Delay(40);
-        }
-        return FocusResult.Unavailable;
+        return visible;
     }
     public static async Task<bool> Request(Process app,Func<bool> cancelled){
         app.Refresh();var window=app.MainWindowHandle;
-        if(!Owns(window,app.Id)||FindWindow(app.Id,0)!=window||cancelled())return false;
+        if(!Owns(window,app.Id)||SingleVisibleWindow(app.Id)!=window||cancelled())return false;
         if(IsIconic(window))ShowWindowAsync(window,9);
         SetForegroundWindow(window);
         Input[] quit=[Key(0x11),Key(0x51),Key(0x51,true),Key(0x11,true)];
