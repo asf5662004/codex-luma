@@ -87,7 +87,11 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         const visible=mountResetCalendar(page,controller.signal)
         page.connect(id=>{count++;page.receive(id,fail?null:data)})
         check(count===0,'不应后台加载');visible(true)
-        check(count===1&&$('#rc-plans').textContent.includes('等待确认')&&$('#rc-plans').textContent.includes('距截止')&&$('#rc-plans').textContent.includes('时间待定'),'预告')
+        const plans=$('#rc-plans').textContent
+        check(count===1&&plans.includes('已到预计时间，等待确认')&&plans.includes('重置时间待定'),'预告')
+        check(/^预计 .* 前重置$/.test($('[data-id="7"] strong').textContent),'截止时间')
+        check(/^重置倒计时 [0-9]+ 小时 [0-9]{2} 分钟$/.test($('[data-id="7"] .rc-count').textContent),'倒计时')
+        check(/^距今 .* 小时 [0-9]{2} 分钟$/.test($('#rc-elapsed').textContent),'距今')
         check(!page.querySelector('img'),'纯文本')
         for(const w of [320,406,560]){ $('#drawer').style.width=w+'px';check($('#content').scrollWidth<=$('#content').clientWidth,'overflow '+w) }
         $('[data-kind=banked]').click();check($('#rc-list').children.length===1,'备用筛选')

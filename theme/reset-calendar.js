@@ -37,7 +37,7 @@ function mountResetCalendar(page,signal){
   const display=t=>dateKey(t)+' '+new Date(t).toTimeString().slice(0,5)
   const duration=ms=>{
     const m=Math.max(0,Math.floor(ms/60000))
-    return (m>=1440?Math.floor(m/1440)+' 天 ':'')+Math.floor(m/60)%24+' 时 '+pad(m%60)+' 分'
+    return (m>=1440?Math.floor(m/1440)+' 天 ':'')+Math.floor(m/60)%24+' 小时 '+pad(m%60)+' 分钟'
   }
   const node=(tag,value,cls)=>{
     const el=document.createElement(tag)
@@ -146,7 +146,9 @@ function mountResetCalendar(page,signal){
     for(const r of data.plans){
       const card=node('div',null,'rc-card'),when=r.dateOnly?dateKey:display
       card.dataset.id=r.id
-      card.append(node('strong',(r.banked?'备用额度 · ':'')+(r.at?when(r.at)+(r.end?' 至 '+when(r.end):r.qualifier):'重置时间待定')),
+      const range=r.end?' 至 '+when(r.end)+' ':' '+(r.qualifier||'')
+      const title=r.at?'预计 '+when(r.at)+range+'重置':'重置时间待定'
+      card.append(node('strong',(r.banked?'备用额度 · ':'')+title),
         node('div',null,'rc-count'),node('div',r.zh||r.en,'rc-excerpt'),detail(r))
       plans.append(card)
     }
@@ -165,7 +167,7 @@ function mountResetCalendar(page,signal){
       const r=data.plans[i],end=deadline(r),due=!!waiting(r)
       if(el.classList.contains('rc-wait')!==due)redraw=true
       el.classList.toggle('rc-wait',due)
-      el.textContent=!end?'已预告':due?'等待确认':(r.end?'距窗口结束 ':r.qualifier==='前'?'距截止 ':'距预计时间 ')+duration(end-Date.now())
+      el.textContent=!end?'已预告':due?'已到预计时间，等待确认':'重置倒计时 '+duration(end-Date.now())
     })
     if(redraw)drawGrid()
   }
