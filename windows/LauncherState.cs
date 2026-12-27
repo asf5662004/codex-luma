@@ -1,10 +1,11 @@
-internal enum LaunchAction { Configure, Start, Open, Restart, Retry, Enable }
+internal enum LaunchAction { Configure, Start, Open, Restart, Retry, Enable, Inspect }
 internal record LauncherState(string Title, string Button, LaunchAction Action)
 {
     internal static LauncherState Resolve(string phase,bool configured,bool managed,bool pending) =>
         (phase,configured,managed,pending) switch {
             (_,_,true,true) => new("配置已修改", "重启并应用配置", LaunchAction.Restart),
             ("recovery",_,true,_) => new("Codex 工作区已断开", "重启并恢复工作区", LaunchAction.Restart),
+            ("hidden",_,false,_) => new("检测到隐藏窗口", "重新检测", LaunchAction.Inspect),
             ("external",_,_,_) => new("Codex 已在运行", "重启并启用增强", LaunchAction.Restart),
             ("enabled",_,true,_) => new("Luma 增强已启用", "打开 Codex", LaunchAction.Open),
             ("reader",_,true,_) => new("仅阅读增强已启用", "打开 Codex", LaunchAction.Open),

@@ -7,6 +7,9 @@ internal static class Program
     static int Main(string[] args)
     {
         if (Environment.GetEnvironmentVariable("LUMA_LAUNCH") is string ticket) return Bridge.Run(args,ticket);
+        if (args is ["--window-state",var number]&&int.TryParse(number,out int pid)&&pid>0){
+            try{Console.WriteLine(DesktopQuit.WindowState(pid));return 0;}catch{return 1;}
+        }
         if (args is ["--panel"]) return Panel.Run();
         if (args is ["--check-alias", var aliasId]) return StoreAlias.Check(aliasId);
         if (args is ["--activate", var appId, var port]) return Activation.Run(appId, port);
@@ -100,7 +103,7 @@ sealed partial class Launcher : Form
                     continue;
                 }
                 var parts=line.Split(':',2);
-                phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "recovery" or "restored"?parts[0]:"error";
+                phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "hidden" or "recovery" or "restored"?parts[0]:"error";
                 detail=phase=="error"?line:parts[1];
                 RenderState();
                 start.Enabled = provider.Enabled = !quitting;
