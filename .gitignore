@@ -21,3 +21,6 @@ theme/visual.js
 
 /tests/windows-update/bin/
 /tests/windows-update/obj/
+
+/tests/windows-launcher/bin/
+/tests/windows-launcher/obj/

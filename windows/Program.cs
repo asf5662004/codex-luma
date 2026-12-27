@@ -38,10 +38,8 @@ internal static class Program
 
 sealed partial class Launcher : Form
 {
-    readonly Label status = new() { AutoSize = false, Width = 430, Height = 68, Text = "正在检查 Codex…" };
-    readonly Button start = new() { Text = "启动并启用增强", Width = 165, Height = 36 };
-    readonly Button restore = new() { Text = "恢复原界面", Width = 125, Height = 36 };
-    readonly Button provider = new() { Text="账号与模型", Width=114, Height=36 };
+    readonly Label status=new();
+    readonly Button start=new(),provider=new();
     readonly NotifyIcon tray = new() { Text = "Codex Luma", Icon = Brand.Tray };
     readonly Process worker;
     bool quitting;
@@ -68,19 +66,7 @@ sealed partial class Launcher : Form
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        ClientSize = new Size(502, 300);
-        var body = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20), WrapContents=false, FlowDirection = FlowDirection.TopDown };
-        var heading=new FlowLayoutPanel{Width=450,Height=44};
-        heading.Controls.Add(new PictureBox{Image=Brand.App.ToBitmap(),Width=36,Height=36,SizeMode=PictureBoxSizeMode.Zoom});
-        body.Controls.Add(heading);
-        heading.Controls.Add(new Label { Text = "Codex Luma", Font = new Font(Font.FontFamily, 17, FontStyle.Bold), AutoSize = true, Margin = new Padding(0,0,0,12) });
-        body.Controls.Add(status);
-        var buttons = new FlowLayoutPanel { Width = 457, Height = 48 };
-        buttons.Controls.AddRange([start, restore, provider]);
-        body.Controls.Add(buttons);
-        body.Controls.Add(HelperButtons());
-        body.Controls.Add(new Label { Text = "关闭窗口后保留在托盘。退出 Luma 会恢复界面，保留 Codex。", AutoSize = true });
-        Controls.Add(body);
+        BuildDashboard();
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开 Luma", null, (_,_) => Reveal());
         SetupHelper(menu);
@@ -88,33 +74,41 @@ sealed partial class Launcher : Form
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_,_) => Reveal();
         tray.Visible = true;
-        start.Enabled = restore.Enabled = provider.Enabled = false;
+        start.Enabled = provider.Enabled = false;
         worker = Engine("--run");
-        start.Click += (_,_) => Send("start");
-        restore.Click += (_,_) => Send("restore");
-        provider.Click += (_,_)=>{
-            if(Configure(false))status.Text="配置已保存。请完全退出桌面应用，再点击「启动并启用增强」。";
+        start.Click += async (_,_) => await Primary();
+        provider.Click += async (_,_)=>{
+            if(!CanAct)return;
+            var before=savedRevision;
+            if(Configure(false)==DialogResult.OK&&managed&&savedRevision!=before&&Panel.AskRestart)await RestartDesktop();
         };
+        Activated+=(_,_)=>{if(CanAct)RenderState();};
         Shown += async (_,_) => {
             if(background)Hide();
             _ = ScheduleUpdates();
+            _ = LoadAccount();
             while (await worker.StandardOutput.ReadLineAsync() is string line) {
                 if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;continue;}
                 if(line=="ui:unmanaged"){managedPid=0;continue;}
                 if(line=="ui:settings"){Settings();continue;}
                 if(line=="ui:update"){_ = CheckUpdates();continue;}
+                if(line=="ui:profile"){RenderState();_ = LoadAccount();continue;}
                 if(line=="ui:restart"){_ = RestartDesktop();continue;}
                 if (line.StartsWith("progress:", StringComparison.Ordinal)) {
                     status.Text = line[9..];
                     continue;
                 }
-                status.Text = line;
-                start.Enabled = restore.Enabled = provider.Enabled = !quitting;
+                var parts=line.Split(':',2);
+                phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "restored"?parts[0]:"error";
+                detail=phase=="error"?line:parts[1];
+                RenderState();
+                start.Enabled = provider.Enabled = !quitting;
             }
             await worker.WaitForExitAsync();
             if (!quitting) {
+                heading.Text="增强引擎已停止";start.Text="请重新打开 Luma";
                 status.Text = "增强引擎已停止，请退出并重新打开 Luma。";
-                start.Enabled = restore.Enabled = provider.Enabled = false;
+                start.Enabled = provider.Enabled = false;
             } else Close();
         };
         FormClosing += (_,e) => {
@@ -123,26 +117,28 @@ sealed partial class Launcher : Form
         FormClosed += (_,_) => { updateLifetime.Cancel(); tray.Dispose(); worker.Dispose(); };
     }
     void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    bool Configure(bool starting)
+    DialogResult Configure(bool starting)
     {
+        managing=true;
+        try{
         Provider? saved=null;bool replaceUnreadable=false;
         try {saved=Provider.Load();}
         catch {
-            if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return false;
+            if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return DialogResult.Cancel;
             replaceUnreadable=true;
         }
         using var form=new ProviderForm(saved,starting,replaceUnreadable:replaceUnreadable);
-        return form.ShowDialog(this)==DialogResult.OK;
+        return form.ShowDialog(this);
+        }finally{managing=false;RenderState();RefreshAccount();_ = LoadAccount();}
     }
     void Send(string action)
     {
-        if (switching || worker.HasExited || !start.Enabled) return;
+        if (!CanAct || worker.HasExited) return;
         if(action=="start"){
             try {
-                var connection=Provider.Load();
+                var connection=configured?Provider.Load():null;
                 if(connection==null||connection.Id==""){
-                    using var form=new ProviderForm(connection,true);
-                    var choice=form.ShowDialog(this);
+                    var choice=Configure(true);
                     if(choice==DialogResult.Retry)action="start-native";
                     else if(choice!=DialogResult.OK)return;
                     else connection=Provider.Load();
@@ -157,7 +153,8 @@ sealed partial class Launcher : Form
                 }
             } catch {status.Text="无法读取第三方连接，请在「账号与模型」中重新配置。";return;}
         }
-        start.Enabled = restore.Enabled = provider.Enabled = false;
+        start.Enabled = provider.Enabled = false;
+        heading.Text=start.Text=action=="restore"?"正在恢复…":"正在启动…";
         status.Text = action.StartsWith("start-chatgpt:",StringComparison.Ordinal)?"正在使用 ChatGPT 账号启动…":action.StartsWith("start:",StringComparison.Ordinal)?"正在通过第三方 API 启动 Codex…":
             action=="start-native"?"正在使用原有配置启动，未加载第三方 API。":"正在处理…";
         try { worker.StandardInput.WriteLine(action); } catch (IOException) { status.Text = "增强引擎已断开"; }

@@ -14,27 +14,18 @@ sealed partial class Launcher
     int observed;
     string? desktop;
     readonly System.Windows.Forms.Timer monitor=new(){Interval=4000};
-    Control HelperButtons(){
-        var row=new FlowLayoutPanel{Width=457,Height=46};
-        void Add(string label,EventHandler handler){var b=new Button{Text=label,Width=143,Height=34};b.Click+=handler;row.Controls.Add(b);}
-        Add("登录与账号",async (_,_)=>await ManageAccount());Add("启动设置",(_,_)=>Settings());Add("检查更新",async (_,_)=>await CheckUpdates());return row;
-    }
     void SetupHelper(ContextMenuStrip menu){
         try{options=JsonSerializer.Deserialize<Options>(File.ReadAllText(Preferences))??new();}catch{}
         var state=menu.Items.Add("Codex Luma");state.Enabled=false;
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("打开 Codex",null,(_,_)=>{if(!options.Ask||Account.Confirm("打开 Codex 并加载增强？")){Reveal();Send("start");}});
-        var restart=menu.Items.Add("重启 Codex 并加载 Luma…",null,async (_,_)=>await RestartDesktop());
-        menu.Opening+=(_,_)=>restart.Enabled=managed&&!switching&&start.Enabled;
-        menu.Items.Add("登录与账号…",null,async (_,_)=>await ManageAccount());
-        menu.Items.Add("退出 ChatGPT 登录…",null,async (_,_)=>{
-            if(managing||!Account.Confirm("退出本机 Codex 的 ChatGPT 账号？不会切换主对话模式或删除第三方 API。"))return;
-            managing=true;
-            try{var profile=await Account.Read("logout");RefreshAccount();MessageBox.Show(profile.error||profile.signedIn?"无法确认退出结果。":"当前没有已登录的 ChatGPT 账号。请在登录与账号中选择主对话模式，重启客户端同步。");}
-            finally{managing=false;}
+        var primary=menu.Items.Add("启动 Codex",null,async (_,_)=>{
+            if(!options.Ask||Account.Confirm($"{start.Text}？")){Reveal();await Primary();}
         });
+        var restart=menu.Items.Add("重启 Codex 并加载 Luma…",null,async (_,_)=>await RestartDesktop());
+        menu.Opening+=(_,_)=>{primary.Text=start.Text;primary.Enabled=CanAct;restart.Enabled=managed&&CanAct;};
         menu.Items.Add("账号与模型…",null,(_,_)=>{Reveal();provider.PerformClick();});
-        menu.Items.Add("恢复原界面",null,(_,_)=>Send("restore"));
+        var restore=menu.Items.Add("恢复原界面",null,(_,_)=>Send("restore"));
+        menu.Opening+=(_,_)=>restore.Enabled=CanRestore;
         menu.Items.Add(new ToolStripSeparator());
         var toggle=menu.Items.Add("自动加载",null,(_,_)=>SaveOptions(options with {Watch=!options.Watch}));
         menu.Opening+=(_,_)=>{toggle.Text=options.Watch?"暂停自动加载":"恢复自动加载";state.Text="Codex Luma · "+(options.Watch?"监听中":"已暂停");};
@@ -43,12 +34,12 @@ sealed partial class Launcher
         menu.Items.Add(new ToolStripSeparator());
         monitor.Tick+=async (_,_)=>{
             if(tray.Icon!=Brand.Tray)tray.Icon=Brand.Tray;
-            if(managed||!options.Watch||checking||switching||quitting||updating||!start.Enabled)return;
+            if(managing||managed||(!options.Watch&&phase!="external")||checking||switching||quitting||updating||!start.Enabled)return;
             checking=true;
             try{
                 using var target=await Desktop();
-                if(updating)return;
-                if(target==null){observed=0;return;}
+                if(updating||managing)return;
+                if(target==null){observed=0;if(phase=="external")SendInspection();return;}
                 if(target.Id==observed||target.MainWindowHandle==IntPtr.Zero)return;
                 observed=target.Id;
                 if(!managed&&!quitting&&options.Watch&&!switching&&start.Enabled)await RestartDesktop(target);
@@ -97,20 +88,25 @@ sealed partial class Launcher
         return found;
     }
     async Task RestartDesktop(Process? detected=null){
-        if(switching||quitting)return;
+        if(switching||quitting||managing||!start.Enabled)return;
         switching=true;
+        start.Text="正在核对窗口…";
         var expected=managedPid;
         string stage="核对客户端窗口";
         try{
             using var app=detected??await Desktop();
             if(app==null||expected!=managedPid||(expected!=0&&app.Id!=expected)){
-                MessageBox.Show("未确认本次启动的唯一客户端窗口。请先从托盘打开 Codex 主窗口再试。","Codex Luma");return;
+                status.Text="无法确认唯一窗口。请从托盘打开客户端，或保存工作并完全退出后再试。";
+                if(!managed)SendInspection();
+                return;
             }
             Reveal();
+            if(phase=="external"&&!configured&&Configure(false)!=DialogResult.OK)return;
+            if(phase=="external"&&!configured){status.Text="请先保存主对话配置，再重启。";return;}
             if(MessageBox.Show(this,"现在重启 Codex 并重新加载 Luma？请先保存任务。确认后将激活客户端并发送退出快捷键 Ctrl+Q，请暂勿切换窗口。主对话沿用已保存的模式。","Codex Luma",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                 status.Text="已保留当前窗口。稍后可从 Luma 托盘菜单重启。";return;
             }
-            stage="请求退出";
+            stage="请求退出";start.Text="正在重启…";
             if(quitting||managedPid!=expected||app.HasExited)return;
             var sent=await DesktopQuit.Request(app,()=>quitting||managedPid!=expected);
             if(quitting)return;
@@ -132,37 +128,9 @@ sealed partial class Launcher
         }catch(OperationCanceledException){
             if(!quitting)MessageBox.Show(stage+"超时。请检查客户端是否有未处理的保存提示或仍在托盘运行。未强制结束进程。","Codex Luma");
         }catch(Exception ex){if(!quitting)MessageBox.Show($"{stage}失败（{ex.HResult:X8}）。已停止重启。","Codex Luma");}
-        finally{switching=false;}
+        finally{switching=false;if(!quitting&&start.Enabled)RenderState();}
     }
     void RefreshAccount(){
         try{if(managed&&!quitting)worker.StandardInput.WriteLine("refresh-account");}catch(IOException){}
-    }
-    async Task PromptAfterAccount(){
-        RefreshAccount();
-        if(managed&&Panel.AskRestart)await RestartDesktop();
-    }
-    async Task ManageAccount(){
-        if(managing)return;managing=true;
-        try{
-            Reveal();status.Text="正在查询官方账号状态…";
-            var saved=Provider.Load()??new Provider("","","","");
-            var current=await Account.Read();
-            var label=current.error?"无法确认当前账号":current.signedIn?$"{current.email}  {current.plan}":"未登录 ChatGPT";
-            var mode=MessageBox.Show(this,$"{label}\n是 · { (current.signedIn?"使用 ChatGPT 账号作为主对话":"通过官方设备码登录 ChatGPT") }\n否 · 使用第三方 API 作为主对话，由服务商计费\n取消 · 保留当前模式","登录与账号",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
-            if(mode==DialogResult.Cancel){status.Text="已保留当前主对话模式。";return;}
-            if(mode==DialogResult.Yes&&!current.signedIn){
-                current=Account.Login();if(!current.signedIn){status.Text="未完成账号登录。";return;}
-                status.Text="已登录，主对话模式保持不变。再次打开「登录与账号」可切换模式。";
-                await PromptAfterAccount();return;
-            }
-            if(mode==DialogResult.No&&!saved.Ready){
-                using var form=new ProviderForm(saved,false,true);
-                if(form.ShowDialog(this)!=DialogResult.OK){status.Text="已取消切换。";return;}
-                status.Text="已保存第三方模式，请重启桌面客户端。";await PromptAfterAccount();return;
-            }
-            var next=saved with {Official=mode==DialogResult.Yes,Id=Guid.NewGuid().ToString("N")};
-            if(!next.TrySave(saved.Id)){status.Text="配置已变化，请重新选择。";return;}
-            status.Text="主对话模式已保存，请重新启动 Codex。";await PromptAfterAccount();
-        }catch{status.Text="无法更新账号设置。";}finally{managing=false;}
     }
 }

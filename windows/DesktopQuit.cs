@@ -21,6 +21,12 @@ internal static class DesktopQuit
     }
     static Input Key(ushort key,bool up=false)=>new(){type=1,key=key,flags=up?2u:0u};
     static bool Owns(IntPtr window,int id)=>window!=IntPtr.Zero&&GetWindowThreadProcessId(window,out var pid)!=0&&pid==id&&IsWindowEnabled(window);
+    public static async Task<bool> Focus(Process app){
+        app.Refresh();var window=app.MainWindowHandle;
+        if(!Owns(window,app.Id))return false;
+        if(IsIconic(window)){ShowWindowAsync(window,9);await Task.Delay(120);}
+        return Owns(window,app.Id)&&SetForegroundWindow(window);
+    }
     public static async Task<bool> Request(Process app,Func<bool> cancelled){
         app.Refresh();var window=app.MainWindowHandle;
         if(!Owns(window,app.Id)||cancelled())return false;

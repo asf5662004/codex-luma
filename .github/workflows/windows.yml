@@ -23,6 +23,12 @@ jobs:
       - run: dotnet run --project tests/windows-update
       - run: node --test --test-force-exit tests/windows.test.mjs tests/windows-account.test.mjs tests/windows-panel.test.mjs
         timeout-minutes: 3
+      - name: Check native launcher with isolated account and worker
+        timeout-minutes: 3
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          dotnet run --project tests/windows-launcher -p:Version=$v -- (Get-Command node.exe).Source
       - name: Build isolated baseline and current installer
         shell: pwsh
         run: |
@@ -61,3 +67,4 @@ jobs:
             dist/Codex-Luma-windows-x64.zip
             dist/Codex-Luma-windows-x64.zip.sha256
             dist/*-Setup.exe
+            dist/launcher-*.png

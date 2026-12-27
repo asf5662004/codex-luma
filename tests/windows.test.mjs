@@ -91,8 +91,8 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
   t.after(()=>p.kill())
   const done=once(p,'close'),lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   assert.match((await lines.next()).value,/未找到匹配/)
-  for(const [action,message] of [['start-native',/未找到匹配/],['start-native',/^ChatGPT 已在运行/],
-    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],['restore',/已恢复/],['start-native',/已启用/]]){
+  for(const [action,message] of [['start-native',/未找到匹配/],['start-native',/^external:ChatGPT 已在运行/],
+    ['start-native',/商店激活超时/],['start-native',/^商店激活失败（0x80070005），直接启动失败（EPERM）/],['start-native',/已启用/],['restore',/^restored:已恢复/],['start-native',/已启用/]]){
     p.stdin.write(action+'\n')
     if(message.source==='已启用')assert.match((await lines.next()).value,/^progress:ChatGPT 窗口已打开/)
     assert.match((await lines.next()).value,message)
@@ -101,10 +101,10 @@ test('Windows 引擎在中文路径下启用、恢复、再次启用并随启动
   assert.equal(readFileSync(join(root,'closed'),'utf8'),'11')
 })
 
-test('原启动并启用增强按钮使用主入口，无需登录或调试端口也能单独报告窗口打开',{timeout:15000},async t=>{
+test('主按钮使用统一启动入口，无需登录或调试端口也能单独报告窗口打开',{timeout:15000},async t=>{
   const ui=readFileSync('windows/Program.cs','utf8')
-  assert.match(ui,/Button start = new\(\) \{ Text = "启动并启用增强"/)
-  assert.match(ui,/start\.Click \+= \(_,\_\) => Send\("start"\)/)
+  assert.match(ui,/AcceptButton=start|BuildDashboard\(\)/)
+  assert.match(ui,/start\.Click \+= async \(_,\_\) => await Primary\(\)/)
   assert.match(ui,/worker\.StandardInput\.WriteLine\(action\)/)
   const root=mkdtempSync(join(tmpdir(),'Luma 启动 '))
   t.after(()=>rmSync(root,{force:true,recursive:true}))
@@ -181,11 +181,11 @@ test('Windows 登录页、登录前设置、加载中切回登录和定时复检
     assert.match(await start(mode),/登录页.*增强未启用/)
     assert.equal(calls(),log)
   }
-  assert.match(await start('ready'),/增强已启用/)
+  assert.match(await start('ready'),/^enabled:.*增强已启用/)
   put('page','login')
   assert.match(await next(),/登录页.*增强未启用/)
   assert.equal(calls(),'VRVERVER')
-  assert.match(await start('ready'),/增强已启用/)
+  assert.match(await start('ready'),/^enabled:.*增强已启用/)
   assert.match(await start('login'),/登录页.*增强未启用/)
   p.stdin.end();assert.equal((await done)[0],0)
 })
@@ -216,8 +216,8 @@ test('已有同名供应商时停止准备，不写全局配置',t=>{
   const config=join(root,'config.toml'),source='[model_providers.luma_windows]\nname="original"\n'
   writeFileSync(config,source);assert.throws(()=>prepare(request,'never',root,root),/同名/);assert.equal(readFileSync(config,'utf8'),source)
 })
-test('原按钮首次配置后走第三方启动，商店拦截、服务未确认、登录页均不得报成功或回退账号',{timeout:15000},async t=>{
-  const ui=readFileSync('windows/Program.cs','utf8');assert.match(ui,/if\(connection==null\|\|connection.Id==""\)\{\s*using var form=new ProviderForm\(connection,true\)/);assert.match(ui,/action="start:"\+connection.Id/)
+test('首次配置后走第三方启动，商店拦截、服务未确认、登录页均不得报成功或回退账号',{timeout:15000},async t=>{
+  const ui=readFileSync('windows/Program.cs','utf8');assert.match(ui,/if\(connection==null\|\|connection.Id==""\)\{\s*var choice=Configure\(true\)/);assert.match(ui,/action="start:"\+connection.Id/)
   const root=mkdtempSync(join(tmpdir(),'Luma 连接 '));t.after(()=>rmSync(root,{recursive:true,force:true}))
   mkdirSync(join(root,'theme'));mkdirSync(join(root,'Codex Luma Preview07'));writeFileSync(join(root,'Codex Luma Preview07','connection.dat'),'fixture')
   const put=(name,body)=>writeFileSync(join(root,name),body)

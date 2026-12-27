@@ -42,6 +42,7 @@ const commands=createInterface({input:process.stdin})
 commands.on('close',()=>{closing=true})
 process.stdout.on('error',()=>commands.close())
 class LaunchError extends Error {}
+class AlreadyRunning extends LaunchError {}
 function code(e){
   if(/^[A-Z][A-Z0-9_]{1,30}$/.test(e.code))return e.code
   if(Number.isInteger(e.status))return '0x'+(e.status>>>0).toString(16).toUpperCase()
@@ -68,9 +69,9 @@ async function launch(id,official){
   const {exe,appId,running}=app
   if(official){
     const profile=await (await import('./account.mjs')).account('read',app.cli).catch(()=>null)
-    if(!profile?.signedIn)throw new LaunchError('无法确认官方账号，请在「登录与账号」登录或选择第三方 API。未自动切换。')
+    if(!profile?.signedIn)throw new LaunchError('无法确认官方账号，请在「账号与模型」登录或选择第三方 API。未自动切换。')
   }
-  if(running)throw new LaunchError(`${app.name} 已在运行。请保存任务，完全退出 ${app.name}（包括托盘），再点击「启动并启用增强」。`)
+  if(running)throw new AlreadyRunning(`${app.name} 已在运行。请保存工作，确认重启后加载增强。`)
   const server=createServer()
   try{
     server.listen(0,'127.0.0.1')
@@ -79,7 +80,7 @@ async function launch(id,official){
   }catch(e){throw new LaunchError(`本机端口分配失败（${code(e)}），请检查系统网络限制。`)}
   finally{if(server.listening)await new Promise(resolve=>server.close(resolve))}
   if(closing)return
-  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.close();report('桌面应用已退出。')}
+  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.close();clearInterval(timer);report('ready:桌面应用已退出。')}
   const args=['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port]
   const direct=async(file,env)=>{
     const proc=spawn(file,args,{stdio:'ignore',detached:true,windowsHide:false,env})
@@ -149,8 +150,8 @@ async function restore(){
 const loginMessage=()=>route?.official?'ChatGPT 账号模式停在登录页，增强未启用。请检查账号授权。':route?'第三方服务进程已启动，但仍显示登录页。未进入 Codex，增强未启用。':'原有配置启动，未加载第三方 API。当前是登录页，增强未启用。请退出桌面客户端后重新配置。'
 const unknownMessage='未确认 Codex 工作区，增强未启用。'
 const enabled=state=>state==='enabled'||state==='reader'
-const message=state=>state==='enabled'?'已检测到 Codex 工作区，增强已启用。':
-  state==='reader'?'已检测到 Codex 工作区，仅阅读增强已启用。':state==='login'?loginMessage():unknownMessage
+const message=state=>state==='enabled'?'enabled:已检测到 Codex 工作区，增强已启用。':
+  state==='reader'?'reader:已检测到 Codex 工作区，仅阅读增强已启用。':state==='login'?loginMessage():unknownMessage
 async function mount(c){
   const page=await c.evaluate(probe)
   if(page!=='codex')return page==='login'?'login':'unknown'
@@ -237,20 +238,24 @@ async function start(id='',official=false){
   }
   return (visible||windowVisible()?`${clientName} 窗口已打开，增强未连接。`:'未确认桌面窗口。')+reason
 }
-try{
+function inspectDesktop(){
   try{
     const app=discover()
-    report(app.running?`${app.name} 已运行，请保存并退出后再启用。`:`已检测到 ${app.name} 桌面入口，可尝试启用增强。`)
+    report(app.running?`external:${app.name} 已运行，请保存工作，确认重启后加载增强。`:`ready:已检测到 ${app.name} 桌面入口。`)
   }
   catch(e){report(e.message)}
+}
+try{
+  inspectDesktop()
   for await(const command of commands){
     if(closing)break
+    if(command==='inspect'&&!child){inspectDesktop();continue}
     if(command==='refresh-account'){void session?.refreshProfile?.();continue}
     const request=/^start:([a-f0-9]{32})$/.exec(command)
     const official=/^start-chatgpt:([a-f0-9]{32})$/.exec(command)
     const native=command==='start-native'
     if(!request&&!official&&!native&&command!=='restore'){report('启动指令无效。');continue}
-    try{report(official?await start(official[1],true):native?await start():request?await start(request[1]):await restore())}
-    catch(e){report(e instanceof LaunchError?e.message:`${request||official||native?'启动增强':'恢复界面'}失败（${code(e)}）。`)}
+    try{report(official?await start(official[1],true):native?await start():request?await start(request[1]):'restored:'+await restore())}
+    catch(e){report(e instanceof AlreadyRunning?'external:'+e.message:e instanceof LaunchError?e.message:`${request||official||native?'启动增强':'恢复界面'}失败（${code(e)}）。`)}
   }
 }finally{await restore().catch(()=>{})}

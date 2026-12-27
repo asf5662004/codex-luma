@@ -86,7 +86,7 @@ test('登录成功后只询问一次，拒绝授权、关闭开关均不询问�
   const log=t.mock.method(console,'log',()=>{})
   await attachPanel(c,'A',async data=>data.kind==='login'?(data.id===1?{error:'取消'}:{state,profile:{signedIn:true},restart:true}):invoke(data))
   for(const [id,restart] of [[1,true],[2,false],[3,true]])await form.send({kind:'login',version:'A',id,restart})
-  assert.deepEqual(log.mock.calls.map(i=>i.arguments),[['ui:restart']]);assert.equal(nodes['route-badge'].textContent,'第三方 API');assert.equal(form.current.pending,false)
+  assert.deepEqual(log.mock.calls.map(i=>i.arguments),[['ui:profile'],['ui:profile'],['ui:restart']]);assert.equal(nodes['route-badge'].textContent,'第三方 API');assert.equal(form.current.pending,false)
 })
 test('同一面板持续刷新延迟的页面身份，身份失配恢复待同步，不重复请求账号',async()=>{
   const {c,invoke,nodes,form,window,calls}=fixture()

@@ -160,6 +160,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
         if(reply.state)form.updateRoute(reply.state)
         if(reply.profile)form.updateAccount(reply.profile)
         return 'ok'})()`)
+      if(!ai&&['login','logout','save','proxy','chatgpt'].includes(kind)&&!result.error&&!controller.signal.aborted&&!c.closed)console.log('ui:profile')
       if(!ai&&['login','save','proxy','chatgpt'].includes(kind)&&data.restart===true&&result.restart===true&&!result.error&&!controller.signal.aborted&&!c.closed)console.log('ui:restart')
     }catch{}finally{jobs.delete(id)}
   }
