@@ -30,8 +30,16 @@ export function resolvePackage(info){
   const name=/ChatGPT\.exe$/i.test(main.exe)?'ChatGPT':'Codex'
   const exe=files[name]
   if(!exe)throw Error(`商店包缺少清单指定的 ${name}.exe，请检查安装状态。`)
-  return {...(main.alias?{alias:true}:{}),name,exe,appId:family+'!'+main.id,running:processes.some(path=>path.toLowerCase()===exe.toLowerCase())}
+  const pids=processes.filter(row=>row.path?.toLowerCase()===exe.toLowerCase()&&!row.helper).map(row=>row.pid)
+  return {...(main.alias?{alias:true}:{}),name,exe,appId:family+'!'+main.id,pids,running:pids.length>0}
 }
+export const processQuery=String.raw`
+    $sid=(Get-Process -Id $PID).SessionId
+    $processes=@(Get-CimInstance Win32_Process -Filter "(Name='ChatGPT.exe' OR Name='Codex.exe') AND SessionId=$sid" | ForEach-Object {
+      if ($_.ExecutablePath -and $_.ExecutablePath -in $files.Values) {
+        @{path=$_.ExecutablePath;pid=$_.ProcessId;helper=[bool]($_.CommandLine -match '(?:^|\s)"?--type(?:=|\s)')}
+      }
+    })`
 export function discover({runtime=false}={}){
   let info
   try{info=inspect(String.raw`
@@ -45,7 +53,7 @@ export function discover({runtime=false}={}){
       $path=Join-Path $pkg.InstallLocation ('app\'+$name+'.exe')
       if (Test-Path -LiteralPath $path -PathType Leaf) { $files[$name]=$path }
     }
-    $processes=@(Get-Process -Name ChatGPT,Codex -ErrorAction SilentlyContinue | Where-Object Path | Select-Object -ExpandProperty Path)
+    ${processQuery}
     try {
       try { $manifest=Get-AppxPackageManifest -Package $pkg.PackageFullName }
       catch {

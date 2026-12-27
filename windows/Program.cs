@@ -104,7 +104,7 @@ sealed partial class Launcher : Form
                     continue;
                 }
                 var parts=line.Split(':',2);
-                phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "restored"?parts[0]:"error";
+                phase=parts.Length==2&&parts[0] is "enabled" or "reader" or "ready" or "external" or "recovery" or "restored"?parts[0]:"error";
                 detail=phase=="error"?line:parts[1];
                 if(managed&&phase is "enabled" or "reader")workspace=DesktopQuit.FindWindow(managedPid,workspace);
                 RenderState();

@@ -15,15 +15,22 @@ internal static class Activation
             [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
     }
 
+    internal static string? Arguments(string request)
+    {
+        // An empty Store activation opens the ChatGPT shortcut. Target the
+        // existing primary window without navigating to a new conversation.
+        if (request=="reopen") return "codex://launch";
+        if (!ushort.TryParse(request,out var port) || port<1024) return null;
+        return $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}";
+    }
+
     public static int Run(string appId, string portText)
     {
-        ushort port=0;
-        if (!Regex.IsMatch(appId, @"\AOpenAI\.Codex_[a-zA-Z0-9]{13}![a-zA-Z0-9.-]+\z", RegexOptions.IgnoreCase) ||
-            (portText!="reopen" && (!ushort.TryParse(portText, out port) || port < 1024))) return 64;
+        var arguments=Arguments(portText);
+        if (arguments==null || !Regex.IsMatch(appId, @"\AOpenAI\.Codex_[a-zA-Z0-9]{13}![a-zA-Z0-9.-]+\z", RegexOptions.IgnoreCase)) return 64;
         try {
             var manager = (IApplicationActivationManager)new Manager();
-            int result = manager.ActivateApplication(appId,
-                portText=="reopen" ? "" : $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}", 0, out var pid);
+            int result = manager.ActivateApplication(appId, arguments, 0, out var pid);
             if (result < 0) return result;
             if (pid == 0) return 1;
             Console.WriteLine(pid);
