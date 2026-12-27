@@ -18,7 +18,11 @@ internal static class Program
         if (!first) { MessageBox.Show("Codex Luma 已在系统托盘运行。", "Codex Luma"); return 0; }
         ApplicationConfiguration.Initialize();
         ImportPreviousConnection();
-        Application.Run(new Launcher(args is ["--tray"]));
+        var launcher = new Launcher(args is ["--tray"]);
+        Application.Run(launcher);
+        // Inno Setup checks AppMutex before it opens the wizard.
+        guard.Dispose();
+        launcher.RunPendingInstaller();
         return 0;
     }
     static void ImportPreviousConnection()
@@ -93,11 +97,12 @@ sealed partial class Launcher : Form
         };
         Shown += async (_,_) => {
             if(background)Hide();
+            _ = ScheduleUpdates();
             while (await worker.StandardOutput.ReadLineAsync() is string line) {
                 if(line.StartsWith("ui:managed:")&&int.TryParse(line[11..],out var pid)&&pid>0){managedPid=pid;continue;}
                 if(line=="ui:unmanaged"){managedPid=0;continue;}
                 if(line=="ui:settings"){Settings();continue;}
-                if(line=="ui:update"){await CheckUpdates();continue;}
+                if(line=="ui:update"){_ = CheckUpdates();continue;}
                 if(line=="ui:restart"){_ = RestartDesktop();continue;}
                 if (line.StartsWith("progress:", StringComparison.Ordinal)) {
                     status.Text = line[9..];
@@ -115,7 +120,7 @@ sealed partial class Launcher : Form
         FormClosing += (_,e) => {
             if (e.CloseReason == CloseReason.UserClosing && !quitting) { e.Cancel = true; Hide(); }
         };
-        FormClosed += (_,_) => { tray.Dispose(); worker.Dispose(); };
+        FormClosed += (_,_) => { updateLifetime.Cancel(); tray.Dispose(); worker.Dispose(); };
     }
     void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
     bool Configure(bool starting)
@@ -161,6 +166,7 @@ sealed partial class Launcher : Form
     {
         if (quitting) return;
         quitting = true;
+        updateLifetime.Cancel();
         tray.Visible = false;
         if (worker.HasExited) Close(); else worker.StandardInput.Close();
     }

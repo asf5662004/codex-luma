@@ -43,10 +43,11 @@ sealed partial class Launcher
         menu.Items.Add(new ToolStripSeparator());
         monitor.Tick+=async (_,_)=>{
             if(tray.Icon!=Brand.Tray)tray.Icon=Brand.Tray;
-            if(managed||!options.Watch||checking||switching||quitting||!start.Enabled)return;
+            if(managed||!options.Watch||checking||switching||quitting||updating||!start.Enabled)return;
             checking=true;
             try{
                 using var target=await Desktop();
+                if(updating)return;
                 if(target==null){observed=0;return;}
                 if(target.Id==observed||target.MainWindowHandle==IntPtr.Zero)return;
                 observed=target.Id;
@@ -163,18 +164,5 @@ sealed partial class Launcher
             if(!next.TrySave(saved.Id)){status.Text="配置已变化，请重新选择。";return;}
             status.Text="主对话模式已保存，请重新启动 Codex。";await PromptAfterAccount();
         }catch{status.Text="无法更新账号设置。";}finally{managing=false;}
-    }
-    async Task CheckUpdates(){
-        const string repo="asf5662004/codex-luma";
-        try{
-            using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=2097152};
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"Codex-Luma-Windows/{typeof(Launcher).Assembly.GetName().Version!.ToString(3)}");
-            using var doc=JsonDocument.Parse(await http.GetStringAsync($"https://api.github.com/repos/{repo}/releases/latest"));
-            var tag=doc.RootElement.GetProperty("tag_name").GetString();
-            if(tag==null||!System.Text.RegularExpressions.Regex.IsMatch(tag,@"\Av\d+\.\d+\.\d+\z"))throw new InvalidDataException();
-            var current=typeof(Launcher).Assembly.GetName().Version!;
-            if(Version.Parse(tag[1..])<=current||!doc.RootElement.GetProperty("assets").EnumerateArray().Any(a=>a.GetProperty("name").GetString() is string n&&n==$"Codex-Luma-Windows-x64-{tag}-Setup.exe")){MessageBox.Show("未发现更高版本的 Windows x64 正式包。","Codex Luma");return;}
-            if(Account.Confirm($"发现 Windows {tag}。打开发布页下载 x64 安装程序？安装前请退出托盘中的 Luma。"))Process.Start(new ProcessStartInfo($"https://github.com/{repo}/releases/tag/{tag}"){UseShellExecute=true});
-        }catch{MessageBox.Show("无法检查 Windows 正式版，请稍后重试。","Codex Luma");}
     }
 }
