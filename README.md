@@ -2,7 +2,7 @@
 
 面向 macOS 和 Windows x64 的 Codex 桌面阅读增强工具，由 [@asf5662004](https://github.com/asf5662004) 独立维护。提供深浅主题、排版、壁纸、回复速度和首字时间统计。非官方项目，与 OpenAI 及上游作者无官方关联。
 
-[界面规范与验收清单](docs/UI.md)
+[界面规范与验收清单](docs/UI.md) · [版本迭代计划与 v1.0 验收清单](docs/ROADMAP.md)
 
 ## 功能截图
 
