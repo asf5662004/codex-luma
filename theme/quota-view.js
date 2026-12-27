@@ -77,7 +77,24 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         const mark=node('i');mark.style.left=elapsed+'%';bar.append(mark)
         bar.setAttribute('aria-valuetext','已用 '+pct(used)+'，周期已过 '+pct(elapsed))
       }
-      box.append(bar,row('已用 '+pct(used),Number.isFinite(elapsed)?'周期已过 '+pct(elapsed):'','q-scale'))
+      const scale=row('已用 '+pct(used),Number.isFinite(elapsed)?'周期已过 '+pct(elapsed):'','q-scale')
+      const legend=node('div',null,'q-events'),span=w.durationSeconds*1000
+      const stamp=t=>display(t).slice(5).replace('-','/')
+      function mark(time,kind,label){
+        if(!(span>0&&time>now()&&time<reset&&time>=reset-span)||outdated)return
+        const point=node('span',null,kind)
+        point.style.left=(100*(1-(reset-time)/span))+'%'
+        point.title=label
+        bar.append(point)
+        legend.append(node('span',label,kind))
+        bar.setAttribute('aria-valuetext',(bar.getAttribute('aria-valuetext')||'已用 '+pct(used))+'，'+label)
+      }
+      if(plan)mark(plan.end||plan.at,'q-plan','全局重置预告 '+stamp(plan.at)+(plan.end?'–'+stamp(plan.end):plan.qualifier||''))
+      const depletion=recent||exhaust
+      if(depletion)mark(depletion,'q-depletion',(recent?'按近期速度耗尽 ':'预计耗尽 ')+stamp(depletion))
+      if(legend.childElementCount)bar.classList.add('q-marked')
+      box.append(bar,scale)
+      if(legend.childElementCount)box.append(legend)
     }
     const basis=source==='proxy'?'按周期均速，':''
     if(early){
@@ -86,13 +103,6 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       const text=Number.isFinite(projected)&&projected<=100?'重置时预计剩余 '+pct(100-projected):
         (projected>100||risk==='fast'||risk==='insufficient')?'预计在重置前耗尽':'预计可用到重置'
       box.append(node('div',basis+text,'q-outlook'))
-    }
-    if(recent)box.append(node('p',recent<=now()?'近期消耗偏快，请刷新确认剩余额度。':
-      '近期消耗偏快，若持续此速度，预计提前 '+compactDuration(reset-recent)+' 耗尽。','rc-wait'))
-    const first=recent||exhaust
-    if(plan>now()&&plan<reset&&first>now()&&first<reset){
-      const pace=recent?'按近期速度，':''
-      box.append(node('p',pace+(first<plan?'预计在全局预告时间前耗尽。':'若全局重置按时覆盖此账号，预计可用到那时。')))
     }
     if(reset){
       const date=new Date(reset)
@@ -230,8 +240,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(now()-attempt>=(near?60000:300000))request('state')
   },global(data){
     const last=data.stats.last,oldPlan=plan
-    plan=data.plans.find(r=>!r.banked&&(r.end||r.at)>now())
-    plan=plan?.end||plan?.at
+    plan=data.plans.find(r=>!r.banked&&!r.dateOnly&&r.at&&(r.end||r.at)>now())
     if(confirmed!==null&&last>confirmed&&current&&!blocked){checkRecovery=true;request('load')}
     confirmed=last
     if(current&&plan!==oldPlan)render()
