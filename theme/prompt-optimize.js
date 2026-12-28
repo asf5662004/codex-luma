@@ -258,6 +258,7 @@ function mountWriting(panel,parentSignal){
     dialog[open]{display:flex;flex-direction:column;gap:16px}dialog::backdrop{background:#10131b55}dialog strong{font:600 16px/24px -apple-system,"PingFang SC",sans-serif}
     #compare{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));overflow:auto;min-height:0}
     pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--subtle);border-radius:8px;margin:8px 0 0}
+    #compare>div{min-width:0;overflow-wrap:anywhere}#compare select{width:100%;font:inherit;color:inherit;background:var(--subtle,Canvas);padding:6px}#compare details{margin-top:8px}
     #compare textarea{display:block;width:100%;resize:vertical;background:var(--subtle,Canvas);color:inherit;font:inherit;border:1px solid var(--edge);border-radius:8px;padding:8px;margin:8px 0}#compare summary{cursor:pointer;overflow-wrap:anywhere}
     #actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}#actions button{border-color:var(--control);padding:6px 12px;min-height:34px;font-weight:500}#actions button:last-child{background:var(--accent,Highlight);color:var(--on-accent,HighlightText);font-weight:600}
   </style><div id="hint" popover="manual" role="status"></div>`
@@ -334,41 +335,84 @@ function mountWriting(panel,parentSignal){
   function projectSelection(s){
     const shell=typeof titleShell==='function'?titleShell():{}
     const path=shell.router?.state?.location?.pathname||''
-    const thread=s.thread||path.match(/^\/local\/([a-f\d-]{36})/i)?.[1]||''
-    return {version:provider.version,thread,signedOut:shell.account==='local'}
+    const routeId=path.match(/^\/local\/([a-f\d-]{36})(?:\/|$)/i)?.[1]
+    const thread=s.thread||routeId||''
+    const form={version:provider.version,thread,signedOut:shell.account==='local'}
+    if(/^\/(remote|thread)\//.test(path)||routeId&&thread!==routeId)return {...form,unsupported:true}
+    // The editor itself may be managed by ProseMirror. Find its mounted React owner.
+    let fiber
+    for(let n=s.editor;n&&!fiber;n=n.parentElement)fiber=n[Object.keys(n).find(k=>k.startsWith('__reactFiber'))]
+    let top=fiber
+    while(top?.return)top=top.return
+    if(top?.stateNode?.current&&top.stateNode.current!==top)fiber=fiber.alternate
+    for(let f=fiber;f;f=f.return){
+      const props=f.memoizedProps||{}
+      if(props.executionTargetHostId&&props.executionTargetHostId!=='local')form.unsupported=true
+      if(!thread&&!Object.hasOwn(form,'selectedId')&&Object.hasOwn(props,'selectedProject')){
+        const p=props.selectedProject
+        form.selectedId=p?.type==='local'&&typeof p.projectId==='string'&&p.projectId||null
+      }
+    }
+    return form
   }
-  function reviewProject(s,project,projectKey,changed){
+  function reviewProject(s,{project='',projectKey,choices},reviewed){
     preview=s
     const target={version:provider.version,model:activeModel}
     const fields=enhancement.payload(s,prefs.contextTurns)
     const history=fields.text===s.text?null:JSON.parse(fields.text).history
     dialog.querySelector('strong').textContent='核对发往第三方 API 的内容'
-    const body=document.createElement('div'),note=document.createElement('div'),input=document.createElement('textarea')
-    note.textContent=(changed?'项目或背景已变化，请重新核对。':'')+($('#model-source').textContent||'第三方 API')+'。'+(prefs.contextTurns&&!history?'上文不可用或过长，本次不附带上文。':'')+(project?'项目背景可编辑，仅本次使用。':'未识别到唯一的本地项目，可留空或补充背景。')+'请移除敏感信息。'
-    input.setAttribute('aria-label','项目背景');input.rows=6;input.maxLength=2400;input.value=project
-    body.append(note,input)
-    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre')
-    summary.textContent=`查看草稿和${history?history.length/2+' 轮上文':'优化指令'} · ${activeModel}`
-    pre.textContent=fields.text+'\n\n'+fields.template
-    details.append(summary,pre);body.append(details);get('compare').append(body)
-    button(get('actions'),'取消',close)
-    function submit(background){
-      if(!sameDraft(s,snapshot())||!prefs.optimize||!prefs.enhanced||provider?.version!==target.version||activeModel!==target.model){close();return hint('草稿或配置已变化，请重新优化。')}
-      const payload={...fields}
-      if(background){
-        payload.text=JSON.stringify({project:background,...(history?{history}:{}),draft:s.text})
-        payload.template+=projectRule
+    const body=document.createElement('div'),note=document.createElement('div')
+    const source=document.createElement('textarea'),input=document.createElement('textarea')
+    const model=document.createElement('div');model.translate=false
+    model.textContent=$('#model-source').textContent+' · '+activeModel
+    note.textContent=(reviewed?.fields?'项目或背景已变化，请重新核对。':'')+(prefs.contextTurns&&!history?'上文不可用或过长，本次不附带上文。':'')+(choices?'请选择本地目录，或直接跳过项目背景。':project?'项目背景可编辑，仅本次使用。':'未识别到唯一的本地项目，可留空或补充背景。')+'请移除敏感信息。'
+    source.id='review-draft';source.rows=5;source.maxLength=32000;source.value=reviewed?.source??s.text
+    const label=document.createElement('label');label.htmlFor=source.id;label.textContent='本次草稿'
+    body.append(model,note,label,source)
+    if(choices){
+      const select=document.createElement('select');select.setAttribute('aria-label','选择本地目录')
+      select.append(new Option('不带项目背景',''))
+      for(const {key,label} of choices){const option=new Option(label,key);option.translate=false;select.append(option)}
+      select.onchange=()=>{
+        if(!select.value)return
+        close();request('project',{...projectSelection(s),choice:select.value},s,{source:source.value,choice:select.value})
       }
-      if(payload.text.length>32000){note.textContent='合计超过 32000 字符，请缩短背景或取消后精简草稿。';return}
+      body.append(select)
+    }
+    function section(title,content){
+      const details=document.createElement('details'),summary=document.createElement('summary')
+      summary.textContent=title;details.append(summary,content);body.append(details);return summary
+    }
+    input.id='review-project';input.setAttribute('aria-label','项目背景');input.rows=6;input.maxLength=2400;input.value=project
+    const caption=section('项目背景',input)
+    const include=document.createElement('input'),toggle=document.createElement('label')
+    include.type='checkbox';include.checked=!!project;toggle.append(include,'附带项目背景')
+    input.before(toggle)
+    const pre=document.createElement('pre')
+    section(history?'上文与优化指令':'优化指令',pre)
+    get('compare').append(body)
+    button(get('actions'),'取消',close)
+    const confirm=button(get('actions'),'确认并优化',()=>{
+      if(!sameDraft(s,snapshot())||!prefs.optimize||!prefs.enhanced||provider?.version!==target.version||activeModel!==target.model){close();return hint('草稿或配置已变化，请重新优化。')}
+      const background=include.checked?input.value.trim():'',draft=source.value
+      const text=background||history?JSON.stringify({...(background?{project:background}:{}),...(history?{history}:{}),draft}):draft
+      if(text.length>32000){note.textContent='合计超过 32000 字符，请缩短背景或取消后精简草稿。';return}
+      const payload={...target,text,template:fields.template+(background?projectRule:'')}
       close()
       if(background){
-        request('project',projectSelection(s),s,{project,projectKey,fields:{...target,...payload}})
-      }else request('optimize',{...target,...payload},s)
+        const choice=reviewed?.choice
+        request('project',{...projectSelection(s),choice},s,{project,projectKey,choice,fields:payload,source:draft})
+      }else request('optimize',payload,s,{source:draft})
+    })
+    source.oninput=()=>{confirm.disabled=!source.value.trim()}
+    input.oninput=()=>{include.checked=!!input.value.trim();include.onchange()}
+    include.onchange=()=>{
+      const value=include.checked?input.value.trim():''
+      caption.textContent=value?'项目背景':'项目背景（未附带）'
+      if(value){const name=document.createElement('span');name.translate=false;name.textContent=' · '+value.split('\n')[0].slice(0,100);caption.append(name)}
+      pre.textContent=(history?JSON.stringify(history,null,2)+'\n\n':'')+fields.template+(value?projectRule:'')
     }
-    button(get('actions'),'不带项目背景优化',()=>submit(''))
-    const confirm=button(get('actions'),'确认并优化',()=>submit(input.value.trim()))
-    input.oninput=()=>{confirm.disabled=!input.value.trim();pre.textContent=fields.text+'\n\n'+fields.template+(confirm.disabled?'':projectRule)}
-    input.oninput();dialog.showModal();input.focus()
+    source.oninput();input.oninput();dialog.showModal();source.focus()
   }
   function compare(s,text,issue=''){
     preview=s
@@ -427,18 +471,19 @@ function mountWriting(panel,parentSignal){
     if(draft){
       if(!sameDraft(draft,snapshot())||!prefs.optimize)return
       if(kind==='project'){
-        if(reviewed&&reviewed.projectKey===result.projectKey&&reviewed.project===result.project)return request('optimize',reviewed.fields,draft)
-        return reviewProject(draft,result.project||'',result.projectKey,!!reviewed)
+        if(reviewed?.fields&&reviewed.projectKey===result.projectKey&&reviewed.project===result.project)return request('optimize',reviewed.fields,draft,{source:reviewed.source})
+        return reviewProject(draft,result,reviewed)
       }
       result.text=result.text.replace(/\r\n?/g,'\n')
+      const source=reviewed?.source??draft.text
       if(enhanced){
-        try{result.text=enhancement.cleanOutput(result.text,draft.text)}catch(error){return hint(error.message)}
-        const issue=enhancement.outputIssue(draft.text,result.text)||(!enhancement.preservesTokens(draft.text,result.text)&&'代码、路径或标识符发生变化')
+        try{result.text=enhancement.cleanOutput(result.text,source)}catch(error){return hint(error.message)}
+        const issue=enhancement.outputIssue(source,result.text)||(!enhancement.preservesTokens(source,result.text)&&'代码、路径或标识符发生变化')
         if(issue)return compare(draft,result.text,issue)
       }
       if(draft.copyOnly)return compare(draft,result.text,'草稿包含格式，请复制优化稿')
       if(draft.text===result.text)return hint('结果与原文相同')
-      if(prefs.quick&&!requiresPreview(draft.text,result.text))apply(draft,result.text,true)
+      if(prefs.quick&&source===draft.text&&!requiresPreview(draft.text,result.text))apply(draft,result.text,true)
       else compare(draft,result.text)
       return
     }

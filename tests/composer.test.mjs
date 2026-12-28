@@ -67,19 +67,39 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     draft('草稿');calls.length=0
     clickOptimize();check(calls.at(-1).kind==='project'&&!calls.at(-1).text,'本地读取不带草稿')
     page.receive(calls.pop().id,{project:'示例项目',projectKey:'key-a'})
-    check(!calls.length&&get('compare').querySelector('textarea').value==='示例项目','发送前可审阅')
+    check(!calls.length&&get('review-project').value==='示例项目','发送前可审阅')
     get('actions').firstChild.click();check(!calls.length,'取消不外发')
     clickOptimize();page.receive(calls.pop().id,{project:'示例项目',projectKey:'key-a'})
-    get('compare').querySelector('textarea').value='修改后背景';get('actions').lastChild.click()
+    get('review-project').value='修改后背景';get('actions').lastChild.click()
     check(calls.at(-1).kind==='project','确认时复核当前项目');page.receive(calls.pop().id,{project:'示例项目',projectKey:'key-b'})
-    check(!calls.length&&get('compare').textContent.includes('重新核对')&&get('compare').querySelector('textarea').value==='示例项目','同名项目重新审阅')
+    check(!calls.length&&get('compare').textContent.includes('重新核对')&&get('review-project').value==='示例项目','同名项目重新审阅')
     get('actions').lastChild.click();page.receive(calls.pop().id,{project:'另一个项目',projectKey:'key-b'})
-    check(!calls.length&&get('compare').querySelector('textarea').value==='另一个项目','项目变化后重新审阅')
-    get('compare').querySelector('textarea').value='修改后背景';get('actions').lastChild.click()
+    check(!calls.length&&get('review-project').value==='另一个项目','项目变化后重新审阅')
+    get('review-project').value='修改后背景';get('actions').lastChild.click()
     page.receive(calls.pop().id,{project:'另一个项目',projectKey:'key-b'})
     check(!JSON.stringify(calls.at(-1)).includes('key-b'),'本地标识不外发')
     check(JSON.parse(calls.at(-1).text).project==='修改后背景'&&!calls.at(-1).text.includes('示例项目'),'只发送审阅后的内容')
     clickOptimize();calls.length=0
+    row.hidden=true
+    const props={selectedProject:{type:'local',projectId:'live'},executionTargetHostId:'local'}
+    editor.parentElement.__reactFiberTest={memoizedProps:props}
+    clickOptimize();check(calls.at(-1).selectedId==='live'&&!calls.at(-1).thread,'新会话从输入框读取实时项目')
+    page.receive(calls.pop().id,{project:'',choices:[{key:'local-key',label:'/private/example'}]})
+    check(get('review-draft').value==='草稿'&&get('actions').children.length===2,'自动填入草稿')
+    get('review-draft').value='修订稿'
+    const select=get('compare').querySelector('select');select.selectedIndex=1;select.onchange()
+    check(calls.at(-1).choice==='local-key'&&!calls.at(-1).text,'本地选目录')
+    page.receive(calls.pop().id,{project:'示例项目',projectKey:'key'})
+    check(get('review-draft').value==='修订稿','选择目录后保留草稿')
+    get('actions').lastChild.click();check(calls.at(-1).choice==='local-key','复核目录')
+    page.receive(calls.pop().id,{project:'示例项目',projectKey:'key'})
+    check(JSON.parse(calls.at(-1).text).draft==='修订稿'&&!/local-key|private|草稿/.test(calls.at(-1).text)&&editor.textContent==='草稿','只发送本次审阅稿')
+    clickOptimize();calls.length=0;props.selectedProject=null
+    clickOptimize();check(calls.at(-1).selectedId===null,'明确无项目')
+    page.receive(calls.pop().id,{project:''});get('actions').lastChild.click()
+    check(calls.at(-1).text==='草稿','无背景也能优化');clickOptimize();calls.length=0
+    props.executionTargetHostId='ssh';clickOptimize();check(calls.at(-1).unsupported,'远程不读取本地')
+    clickOptimize();calls.length=0;delete editor.parentElement.__reactFiberTest;row.hidden=false
     const original=composerSnapshot(editor).text
     const picker=page.querySelector('#model')
     check(picker.value==='main'&&picker.length===2&&!page.querySelector('input[type=password]'),'复用第三方模型')

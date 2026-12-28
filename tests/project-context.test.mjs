@@ -56,3 +56,49 @@ test('过滤中文标点、引号内路径、网络地址和包含路径的项�
   writeFileSync(join(root,'AGENTS.md'),['必须在目录：/Users/example/private/build 运行测试','使用测试地址 192.0.2.1:443','使用 [2001:db8::1]:80','使用 \\server\\share','使用 "C:\\private"','使用 ~/work','必须先测试'].join('\n'))
   assert.equal((await projectContext({thread:'one'},home)).project,'项目名：已隐藏\nAGENTS.md 规则摘录：\n必须先测试')
 })
+
+import {DatabaseSync} from 'node:sqlite'
+import {execFileSync} from 'node:child_process'
+function records(home){
+  const db=new DatabaseSync(join(home,'state_5.sqlite'))
+  db.exec(`CREATE TABLE threads(id TEXT,cwd TEXT,project_id TEXT);
+    CREATE TABLE projects(id TEXT,name TEXT);CREATE TABLE project_roots(project_id TEXT,path TEXT);
+    INSERT INTO projects VALUES ('live','当前应用')`)
+  return db
+}
+test('已有会话优先使用独立工作树，即使没有项目 ID 或旧分配指向主库',async t=>{
+  const {home,root}=fixture(t),tree=join(home,'branch-app')
+  const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:'ignore'})
+  git('init','-q');git('-c','user.name=test','-c','user.email=test@example.test','commit','--allow-empty','-m','fixture')
+  git('worktree','add','-b','test/review',tree)
+  writeFileSync(join(tree,'README.md'),'# 测试\n密码：hidden\n应用用于管理开发任务。')
+  writeFileSync(join(tree,'AGENTS.md'),'必须测试新会话')
+  const db=records(home);db.prepare('INSERT INTO threads VALUES (?,?,NULL)').run('one',tree);db.close()
+  const {project}=await projectContext({thread:'one',selectedId:'a'},home)
+  assert.match(project,/项目名：branch-app\n项目说明：应用用于管理开发任务。\nGit 独立工作树 · test\/review/)
+  assert.match(project,/必须测试新会话/);assert.doesNotMatch(project,/hidden|luma-project-/)
+})
+test('首次提问无需会话记录，输入框选择优先，明确取消或远程时不回退',async t=>{
+  const {home,root}=fixture(t)
+  assert.equal((await projectContext({selectedId:'a'},home)).project,'项目名：测试')
+  const db=records(home);db.prepare('INSERT INTO project_roots VALUES (?,?)').run('live',root);db.close()
+  assert.equal((await projectContext({selectedId:'live',signedOut:false},home)).project,'项目名：当前应用')
+  for(const form of [{selectedId:null},{selectedId:'missing'},{unsupported:true,selectedId:'live'},{thread:'missing',selectedId:'live'}])assert.equal((await projectContext({...form,signedOut:false},home)).project,'')
+})
+test('新设置覆盖旧 JSON，目录冲突须选择，候选变化后旧选择失效',async t=>{
+  const {home,root}=fixture(t),other=join(home,'other');mkdirSync(other)
+  const db=new DatabaseSync(join(home,'.codex-global-state.sqlite'));t.after(()=>db.close())
+  db.exec('CREATE TABLE settings(scope TEXT,key TEXT PRIMARY KEY,value TEXT)')
+  const put=(key,v)=>db.prepare("INSERT OR REPLACE INTO settings VALUES ('global',?,?)").run(key,JSON.stringify(v))
+  put('local-projects',{b:{name:'已选择',rootPaths:[other]}})
+  put('electron-owner-value:selected-project:user',{type:'local',projectId:'b'})
+  put('electron-owner-value:active-workspace-roots:user',[root])
+  const read=choice=>projectContext({signedOut:false,choice},home)
+  const {choices,project}=await read();assert.equal(project,'');assert.equal(choices.length,2)
+  const key=choices.find(x=>x.label===other).key
+  assert.equal((await read(key)).project,'项目名：已选择')
+  put('electron-owner-value:active-workspace-roots:user',[root,join(home,'third')])
+  assert.equal((await read(key)).project,'')
+  put('electron-owner-value:thread-workspace-root-hints:user',{two:other})
+  assert.equal((await projectContext({thread:'two',signedOut:false},home)).project,'项目名：other')
+})
