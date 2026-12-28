@@ -1,4 +1,5 @@
 {
+  "usage.accountPlan": " · 套餐 {plan}",
   "usage.alias": "账号备注（仅本机）",
   "usage.saveAlias": "保存备注",
   "usage.aliasInvalid": "请勿填写密钥或令牌",

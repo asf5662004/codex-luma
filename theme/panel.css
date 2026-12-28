@@ -350,8 +350,12 @@ footer #reset{color:var(--danger)}
 #q-alias>div{display:flex;gap:6px;margin-top:4px}
 #q-alias button{flex:none}
 #q-alias small{color:var(--muted)}
+.q-account-plan{white-space:nowrap;font-weight:600}
 #q-meta strong{min-width:0;overflow-wrap:anywhere;font-weight:500;font-size:13px;color:var(--muted)}
-#q-meta #quota-time{margin-left:auto;margin-right:0}
+#q-meta:has(.q-account-plan){display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:0}
+#q-meta:has(.q-account-plan) #quota-time{margin-left:0}
+#q-meta:not(:has(.q-account-plan)) #quota-time{margin-left:auto;margin-right:0}
+#q-meta:has(.q-account-plan) .panel-info{justify-self:end}
 #usage-popup #quota-refresh{display:none}
 #quota-view{padding-bottom:0;margin-bottom:10px}
 .q-window{background:none;padding:8px 0 0;margin:0;border-radius:0}

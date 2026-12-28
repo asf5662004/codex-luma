@@ -1,4 +1,5 @@
 {
+  "usage.accountPlan": " · Plan {plan}",
   "usage.alias": "Account nickname (local only)",
   "usage.saveAlias": "Save nickname",
   "usage.aliasInvalid": "Do not enter keys or tokens",

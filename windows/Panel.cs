@@ -76,7 +76,8 @@ internal static class Panel
             using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());
             if(body.RootElement.TryGetProperty("accounts",out var accounts)&&accounts.ValueKind==JsonValueKind.Array){
                 foreach(var account in accounts.EnumerateArray())
-                    if(account.TryGetProperty("name",out var label)&&label.ValueKind==JsonValueKind.String&&label.GetString()!.Contains(saved.Key))return new {code="unsupported"};
+                    foreach(var field in new[]{"name","email"})
+                        if(account.TryGetProperty(field,out var label)&&label.ValueKind==JsonValueKind.String&&label.GetString()!.Contains(saved.Key))return new {code="unsupported"};
             }
             return new {data=body.RootElement.Clone()};
         }

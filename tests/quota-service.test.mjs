@@ -126,15 +126,17 @@ test('使用第三方展示名，匿名账号按连接区分备注，拒绝邮�
   id='two';assert.notEqual((await account()).aliasId,first.aliasId)
   id='one';version='b';assert.notEqual((await account()).aliasId,first.aliasId)
   for(name of ['private@example.org','sk-demo-secret','<img src=x>','https://example.org'])assert.equal((await account()).name,'云端 · 01')
+  const byEmail=createQuotaService({root,proxy,send:async url=>json(url.endsWith('/health')?health:{...sample,accounts:[{...sample.accounts[0],email:'team@example.org',name:'账号 13DA2A'}]})})
+  assert.equal((await byEmail(load)).data.accounts[0].name,'team@example.org')
   name=config.key;assert.equal((await request(load)).code,'unsupported')
 })
 
-test('ChatGPT 用量返回当前显示名，不转发原始账号资料',async t=>{
+test('ChatGPT 优先显示登录邮箱，缺失时回退姓名',async t=>{
   const root=temporary(t),now=Date.now()
   let name='林可',email='private@example.org'
   const request=createQuotaService({root,official:async()=>({identity:'demo',name,email,limits:{rateLimits:{primary:{usedPercent:15,windowDurationMins:300,resetsAt:now/1000+600}}}})})
   const reply=await request({kind:'load',source:'official'})
-  assert.equal(reply.data.accounts[0].name,'林可');assert.doesNotMatch(JSON.stringify(reply),/private/)
-  name='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'private')
-  email='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'ChatGPT')
+  assert.equal(reply.data.accounts[0].name,email);assert.doesNotMatch(JSON.stringify(reply),/林可/)
+  email='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'林可')
+  name='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'ChatGPT')
 })

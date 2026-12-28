@@ -21,7 +21,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   region.innerHTML=`<div class="q-sources" role="group" aria-label="额度来源"><button data-source="proxy"></button><button data-source="official">ChatGPT</button></div>
     <div class="rc-row" id="q-meta"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden>
-    <div id="q-alias" hidden><label for="q-alias-input"></label><div><input id="q-alias-input" type="text" maxlength="32" autocomplete="off" spellcheck="false"><button type="button"></button></div><small role="status"></small></div>
+    <div id="q-alias" hidden><label for="q-alias-input"></label><div><input id="q-alias-input" type="text" maxlength="254" autocomplete="off" spellcheck="false"><button type="button"></button></div><small role="status"></small></div>
     <div id="quota-proxy"><label for="quota-endpoint">独立查询地址（可选）</label><input id="quota-endpoint" type="url" placeholder="留空使用当前第三方连接" autocomplete="off" spellcheck="false">
     <p>独立地址会收到已保存的 API Key，请只填写可信地址。</p></div>
     <button id="quota-apply">连接并保存</button></div>
@@ -37,6 +37,18 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   function accountName(a){
     if(source==='official')return a.name||'ChatGPT'
     return (aliasKey(a)&&read(aliasKey(a)))||a.name.replace(/^账号\s*(?=(?:\d+|[A-F0-9]{6})$)/,'')
+  }
+  function planLabel(value){
+    if(!value||/^unknown$/i.test(value))return ''
+    if(/^pro[-_ ]?(20x|200)$/i.test(value))return 'Pro 200'
+    if(/^pro[-_ ]?(5x|100)$/i.test(value))return 'Pro 100'
+    return /^pro$/i.test(value)?'Pro':value
+  }
+  function accountTitle(label,a){
+    const name=node('span',accountName(a)),tier=planLabel(a.plan)
+    name.translate=false;label.translate=true;label.replaceChildren(name)
+    if(tier)label.append(setMessage(node('span',null,'q-account-plan'),'usage.accountPlan',{plan:tier}))
+    return label
   }
   function aliasAccount(){
     const accounts=state.current?.accounts||[]
@@ -268,7 +280,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       const risks=accounts.filter(a=>!a.stale&&a.status==='available'&&a.windows.some(w=>['fast','insufficient'].includes(outlook(a,w).risk))).length
       if(p.unknown||p.disabled)overview.append(node('p',`${p.unknown||0} 状态未知 · ${p.disabled||0} 已停用`))
       if(!stale&&risks)overview.append(node('div',`${risks} 个可用账号可能在周期重置前耗尽`,'rc-wait'))
-      for(const g of p.groups||[])overview.append(row([g.plan,typeLabel(g.type),g.count+' 个账号'].join(' · '),'平均剩余 '+pct(g.remainingPercent)))
+      for(const g of p.groups||[])overview.append(row([planLabel(g.plan)||'—',typeLabel(g.type),g.count+' 个账号'].join(' · '),'平均剩余 '+pct(g.remainingPercent)))
       results.append(overview)
     }
     if(accounts.length>1&&!selected&&!stale&&Date.parse(p.nextRecoveryAt)>now())results.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
@@ -276,19 +288,17 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     for(const [i,a] of accounts.entries()){
       if(selected&&a.id!==selected)continue
       const windows=[...a.windows].sort((x,y)=>(x.durationSeconds||Infinity)-(y.durationSeconds||Infinity)),line=node('div',null,'q-account')
-      const caption=[a.plan!=='Unknown'&&a.plan,accountName(a)].filter(Boolean).join(' · ')
       const state=stale||current.stale||a.stale?'缓存':accountLabels[a.status]||'状态未知'
       if((accounts.length===1||selected)&&windows.length){
         if(state!=='可用'&&state!=='缓存'&&!(state==='额度耗尽'&&windows.some(w=>w.remainingPercent===0)))line.append(node('div','账号'+state,'rc-wait'))
-        const label=$('#quota-title')
-        label.textContent=caption;label.translate=false
+        accountTitle($('#quota-title'),a)
         line.append(...windows.map(w=>drawWindow(a,w,open)))
       }else{
         const item=node('div'),head=node('div',null,'fold-title')
         item.append(head)
         mountFold(item)
         item.dataset.key=a.id;item.open=first?i===0:open.has(a.id)
-        const title=node('span',caption);title.translate=false
+        const title=accountTitle(node('span'),a)
         head.append(title,node('span',state,state==='可用'?'':'rc-wait'))
         item.append(...windows.map(w=>drawWindow(a,w,open)))
         if(!windows.length)item.append(node('p','暂无可用的周期额度数据。'))

@@ -24,7 +24,11 @@ const plan=s=>typeof s==='string'&&/^[A-Za-z0-9 _+.-]{1,40}$/.test(s)?s:'Unknown
 const statuses=['available','exhausted','abnormal','disabled','unknown']
 const levels=['ample','normal','fast','insufficient','exhausted','unknown']
 
-// Accept short display labels only. Keep upstream email addresses, URLs and tokens out of the panel.
+// Only accept complete mailbox values from dedicated account fields.
+function mailbox(value){
+  const text=typeof value==='string'?value.trim():''
+  return text.length<=254&&/^[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u.test(text)&&!/^(?:sk[-_]|eyJ)/i.test(text)?text:''
+}
 function displayName(value){
   const text=typeof value==='string'?value.trim():''
   if(!/^[\p{L}\p{M}\p{N} _·.’'()（）+-]{1,64}$/u.test(text)||/^(?:sk[-_]|bearer |eyJ)|[A-Za-z0-9_-]{24,}/i.test(text))return ''
@@ -44,7 +48,7 @@ function sanitize(data){
       return {type:w.type,updatedAt:iso(w.updatedAt),usedPercent:percent(w.usedPercent),remainingPercent:percent(w.remainingPercent),elapsedPercent:percent(w.elapsedPercent),
         durationSeconds:number(w.durationSeconds),resetAt:iso(w.resetAt),stale:outdated,forecast}
     })
-    return {id:a.id,name:displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
+    return {id:a.id,name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
       status:statuses.includes(a.status)?a.status:'unknown',updatedAt:iso(a.updatedAt)||iso(data.updatedAt),stale,windows}
   })
   const ids=new Set(accounts.map(a=>a.id)),p=data.pool
@@ -179,14 +183,7 @@ async function readOfficial(load,root,verifiedCli,timeout=15000){
         const identity=hash(['official',result.userId||a.email,a.workspaceName,a.planType])
         if(id===4){
           if(profile.identity!==identity)fail('changed')
-          let name=displayName(a.name)
-          const email=typeof a.email==='string'?a.email:''
-          if(!name&&email&&process.platform==='darwin'){
-            const {chatGPTProfile}=await import('../scripts/route-profiles.mjs')
-            const local=chatGPTProfile(root)
-            if(local.email===email)name=displayName(local.name)
-          }
-          return {...profile,limits,name,email}
+          return {...profile,limits,name:a.name,email:a.email}
         }
         profile={identity,plan:a.planType}
         if(!load)return profile
@@ -246,8 +243,7 @@ function localUsage(profile,root,now){
     limits.ordinaryUsageAllowed===false?'abnormal':limits.ordinaryUsageAllowed===true?'available':'unknown'
   const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows}
   const data=sanitize({version:'1',accounts:[account],updatedAt:stamp,stale,pool:{total:1},resets})
-  const username=typeof profile.email==='string'?profile.email.split('@')[0]:''
-  data.accounts[0].name=displayName(profile.name)||displayName(username)||'ChatGPT'
+  data.accounts[0].name=mailbox(profile.email)||displayName(profile.name)||'ChatGPT'
   // Local hourlyPercent measures the full cycle. Keep recent observations separate.
   for(const [i,w] of data.accounts[0].windows.entries()){
     w.forecast.cycleHourlyPercent=w.forecast.hourlyPercent
@@ -298,7 +294,7 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         if(!key)fail('unconfigured')
         if((await connection())?.version!==config.version)fail('changed')
         payload=await requestJSON(send,target,key)
-        if(Array.isArray(payload?.accounts)&&payload.accounts.some(a=>typeof a?.name==='string'&&a.name.includes(key)))fail('unsupported')
+        if(Array.isArray(payload?.accounts)&&payload.accounts.some(a=>[a?.name,a?.email].some(v=>typeof v==='string'&&v.includes(key))))fail('unsupported')
       }
       if((await connection())?.version!==config.version)fail('changed')
       const scope=[identity,target]
