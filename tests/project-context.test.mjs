@@ -20,11 +20,11 @@ test('只读本地项目摘要，依赖白名单，排除代码和疑似凭据�
   writeFileSync(join(root,'AGENTS.md'),'# 约束\n必须先测试\n密码：hidden\n```sh\nnpm test danger\n```\n禁止发布')
   let calls=0
   const handle=assistantService(home,()=>{calls++})
-  const {project}=await handle({kind:'project',thread:'one',path:'/other'})
+  const {project,projectKey}=await handle({kind:'project',thread:'one',path:'/other'})
   assert.match(project,/测试.*\n技术栈：Node.js、vue/);assert.match(project,/禁止发布/)
   assert.doesNotMatch(project,/hidden|danger|secret|private-name|luma-project-/)
   assert.equal(calls,0);assert.deepEqual(await projectContext({thread:'unknown'},home),{project:''})
-  assert.deepEqual(await projectContext({signedOut:false},home),{project})
+  assert.deepEqual(await projectContext({signedOut:false},home),{project,projectKey})
 })
 test('新会话按登录状态隔离，多个候选、链接及多根目录不猜测',async t=>{
   const {home,root,state,save}=fixture(t)
@@ -35,4 +35,24 @@ test('新会话按登录状态隔离，多个候选、链接及多根目录不�
   assert.equal(await read(),'')
   state['local-projects'].a.rootPaths.push(home);save()
   assert.equal((await projectContext({thread:'one'},home)).project,'')
+})
+
+test('同名项目同摘要仍按目录及项目 ID 区分，标识不含本地路径',async t=>{
+  const {home,root,state,save}=fixture(t)
+  const read=()=>projectContext({signedOut:false},home)
+  const first=await read()
+  assert.match(first.projectKey,/^[a-f0-9]{64}$/)
+  state['local-projects'].b={name:'测试',rootPaths:[root]}
+  state['electron-owner-value:selected-project:owner'].projectId='b';save()
+  const second=await read()
+  assert.equal(first.project,second.project);assert.notEqual(first.projectKey,second.projectKey)
+  const other=join(home,'other');mkdirSync(other);state['local-projects'].b.rootPaths=[other];save()
+  const third=await read()
+  assert.equal(second.project,third.project);assert.notEqual(second.projectKey,third.projectKey)
+})
+test('过滤中文标点、引号内路径、网络地址和包含路径的项目名',async t=>{
+  const {home,root,state,save}=fixture(t)
+  state['local-projects'].a.name='/Users/example/private';save()
+  writeFileSync(join(root,'AGENTS.md'),['必须在目录：/Users/example/private/build 运行测试','使用测试地址 192.0.2.1:443','使用 [2001:db8::1]:80','使用 \\server\\share','使用 "C:\\private"','使用 ~/work','必须先测试'].join('\n'))
+  assert.equal((await projectContext({thread:'one'},home)).project,'项目名：已隐藏\nAGENTS.md 规则摘录：\n必须先测试')
 })

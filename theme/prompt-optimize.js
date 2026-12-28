@@ -177,7 +177,7 @@ function requiresPreview(before,after){
   const tokens=text=>text.match(/```[\s\S]*?```|`[^`]+`|(?:https?:\/\/|[.~]?\/)[^\s，。]+|[\w.-]+\.[a-zA-Z]+\b|\d+(?:\.\d+)*|只读|只分析|仅分析|不(?:要|得|允许|修改|执行)|禁止|暂不|未经|必须|严禁|do not|never/gi)||[]
   if(JSON.stringify(tokens(before))!==JSON.stringify(tokens(after)))return true
   // A wording change may imply new authority. Require a human review in both modes.
-  const signals=text=>text.match(/只(?:看|讨论|评估|检查|解释|给方案)|仅(?:限|建议|讨论|评估|检查)|先确认|暂缓|无需|别|不许|不允许|不得|不要|不能|可以吗|能否|是否|为什么|如何|怎么|[?？]|修改|执行|实现|开发|删除|部署|安装|重启|发布|提交|推送|发送|写入|上线|你是|担任|扮演|\b(?:read[- ]only|only|never|without|no|not|don['’]t|can|could|should|how|why|edit|modify|implement|fix|run|execute|delete|deploy|install|restart|publish|commit|push|send|write|act as|you are)\b/gi)||[]
+  const signals=text=>text.match(/只(?:看|讨论|评估|检查|解释|给方案)|仅(?:限|建议|讨论|评估|检查)|先确认|暂缓|无需|别|不许|不允许|不得|不要|不能|可以吗|能否|是否|为什么|如何|怎么|[?？]|修复|修正|修好|修补|改动|改写|更改|改造|调整|替换|重构|落地|修改|执行|实现|开发|删除|部署|安装|重启|发布|提交|推送|发送|写入|上线|你是|担任|扮演|\b(?:read[- ]only|only|never|without|no|not|don['’]t|can|could|should|how|why|edit|modify|implement|fix|repair|resolve|patch|change|replace|rewrite|refactor|run|execute|delete|deploy|install|restart|publish|commit|push|send|write|act as|you are)\b/gi)||[]
   return JSON.stringify(signals(before))!==JSON.stringify(signals(after))
 }
 function mountWriting(panel,parentSignal){
@@ -337,14 +337,14 @@ function mountWriting(panel,parentSignal){
     const thread=s.thread||path.match(/^\/local\/([a-f\d-]{36})/i)?.[1]||''
     return {version:provider.version,thread,signedOut:shell.account==='local'}
   }
-  function reviewProject(s,project){
+  function reviewProject(s,project,projectKey,changed){
     preview=s
     const target={version:provider.version,model:activeModel}
     const fields=enhancement.payload(s,prefs.contextTurns)
     const history=fields.text===s.text?null:JSON.parse(fields.text).history
     dialog.querySelector('strong').textContent='核对发往第三方 API 的内容'
     const body=document.createElement('div'),note=document.createElement('div'),input=document.createElement('textarea')
-    note.textContent=($('#model-source').textContent||'第三方 API')+'。'+(prefs.contextTurns&&!history?'上文不可用或过长，本次不附带上文。':'')+(project?'项目背景可编辑，仅本次使用。':'未识别到唯一的本地项目，可留空或补充背景。')+'请移除敏感信息。'
+    note.textContent=(changed?'项目或背景已变化，请重新核对。':'')+($('#model-source').textContent||'第三方 API')+'。'+(prefs.contextTurns&&!history?'上文不可用或过长，本次不附带上文。':'')+(project?'项目背景可编辑，仅本次使用。':'未识别到唯一的本地项目，可留空或补充背景。')+'请移除敏感信息。'
     input.setAttribute('aria-label','项目背景');input.rows=6;input.maxLength=2400;input.value=project
     body.append(note,input)
     const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre')
@@ -362,7 +362,7 @@ function mountWriting(panel,parentSignal){
       if(payload.text.length>32000){note.textContent='合计超过 32000 字符，请缩短背景或取消后精简草稿。';return}
       close()
       if(background){
-        request('project',projectSelection(s),s,{project,fields:{...target,...payload}})
+        request('project',projectSelection(s),s,{project,projectKey,fields:{...target,...payload}})
       }else request('optimize',{...target,...payload},s)
     }
     button(get('actions'),'不带项目背景优化',()=>submit(''))
@@ -427,8 +427,8 @@ function mountWriting(panel,parentSignal){
     if(draft){
       if(!sameDraft(draft,snapshot())||!prefs.optimize)return
       if(kind==='project'){
-        if(reviewed&&reviewed.project===result.project)return request('optimize',reviewed.fields,draft)
-        return reviewProject(draft,result.project||'')
+        if(reviewed&&reviewed.projectKey===result.projectKey&&reviewed.project===result.project)return request('optimize',reviewed.fields,draft)
+        return reviewProject(draft,result.project||'',result.projectKey,!!reviewed)
       }
       result.text=result.text.replace(/\r\n?/g,'\n')
       if(enhanced){

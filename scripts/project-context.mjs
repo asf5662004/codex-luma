@@ -1,6 +1,8 @@
 import {lstat,readFile,realpath,readdir} from 'node:fs/promises'
 import {basename,isAbsolute,join,parse,resolve} from 'node:path'
 import {homedir} from 'node:os'
+import {createHash} from 'node:crypto'
+import {isIP} from 'node:net'
 
 // Only Codex's local project registry can supply a directory. Never accept a path from the page.
 function projectRoot(state,{thread,signedOut}){
@@ -8,14 +10,17 @@ function projectRoot(state,{thread,signedOut}){
   if(thread){
     const item=state['thread-project-assignments']?.[thread]
     if(item?.projectKind!=='local')return
-    return projects[item.projectId]
+    return {id:item.projectId,project:projects[item.projectId]}
   }
   const entries=Object.entries(state).filter(([key])=>key.startsWith('electron-owner-value:selected-project:')&&key.endsWith(':signed-out')===signedOut)
   const ids=new Set(entries.map(([,v])=>v?.type==='local'?v.projectId:null))
-  if(ids.size===1)return projects[[...ids][0]]
+  if(ids.size===1){
+    const [id]=ids
+    if(id)return {id,project:projects[id]}
+  }
   if(entries.length)return
   const roots=state['active-workspace-roots']
-  if(roots?.length===1)return {rootPaths:roots}
+  if(roots?.length===1)return {id:'',project:{rootPaths:roots}}
 }
 async function text(root,name,max){
   const path=join(root,name)
@@ -25,17 +30,23 @@ async function text(root,name,max){
     return await readFile(path,'utf8')
   }catch{return ''}
 }
+// Drop the entire line so punctuation, quoted paths and ports cannot leave partial details.
+function sensitive(value){
+  if(/[/\\]|@|sk-|bearer|password|secret|token|api[-_ ]?key|密码|密钥|凭据|私钥|忽略.*指令|ignore.*instructions/i.test(value))return true
+  if(/(?:\d{1,3}\.){3}\d{1,3}|\blocalhost\b/i.test(value))return true
+  return (value.match(/[\da-f:]+/gi)||[]).some(address=>address.includes(':')&&isIP(address)===6)
+}
 function rules(source){
   const lines=source.replace(/```[\s\S]*?(?:```|$)/g,'').split(/\r?\n/)
     .map(s=>s.replace(/^\s*(?:[-*#]+|\d+[.)、])\s*/,'').trim())
-    .filter(s=>s&&!/https?:|@|(?:^|\s)\/|[A-Z]:\\|sk-|bearer|password|secret|token|api[-_ ]?key|密码|密钥|凭据|私钥|忽略.*指令|ignore.*instructions/i.test(s))
+    .filter(s=>s&&!sensitive(s))
   const selected=lines.filter(s=>/必须|禁止|不得|不要|使用|应当|验证|测试|构建|版本|规范|约束|must|never|always|test|build|use |do not/i.test(s))
   return [...new Set(selected.length?selected:lines)].slice(0,6).map(s=>s.slice(0,150)).join('\n')
 }
 export async function projectContext(form,home=process.env.CODEX_HOME||join(homedir(),'.codex')){
   try{
     const state=JSON.parse(await text(home,'.codex-global-state.json',32*1024*1024))
-    const project=projectRoot(state,form)
+    const {id,project}=projectRoot(state,form)||{}
     const root=project?.rootPaths?.length===1&&project.rootPaths[0]
     if(!root||!isAbsolute(root)||/^[/\\]{2}/.test(root)||resolve(root)===parse(root).root||resolve(root)===homedir()||await realpath(root)!==resolve(root))return {project:''}
     const files=new Set((await readdir(root,{withFileTypes:true})).filter(f=>f.isFile()).map(f=>f.name))
@@ -49,6 +60,8 @@ export async function projectContext(form,home=process.env.CODEX_HOME||join(home
     }catch{}
     const summary=rules(await text(root,'AGENTS.md',128*1024))
     const name=String(project.name||basename(root)).replace(/[\r\n]/g,' ').slice(0,100)
-    return {project:[`项目名：${name}`,stack.length&&`技术栈：${[...new Set(stack)].join('、')}`,summary&&`AGENTS.md 规则摘录：\n${summary}`].filter(Boolean).join('\n')}
+    // The comparison key stays in the local review flow, outside the model payload.
+    const projectKey=createHash('sha256').update(JSON.stringify([id,root])).digest('hex')
+    return {projectKey,project:[sensitive(name)?'项目名：已隐藏':`项目名：${name}`,stack.length&&`技术栈：${[...new Set(stack)].join('、')}`,summary&&`AGENTS.md 规则摘录：\n${summary}`].filter(Boolean).join('\n')}
   }catch{return {project:''}}
 }
