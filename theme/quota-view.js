@@ -19,7 +19,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const cache={proxy:fresh('proxy'),official:fresh('official')}
   let source=read(storage)==='official'?'official':'proxy',state=cache[source],active=false,send,plan,resetTimer
   region.innerHTML=`<div class="q-sources" role="group" aria-label="额度来源"><button data-source="proxy"></button><button data-source="official">ChatGPT</button></div>
-    <div class="rc-row" id="q-meta"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','切换额度来源不会改变主对话模式。实色表示已用额度，竖线表示周期已过时间。预测按当前消耗速度估算。')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
+    <div class="rc-row" id="q-meta"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden>
     <div id="quota-proxy"><label for="quota-endpoint">独立查询地址（可选）</label><input id="quota-endpoint" type="url" placeholder="留空使用当前第三方连接" autocomplete="off" spellcheck="false">
     <p>独立地址会收到已保存的 API Key，请只填写可信地址。</p></div>
@@ -28,6 +28,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const status=$('#quota-status'),results=$('#quota-results'),settings=$('#quota-settings'),input=$('#quota-endpoint')
   const empty=$('#q-empty'),sources=[...region.querySelectorAll('[data-source]')]
   setMessage(sources[0],'usage.api')
+  setMessage($('#quota-help'),'usage.help')
   function saveView(){
     state.scroll=page.scrollTop
     state.historyOpen=history.open
@@ -110,20 +111,23 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(outdated)return result
     if(remaining===0||f.status==='exhausted')return {...result,risk:'exhausted'}
     if(!Number.isFinite(remaining)||!(left>0)||!Object.hasOwn(labels,f.status)||f.status==='unknown')return result
-    const estimate=Number.isFinite(f.estimatedHoursLeft)?(Number.isFinite(usedAt)?usedAt:now())+hour*f.estimatedHoursLeft:null
-    // Personal subscriptions already account for local refill history. Pool rates use a shorter sample.
-    if(source!=='proxy')return {...result,risk:f.status,projected:f.projectedUsedPercent,exhaust:estimate,rate:f.hourlyPercent}
     if(!Number.isFinite(used)||!(elapsed>0&&elapsed<100)||!(w.durationSeconds>0))return result
-    const projected=100*used/elapsed
+    // A measured cycle can start at a refill, later than the nominal window start.
+    const measured=Number.isFinite(f.cycleHourlyPercent)
+    const rate=measured?f.cycleHourlyPercent:used*100/elapsed*3600/w.durationSeconds
+    const stamp=Number.isFinite(usedAt)?usedAt:now()
+    const projected=measured?used+(reset-stamp)/hour*rate:100*used/elapsed
     const risk=projected<80?'ample':projected<=100?'normal':projected<=125?'fast':'insufficient'
-    const rate=projected*3600/w.durationSeconds
-    const exhaust=projected>100?reset-w.durationSeconds*1000*(1-elapsed/used):null
+    const exhaust=projected>100&&rate>0?(measured?stamp+hour*remaining/rate:reset-w.durationSeconds*1000*(1-elapsed/used)):null
+    const recentRate=measured?f.recentHourlyPercent:f.hourlyPercent
+    const hours=measured?(recentRate>0?remaining/recentRate:null):f.estimatedHoursLeft
+    const estimate=Number.isFinite(hours)?stamp+hour*hours:null
     const recent=estimate&&estimate<reset&&(!exhaust||estimate<exhaust-60000)?estimate:null
-    return {...result,risk,projected,exhaust,rate,recent}
+    return {...result,risk,projected,exhaust,rate,recent,recentRate}
   }
   function drawWindow(account,w,open){
     const box=node('div',null,'q-window'),f=w.forecast||{},remaining=w.remainingPercent
-    const {reset,left,outdated,risk,projected,exhaust,rate,recent}=outlook(account,w)
+    const {reset,left,outdated,risk,projected,exhaust,rate,recent,recentRate}=outlook(account,w)
     const predict=risk!=='unknown'&&risk!=='exhausted'
     const early=exhaust&&exhaust<reset
     box.dataset.risk=risk
@@ -160,15 +164,14 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       box.append(bar,scale)
       if(legend.childElementCount)box.append(legend)
     }
-    const pool=source==='proxy'
     const interval=ms=>()=>({time:translateLuma(compactDuration(ms))})
     if(early||predict){
       const message=node('div',null,'q-outlook')
       if(early&&exhaust<=now())setMessage(message,'usage.empty')
-      else if(early)setMessage(message,pool?'usage.poolEarly':'usage.early',interval(reset-exhaust))
-      else if(Number.isFinite(projected)&&projected<=100)setMessage(message,pool?'usage.poolRemaining':'usage.remaining',{percent:pct(100-projected)})
-      else if(projected>100||risk==='fast'||risk==='insufficient')setMessage(message,pool?'usage.poolShort':'usage.short')
-      else setMessage(message,pool?'usage.poolEnough':'usage.enough')
+      else if(early)setMessage(message,'usage.early',interval(reset-exhaust))
+      else if(Number.isFinite(projected)&&projected<=100)setMessage(message,'usage.remaining',{percent:pct(100-projected)})
+      else if(projected>100||risk==='fast'||risk==='insufficient')setMessage(message,'usage.short')
+      else setMessage(message,'usage.enough')
       box.append(message)
     }
     if(reset){
@@ -194,14 +197,13 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(predict){
       const short=w.durationSeconds<=86400,unit=short?'小时':'天',limit=short?f.recommendedHourlyPercent:f.recommendedDailyPercent
       const factor=short?1:24
-      if(Number.isFinite(rate))details.append(row((source==='proxy'?'本周期':'')+'平均每'+unit+'消耗 ',pct(rate*factor)))
-      if(source==='proxy'&&Number.isFinite(f.hourlyPercent))details.append(row('近期每'+unit+'消耗 ',pct(f.hourlyPercent*factor)))
-      if(Number.isFinite(limit))details.append(row('建议每'+unit+'不超过 ',pct(limit)))
+      details.append(row('本周期平均每'+unit+'消耗 ',pct(rate*factor)))
+      details.append(row('近期每'+unit+'消耗 ',pct(Number.isFinite(recentRate)?recentRate*factor:null)))
+      details.append(row('建议每'+unit+'不超过 ',pct(limit)))
       if(early)details.append(row('预计耗尽时间 ',display(exhaust)))
       if(recent)details.append(row('按近期速度耗尽 ',display(recent)))
     }
-    const shared=source==='proxy'?'用量包含所有共享成员。'+(state.current.accounts.length>1?'平均剩余按同套餐、同周期分别计算。':''):''
-    if(shared||predict)details.append(node('p',shared+(predict?(source==='proxy'?'主预测按本周期平均消耗速度估算。':'预测按当前消耗速度估算。'):'')))
+    if(predict)details.append(node('p','主预测按本周期平均消耗速度估算。'))
     box.append(details)
     return box
   }
@@ -232,7 +234,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     page.updateRing?.(readings[0]?.left??null,readings.length?()=>readings.slice(0,3).map(r=>
       translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null,expires)
     results.replaceChildren()
-    if(source==='proxy'&&accounts.length>1&&!selected){
+    if(accounts.length>1&&!selected){
       const overview=node('div',null,'q-overview')
       overview.append(row('共 '+p.total+' 个账号',p.available+' 可用 · '+p.exhausted+' 耗尽 · '+p.abnormal+' 异常'))
       const risks=accounts.filter(a=>!a.stale&&a.status==='available'&&a.windows.some(w=>['fast','insufficient'].includes(outlook(a,w).risk))).length
@@ -241,19 +243,18 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       for(const g of p.groups||[])overview.append(row([g.plan,typeLabel(g.type),g.count+' 个账号'].join(' · '),'平均剩余 '+pct(g.remainingPercent)))
       results.append(overview)
     }
-    if(source==='proxy'&&!stale&&Date.parse(p.nextRecoveryAt)>now())results.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
+    if(accounts.length>1&&!selected&&!stale&&Date.parse(p.nextRecoveryAt)>now())results.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
     if(!accounts.length)results.append(node('p','没有可查看的订阅账号。'))
     for(const [i,a] of accounts.entries()){
       if(selected&&a.id!==selected)continue
-      const windows=a.windows||[],line=node('div',null,'q-account')
+      const windows=[...a.windows].sort((x,y)=>(x.durationSeconds||Infinity)-(y.durationSeconds||Infinity)),line=node('div',null,'q-account')
       const name=source==='official'?'ChatGPT':a.name.replace(/^账号\s*/,'')
       const caption=[a.plan,name].filter(Boolean).join(' · ')
       const state=stale||current.stale||a.stale?'缓存':accountLabels[a.status]||'状态未知'
       if((accounts.length===1||selected)&&windows.length){
         if(state!=='可用'&&state!=='缓存'&&!(state==='额度耗尽'&&windows.some(w=>w.remainingPercent===0)))line.append(node('div','账号'+state,'rc-wait'))
         const label=$('#quota-title')
-        if(source==='official'){label.textContent=caption;label.translate=false}
-        else setMessage(label,'usage.pool',{name})
+        label.textContent=caption;label.translate=false
         line.append(...windows.map(w=>drawWindow(a,w,open)))
       }else{
         const item=node('div'),head=node('div',null,'fold-title')

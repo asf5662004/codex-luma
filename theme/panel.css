@@ -339,6 +339,7 @@ footer #reset{color:var(--danger)}
 .usage-head strong{margin-right:auto;font-size:17px;line-height:22px}
 .usage-head button{font-size:20px;background:transparent;border:0;padding:0;min-height:30px;width:30px;color:var(--muted)}
 #reset-calendar{padding:0 20px 10px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
+#usage-popup>.q-sources{flex:none;margin-inline:20px}
 .q-sources{display:flex;border-radius:10px;background:var(--subtle);padding:3px;margin-bottom:9px}
 .q-sources button{border:0;flex:1;background:transparent;min-height:30px;padding:4px;color:var(--muted)}
 .q-sources button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 4px #11182720}
@@ -378,7 +379,7 @@ footer #reset{color:var(--danger)}
 #rc-selection:empty{display:none}
 #usage-popup .rc-history{margin-top:10px}
 #usage-popup .rc-history>.fold-title{padding-bottom:4px}
-@container(max-width:359px){#reset-calendar{padding-inline:12px}.usage-head{padding-left:12px}.rc-month>div{gap:0}.rc-month>div button{padding:0 2px}}
+@container(max-width:359px){#usage-popup>.q-sources{margin-inline:12px}#reset-calendar{padding-inline:12px}.usage-head{padding-left:12px}.rc-month>div{gap:0}.rc-month>div button{padding:0 2px}}
 #usage-popup #quota-view{border-bottom:0;margin-bottom:3px}
 #usage-popup #rc-calendar{border-top:1px solid var(--line);padding-top:10px}
 #usage-popup #quota-view:has(#q-empty:not([hidden])) #q-meta{display:none}

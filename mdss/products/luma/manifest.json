@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.0",
+  "version": "1.2.1",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.2.1",
+      "summary": "统一双来源套餐标题、周期预测和详情，固定来源切换栏。使用隔离数据更新常规和提前耗尽的中英文深浅色截图。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.2.0",

@@ -48,6 +48,13 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
       check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details .fold-title').offsetHeight+1,'预测说明默认隐藏')
       check($('.q-reset').textContent.includes('01/03 08:05 重置')&&$('.q-details').textContent.includes('6 天 9 小时'),'跨年重置时间')
+      const summary=()=>[$('.q-window').textContent,$('.q-track').getAttribute('aria-valuetext'),$('.q-window').dataset.risk].join('|')
+      const baseline=summary()
+      $('[data-source=official]').click()
+      check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · ChatGPT','切换来源保留同一组进度、摘要、预测明细与单位')
+      check($('.q-details').textContent.includes('近期每天消耗')&&$('.q-details').textContent.includes('建议每天不超过'),'两来源展示相同预测字段')
+      $('[data-source=proxy]').click()
+      check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · 13DA2A','第三方与 ChatGPT 使用相同套餐和账号标题格式')
       const burst={...weekly,usedPercent:5,remainingPercent:95,elapsedPercent:9.34,resetAt:at(152.31),forecast:{status:'insufficient',estimatedHoursLeft:55.1,hourlyPercent:1.7241,projectedUsedPercent:267.6}}
       plans=[{id:'p',at:+new Date(at(24)),posted:now,pending:true,qualifier:'前'}];$('#rc-refresh').click()
       account.windows[0]=burst;refresh()

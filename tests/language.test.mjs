@@ -51,9 +51,9 @@ test('完整句子按语言重排参数，保留用户输入并拒绝缺失译�
     assert.doesNotMatch(format(id,values,'en'),/[一-鿿{}]/,id)
     assert.throws(()=>validateCatalog(zh,{...en,[id]:''}),/Invalid translation/)
   }
-  assert.throws(()=>validateCatalog(zh,{...en,'usage.poolEarly':'Missing {percent}'}),/Invalid translation/)
-  assert.throws(()=>format('usage.poolEarly',{},'en'),/Missing/)
-  assert.equal(format('usage.poolEarly',{time:'5d 7h'},'en'),'At this cycle’s average rate, quota will run out 5d 7h before reset.')
-  assert.equal(format('usage.poolEarly',{time:'5 天 7 小时'},'zh-CN'),'按周期均速，预计提前 5 天 7 小时 耗尽')
+  assert.throws(()=>validateCatalog(zh,{...en,'usage.early':'Missing {percent}'}),/Invalid translation/)
+  assert.throws(()=>format('usage.early',{},'en'),/Missing/)
+  assert.equal(format('usage.early',{time:'5d 7h'},'en'),'At this cycle’s average rate, quota will run out 5d 7h before reset.')
+  assert.equal(format('usage.early',{time:'5 天 7 小时'},'zh-CN'),'按周期均速，预计提前 5 天 7 小时 耗尽')
   assert.equal(format('review.instructions',{model:'工作 · $& {model}'},'en'),'Review draft and instructions · 工作 · $& {model}')
 })

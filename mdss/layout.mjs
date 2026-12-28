@@ -40,7 +40,13 @@ export async function checkLayout(root,scene){
         drawer.style.width=width+'px'
         tab.click();await Promise.resolve()
         const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
-        if(calendar)q('.q-details').open=true
+        if(calendar){
+          q('.q-details').open=true
+          const body=q('#reset-calendar'),switcher=q('.q-sources'),top=switcher.getBoundingClientRect().top
+          body.scrollTop=body.scrollHeight
+          if(switcher.getBoundingClientRect().top!==top||switcher.getBoundingClientRect().bottom>body.getBoundingClientRect().top+1)fail('来源切换栏被滚动或遮挡')
+          body.scrollTop=0
+        }
         if(mode==='expanded'&&calendar&&q('.q-outlook').textContent.includes('before reset'))fail('未加长预测文案')
         if(drawer.offsetWidth!==width)fail('width '+width)
         if(mode==='en'){

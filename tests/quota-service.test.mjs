@@ -68,8 +68,10 @@ test('订阅基于实际消耗预测，额度回升记录历史，切换账号�
   const request=createQuotaService({root,clock:()=>now,official:async()=>({identity,plan:'plus',limits:{rateLimits:{primary:{usedPercent,windowDurationMins:300,resetsAt:start/1000+14400}}}})})
   const first=(await request(form)).data.accounts[0];assert.equal(first.status,'unknown');assert.equal(first.windows[0].elapsedPercent,20)
   assert.equal(first.windows[0].forecast.status,'normal')
+  assert.equal(first.windows[0].forecast.recentHourlyPercent,null)
   now+=900000;usedPercent=50
   const second=(await request(form)).data.accounts[0].windows[0]
+  assert.equal(second.forecast.cycleHourlyPercent,40);assert.equal(second.forecast.recentHourlyPercent,120)
   assert.equal(second.forecast.hourlyPercent,40);assert.equal(second.forecast.estimatedHoursLeft,1.25);assert.equal(second.forecast.status,'insufficient')
   now+=900000;usedPercent=0
   const refreshed=(await request(form)).data;assert.equal(refreshed.resets.length,1);assert.equal(refreshed.accounts[0].windows[0].forecast.status,'unknown')

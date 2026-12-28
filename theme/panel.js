@@ -711,6 +711,7 @@
   const scrollPositions=new Map()
   const popup=$('#usage-popup'),usagePage=$('#reset-calendar')
   const calendar=mountResetCalendar(usagePage,signal),hideUsageHelp=mountPanelHelp(usagePage,signal)
+  usagePage.before(usagePage.querySelector('.q-sources'))
   setMessage($('#usage-heading'),'usage.title')
   const usageButton=document.createElement('button')
   usageButton.id='luma-usage-entry';usageButton.type='button'

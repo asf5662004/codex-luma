@@ -206,7 +206,11 @@ function localUsage(profile,root,now){
       const same=prior&&!cycle&&!recovered&&prior.resetAt===resetAt
       const start=same?prior.start:prior?now:Date.parse(resetAt)-durationSeconds*1000
       const base=same?prior.base:prior?usedPercent:0
-      samples[type]={resetAt,start,base,lastUsed:usedPercent}
+      samples[type]={resetAt,start,base,lastUsed:usedPercent,lastAt:now}
+      const interval=now-prior?.lastAt
+      if(same&&interval>=60000&&interval<=3600000&&usedPercent>=prior.lastUsed){
+        forecast.recentHourlyPercent=(usedPercent-prior.lastUsed)*3600000/interval
+      }
       if(!remainingPercent)forecast.status='exhausted'
       else if(elapsedPercent!==null&&now-start>=Math.min(3600000,durationSeconds*100)&&usedPercent>=base){
         const hourlyPercent=(usedPercent-base)*3600000/(now-start)
@@ -226,6 +230,11 @@ function localUsage(profile,root,now){
   const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows}
   const data=sanitize({version:'1',accounts:[account],updatedAt:stamp,stale,pool:{total:1},resets})
   data.accounts[0].name='我的 ChatGPT 账号'
+  // Local hourlyPercent measures the full cycle. Keep recent observations separate.
+  for(const [i,w] of data.accounts[0].windows.entries()){
+    w.forecast.cycleHourlyPercent=w.forecast.hourlyPercent
+    w.forecast.recentHourlyPercent=number(windows[i].forecast.recentHourlyPercent)
+  }
   return withUsageHistory(withCycleStarts(data,root,file),root,file,now)
 }
 
