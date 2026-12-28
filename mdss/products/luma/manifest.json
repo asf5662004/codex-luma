@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.1",
+  "version": "1.2.2",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.2.2",
+      "summary": "统一折叠卡片的预警展示，近期耗尽图例只在详情出现。使用模拟用量更新中英文深浅色提前耗尽截图。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.2.1",

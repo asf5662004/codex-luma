@@ -41,6 +41,14 @@ export async function checkLayout(root,scene){
         tab.click();await Promise.resolve()
         const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
         if(calendar){
+          q('.q-details').open=false
+          const geometry=()=>[q('.q-window').offsetHeight,q('#rc-calendar').getBoundingClientRect().top].join('/')
+          const before=geometry()
+          if(visible(q('.q-events')))fail('近期预警在收起时占用空间')
+          q('[data-source=official]').click();await Promise.resolve()
+          if(geometry()!==before)fail('切换至无近期预警的账号后卡片或日历移位')
+          q('[data-source=proxy]').click();await Promise.resolve()
+          if(geometry()!==before)fail('切回有近期预警的账号后卡片或日历移位')
           q('.q-details').open=true
           const body=q('#reset-calendar'),switcher=q('.q-sources'),top=switcher.getBoundingClientRect().top
           body.scrollTop=body.scrollHeight

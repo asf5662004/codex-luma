@@ -55,6 +55,21 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       check($('.q-details').textContent.includes('近期每天消耗')&&$('.q-details').textContent.includes('建议每天不超过'),'两来源展示相同预测字段')
       $('[data-source=proxy]').click()
       check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · 13DA2A','第三方与 ChatGPT 使用相同套餐和账号标题格式')
+      // Only one account has enough recent activity for an earlier depletion warning.
+      const cardGeometry=()=>[$('.q-window').offsetHeight,$('#rc-calendar').getBoundingClientRect().top].join('/')
+      const poolWindow={...weekly,usedPercent:20,remainingPercent:80,elapsedPercent:2.7,resetAt:at(163.464),forecast:{status:'insufficient',estimatedHoursLeft:17.8}}
+      const personalWindow={...poolWindow,usedPercent:21,remainingPercent:79,forecast:{status:'insufficient',cycleHourlyPercent:4.63,recentHourlyPercent:null}}
+      $('#drawer').style.width='380px'
+      account.windows[0]=poolWindow;refresh()
+      const geometry=cardGeometry()
+      check($('.q-track .q-depletion').title.includes('按近期速度耗尽')&&!$('.q-window').innerText.includes('按近期速度耗尽'),'近期预警不在收起的卡片另占一行')
+      $('.q-details .fold-title').click()
+      check($('.q-details').innerText.split('按近期速度耗尽').length===2,'详情只显示一次近期耗尽时间')
+      $('.q-details .fold-title').click()
+      $('[data-source=official]').click();account.windows[0]=personalWindow;refresh()
+      check($('.q-metric strong').textContent==='79%'&&geometry===cardGeometry()&&!$('.q-window').textContent.includes('按近期速度耗尽'),'不同预警下切换账号保持卡片高度和日历位置')
+      account.windows[0]=poolWindow;$('[data-source=proxy]').click()
+      check($('.q-metric strong').textContent==='80%'&&geometry===cardGeometry(),'缓存切回布局一致')
       const burst={...weekly,usedPercent:5,remainingPercent:95,elapsedPercent:9.34,resetAt:at(152.31),forecast:{status:'insufficient',estimatedHoursLeft:55.1,hourlyPercent:1.7241,projectedUsedPercent:267.6}}
       plans=[{id:'p',at:+new Date(at(24)),posted:now,pending:true,qualifier:'前'}];$('#rc-refresh').click()
       account.windows[0]=burst;refresh()
@@ -88,7 +103,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       account.windows.unshift({...weekly,type:'five_hour',durationSeconds:18000,resetAt:at(2),forecast:{status:'fast',estimatedHoursLeft:1}})
       account.status='abnormal';refresh()
       check(!$('.q-details').open&&$('.q-window:nth-last-child(1) .q-details').open,'不同周期独立折叠')
-      check($('#quota-results').innerText.includes('账号异常')&&$('#quota-results').innerText.includes('按近期速度耗尽'),'异常与提前耗尽直接可见')
+      check($('#quota-results').innerText.includes('账号异常')&&!$('#quota-results').innerText.includes('按近期速度耗尽')&&$('.q-track .q-depletion'),'账号异常和耗尽标记常显，近期说明随详情折叠')
       for(const light of [true,false])for(const width of [320,350,406,560]){
         root.host.toggleAttribute('data-light',light);$('#drawer').style.width=width+'px'
         check($('#content').scrollWidth<=$('#content').clientWidth,'窄屏溢出 '+width)

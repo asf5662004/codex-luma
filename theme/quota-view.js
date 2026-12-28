@@ -136,6 +136,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const metric=node('div',null,'q-metric')
     metric.append(node('span','剩余 '),node('strong',pct(remaining)))
     heading.append(metric);box.append(heading)
+    const details=node('div',null,'q-details'),summary=node('div',null,'fold-title')
+    details.append(summary)
     const used=w.usedPercent,elapsed=w.elapsedPercent
     if(Number.isFinite(used)){
       const bar=node('div',null,'q-track'),fill=node('div')
@@ -161,8 +163,9 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       const depletion=recent||exhaust
       if(depletion)mark(depletion,'q-depletion',(recent?'按近期速度耗尽 ':'预计耗尽 ')+stamp(depletion))
       if(legend.childElementCount)bar.classList.add('q-marked')
-      box.append(bar,scale)
-      if(legend.childElementCount)box.append(legend)
+      box.append(bar)
+      details.append(scale)
+      if(legend.childElementCount)details.append(legend)
     }
     const interval=ms=>()=>({time:translateLuma(compactDuration(ms))})
     if(early||predict){
@@ -181,14 +184,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       if(left>0)setMessage(resetRow.lastChild,'usage.left',interval(left))
       box.append(resetRow)
     }
-    const details=node('div',null,'q-details')
-    const summary=node('div',null,'fold-title')
     const outlookText=box.querySelector('.q-outlook')||heading.querySelector('.q-verdict')
     const resetRow=box.querySelector('.q-reset')
     summary.append(outlookText)
     if(resetRow)summary.append(resetRow)
-    details.append(summary)
-    for(const extra of box.querySelectorAll('.q-scale,.q-events'))if(!recent||extra.classList.contains('q-scale'))details.append(extra)
     if(resetRow)details.append(resetRow.lastChild)
     heading.querySelector('.q-verdict')?.remove()
     mountFold(details)
@@ -200,8 +199,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       details.append(row('本周期平均每'+unit+'消耗 ',pct(rate*factor)))
       details.append(row('近期每'+unit+'消耗 ',pct(Number.isFinite(recentRate)?recentRate*factor:null)))
       details.append(row('建议每'+unit+'不超过 ',pct(limit)))
-      if(early)details.append(row('预计耗尽时间 ',display(exhaust)))
-      if(recent)details.append(row('按近期速度耗尽 ',display(recent)))
+      if(early&&(recent||exhaust<=now()))details.append(row('预计耗尽时间 ',display(exhaust)))
     }
     if(predict)details.append(node('p','主预测按本周期平均消耗速度估算。'))
     box.append(details)
