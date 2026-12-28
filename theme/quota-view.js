@@ -14,7 +14,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const el=node('div',null,'rc-row '+cls)
     el.append(node('span',left),node('b',right));return el
   }
-  let source=read(storage)==='official'?'official':'proxy',identity='',endpoint='',current,selected='',active=false,send,job,timer,attempt=0,blocked=false,stale=false,plan,confirmed=null,checkRecovery=false
+  let source=read(storage)==='official'?'official':'proxy',identity='',endpoint='',current,selected='',active=false,send,job,timer,attempt=0,blocked=false,stale=false,plan,confirmed=null,checkRecovery=false,recheck=false
   region.innerHTML=`<div class="rc-row"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','切换额度来源不会改变主对话模式。实色表示已用额度，竖线表示周期已过时间。预测按当前消耗速度估算。')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden><label>额度来源<select id="quota-source"><option value="proxy">CLIProxy 共享账号池</option><option value="official">已登录的 ChatGPT 账号</option></select></label>
     <div id="quota-proxy"><label for="quota-endpoint">独立查询地址（可选）</label><input id="quota-endpoint" type="url" placeholder="留空使用当前第三方连接" autocomplete="off" spellcheck="false">
@@ -168,7 +168,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(!accounts.some(a=>a.id===selected))selected=''
     onChange()
   }
-  function clear(){current=null;selected='';stale=false;checkRecovery=false;render()}
+  function clear(){current=null;selected='';stale=false;checkRecovery=false;recheck=false;render()}
   function request(kind,confirm=false){
     if(!active||!send||job)return
     attempt=now();const id=crypto.randomUUID()
@@ -184,6 +184,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       clear();identity='';endpoint='';request('state');return
     }
     if(reply?.error||!reply?.identity){
+      recheck=false
       if(confirm){source=read(storage)==='official'?'official':'proxy';identity='';endpoint='';title()}
       blocked=confirm||['auth','confirm','signed_out','unconfigured','invalid','unsupported','forbidden'].includes(reply?.code)
       if(blocked||kind==='state')clear()
@@ -193,6 +194,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       return
     }
     if(kind==='state'){
+      recheck=false
       if(identity!==reply.identity)clear()
       identity=reply.identity;endpoint=source==='proxy'?read(endpointKey()):''
       input.placeholder=reply.defaultEndpoint||'留空使用当前第三方连接'
@@ -203,6 +205,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const d=reply.data
     if(!d?.pool||!Array.isArray(d.accounts)){report('额度响应不完整。',true);return}
     if(confirm){remember(storage,source);if(source==='proxy')remember(endpointKey(),endpoint);viewSettings(false)}
+    if(recheck){recheck=false;request('load');return}
     let recovery=''
     if(checkRecovery&&current&&!stale&&!d.stale){
       const recovered=d.accounts.filter(a=>!a.stale&&a.windows.some(w=>{
@@ -243,8 +246,14 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   },global(data){
     const last=data.stats.last,oldPlan=plan
     plan=data.plans.find(r=>!r.banked&&!r.dateOnly&&r.at&&(r.end||r.at)>now())
-    if(confirmed!==null&&last>confirmed&&current&&!blocked){checkRecovery=true;request('load')}
+    const updated=Date.parse(current?.updatedAt)
+    const changed=last>0&&last>(confirmed||0)&&(confirmed!==null||updated<last||job?.kind==='load'&&last>=attempt)
     confirmed=last
+    if(changed&&!blocked&&(current||job?.kind==='load')){
+      checkRecovery=true
+      if(job)recheck=true
+      else request('load')
+    }
     if(current&&plan!==oldPlan)render()
   },events(){
     if(!current)return []
@@ -259,7 +268,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       for(const r of current.resets||[]){
         if(r.accountId!==a.id||!Date.parse(r.at))continue
         const long=['weekly','monthly'].includes(r.type)||(/^period_\d+$/.test(r.type)&&Number(r.type.slice(7))>=86400)
-        if(long)events.push({at:Date.parse(r.at),name,subscription:true,cycle:r.reason==='cycle',period:typeLabel(r.type)})
+        if(long)events.push({at:Date.parse(r.at),name,subscription:true,reason:r.reason,cycleStart:r.cycleStart,period:typeLabel(r.type)})
       }
     }
     return events

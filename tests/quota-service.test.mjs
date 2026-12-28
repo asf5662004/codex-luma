@@ -75,3 +75,28 @@ test('订阅基于实际消耗预测，额度回升记录历史，切换账号�
   const refreshed=(await request(form)).data;assert.equal(refreshed.resets.length,1);assert.equal(refreshed.accounts[0].windows[0].forecast.status,'unknown')
   identity='official-2';assert.equal((await request({...form,identity:'official-1'})).code,'changed');assert.deepEqual((await request(form)).data.resets,[])
 })
+
+test('共享账号池仅用同账号有效周期佐证回升，跨周期保留证据，未知原因不冒充回升',async t=>{
+  const root=temporary(t),start=Date.UTC(2026,11,28,8,24),week=604800000
+  const iso=ms=>new Date(ms).toISOString()
+  const w={type:'weekly',durationSeconds:604800,resetAt:iso(start+week)}
+  const r={accountId:'anon1',type:'weekly',at:iso(start+60000),reason:'recovery'}
+  const payload={...sample,updatedAt:iso(start+120000),accounts:[{...sample.accounts[0],windows:[w]}],resets:[r,{...r,reason:'cycle'},{...r,reason:'other'},{...r,at:iso(start-7200000)}]}
+  const request=createQuotaService({root,proxy,send:async url=>json(url.endsWith('/health')?health:payload)})
+  const read=async()=> (await request(load)).data.resets
+  w.stale=true;assert.equal((await read())[0].cycleStart,undefined);w.stale=false
+  assert.deepEqual((await read()).map(x=>[x.reason,x.cycleStart]),[['recovery',start],['cycle',undefined],['unknown',undefined],['recovery',undefined]])
+  w.resetAt=iso(start+2*week);assert.equal((await read())[0].cycleStart,start)
+})
+
+test('订阅提前重置后由新样本重新计算预测，正常到期仍为独立周期',async t=>{
+  const root=temporary(t),start=Date.UTC(2026,11,28,8,24),hour=3600000,week=168*hour
+  let now=start-hour,usedPercent=82,reset=start+24*hour
+  const request=createQuotaService({root,clock:()=>now,official:async()=>({identity:'user',limits:{rateLimits:{primary:{usedPercent,windowDurationMins:10080,resetsAt:reset/1000}}}})})
+  const load=async()=> (await request({kind:'load',source:'official'})).data
+  await load();now=start;usedPercent=1;reset=start+week
+  const fresh=await load();assert.equal(fresh.resets[0].cycleStart,start);assert.equal(fresh.accounts[0].windows[0].forecast.status,'unknown')
+  now+=hour;usedPercent=3;const w=(await load()).accounts[0].windows[0]
+  assert.equal(w.forecast.hourlyPercent,2);assert.equal(w.forecast.estimatedHoursLeft,48.5)
+  now=reset;reset+=week;usedPercent=0;assert.equal((await load()).resets.at(-1).reason,'cycle')
+})
