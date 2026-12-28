@@ -42,15 +42,29 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     const draft=snapshot()
     if(!draft||draft.text||draft.copyOnly||!draft.editor.offsetWidth)return
     const box=draft.editor.closest('[data-composer-surface-variant]')
-    if(box.querySelector('[data-cumberbatch],[aria-expanded=true]')||[...document.querySelectorAll('[role=dialog],[role=menu],[role=listbox]')].some(n=>n.getClientRects().length))return
+    if(box.querySelector('[data-cumberbatch]'))return
     return draft
+  }
+  function display(editor,text){
+    // Only the composer's own popup competes with the suggestion. Sidebar previews
+    // can be portaled to document.body and must not consume a completed turn.
+    const box=editor.closest('[data-composer-surface-variant]')
+    const popup=box.querySelector('[aria-expanded=true],[aria-activedescendant]:not([aria-activedescendant=""])')||
+      [...box.querySelectorAll('[role=dialog],[role=menu],[role=listbox]')].some(n=>n.getClientRects().length)
+    if(popup||!fits(editor,text)){
+      editor.removeAttribute('data-luma-prediction')
+      report(popup?'本轮预测已就绪。':'预测消息超出输入框宽度，本轮未显示。')
+      return
+    }
+    if(editor.dataset.lumaPrediction!==text)editor.dataset.lumaPrediction=text
+    report('预测消息已显示。按 Tab 键即可接受。')
   }
   function refresh(){
     if(job){
       const draft=empty()
       const valid=job.waiting?draft&&draft.editor===job.draft.editor&&draft.route===job.draft.route&&(!draft.thread||draft.thread===job.id):sameDraft(draft,job.draft)
       if(!valid)cancel('本轮已取消，输入状态或会话已变化。')
-      else if(job.text&&!fits(draft.editor,job.text))cancel('预测消息超出输入框宽度，本轮未显示。')
+      else if(job.text)return display(draft.editor,job.text)
     }
     if(!prefs.apiPrediction)messages.clear()
     report()
@@ -107,10 +121,8 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       if(/^NONE\b/i.test(result.text.trim()))return cancel('模型未能预测你的下一条消息。')
       const text=predictionText(result.text)
       if(!text)return cancel('预测消息未通过格式或安全检查。')
-      if(!fits(draft.editor,text))return cancel('预测消息超出输入框宽度，本轮未显示。')
       current.text=text
-      draft.editor.setAttribute('data-luma-prediction',text)
-      report('预测消息已显示。按 Tab 键即可接受。')
+      display(draft.editor,text)
     }catch{if(job===current)cancel('本轮预测失败，请检查客户端和模型连接。')}
   }
   window.addEventListener('keydown',event=>{
@@ -118,7 +130,7 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     const {draft,text}=job
     if(!draft.editor.contains(event.target)||!event.isTrusted)return
     refresh()
-    if(!job)return
+    if(!job||draft.editor.dataset.lumaPrediction!==text)return
     cancel()
     if(event.key==='Tab'&&!writeDraft(draft,text))return
     event.preventDefault();event.stopImmediatePropagation()

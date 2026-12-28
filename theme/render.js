@@ -354,7 +354,7 @@
       if(opt.typing&&e.target.closest('main [contenteditable=true]'))mascots?.onUserType(/[!！?？]/.test(e.data?.slice(-1))?e.data.slice(-1):'')
     })
     observer=new MutationObserver(refresh)
-    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['data-cumberbatch','aria-label','hidden','inert','data-final-response','data-local-conversation-final-assistant','data-turn-transcript','data-response-update-thread','data-response-update-turn']})
+    observer.observe($('#root'),{subtree:true,childList:true,attributes:true,attributeFilter:['data-cumberbatch','data-luma-prediction','aria-expanded','aria-activedescendant','aria-label','hidden','inert','data-final-response','data-local-conversation-final-assistant','data-turn-transcript','data-response-update-thread','data-response-update-turn']})
     let trackedComposer=null
     function clearGlow(el){
       if(!el)return

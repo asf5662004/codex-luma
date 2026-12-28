@@ -42,6 +42,16 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
     provider='luma_windows';await finish('4');check(calls===1&&visible()&&!editor.textContent&&getComputedStyle(editor,'::before').content.includes('列出'),'建议不入稿')
     check(params.threadId==='a'&&params.expectedTurnId==='4'&&params.disableMcp&&params.interruptOnCancel&&!('model'in params),'继承模型')
     await finish('4');check(calls===1,'重复通知')
+    const sidebar=document.createElement('aside'),preview=document.createElement('div')
+    sidebar.className='app-shell-left-panel';sidebar.innerHTML='<div data-sidebar-archive-thread-id="b">另一会话</div>'
+    document.body.append(sidebar);preview.textContent='会话预览';document.body.append(preview)
+    for(const role of ['dialog','menu','listbox']){
+      preview.setAttribute('role',role);sidebar.firstChild.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));ui.refresh()
+      check(visible()==='请列出待测项'&&calls===1&&!editor.textContent,'侧栏悬停保留预测 '+role)
+    }
+    preview.remove();sidebar.remove();ui.refresh()
+    editor.removeAttribute('data-luma-prediction');ui.refresh()
+    check(visible()==='请列出待测项'&&calls===1,'刷新恢复预测且不重复请求')
     editor.dispatchEvent(new CompositionEvent('compositionstart'));check(!visible(),'输入法取消');editor.dispatchEvent(new CompositionEvent('compositionend'))
     const chip=document.createElement('i');box.append(chip)
     for(const attr of ['data-attachment-id','data-cumberbatch','aria-label']){chip.setAttribute(attr,'移除引用');await finish('5');chip.removeAttribute(attr)}
@@ -61,12 +71,15 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
     toggle.click();page.saveChanges();await finish('14',null);check(!visible()&&status().includes('没有返回'),'空文本')
     await finish('15','确认执行');check(!visible()&&status().includes('安全检查'),'拒绝代授权')
     editor.style.width='24px';await finish('16');check(!visible()&&status().includes('宽度'),'窄屏')
-    editor.style.width='600px';const before=calls
+    editor.style.width='600px';ui.refresh();check(visible()==='请列出待测项','宽度恢复后重新显示');api.started('a');const before=calls
     await api.completed(manager,'a',{id:'17',status:'completed'})
     await new Promise(r=>setTimeout(r,450));row.dataset.responseUpdateTurn='17';ui.refresh()
     await new Promise(r=>setTimeout(r,200));check(calls===before+1,'延迟绘制后仅请求一次')
     resolve({sourceTurnId:'17',text:'可以先检查一下吗？'});await Promise.resolve()
     check(visible()==='可以先检查一下吗？'&&status().includes('已显示'),'正常追问显示')
+    const menu=document.createElement('div');menu.setAttribute('role','menu');menu.textContent='菜单';box.append(menu);ui.refresh()
+    check(!visible(),'输入框菜单暂时隐藏预测');menu.remove();ui.refresh()
+    check(visible()==='可以先检查一下吗？'&&calls===before+1,'关闭菜单恢复原预测')
     controller.abort();check(!visible(),'热加载清理')
     document.querySelector('output').textContent='pass'
   })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)
