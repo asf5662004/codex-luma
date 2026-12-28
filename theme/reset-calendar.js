@@ -342,7 +342,11 @@ function mountResetCalendar(page,signal){
   return visible=>{
     if(active===visible)return
     active=visible;clearInterval(timer);quota.visible(visible)
-    if(!active){$('#rc-selection').replaceChildren();clearTimeout(retryTimer);retryTimer=null;$('#rc-overview').open=false;history.open=false;selected='';filter='all';return}
+    if(!active){
+      timer=setInterval(quota.tick,10000)
+      $('#rc-selection').replaceChildren();clearTimeout(retryTimer);retryTimer=null
+      $('#rc-overview').open=false;history.open=false;selected='';filter='all';return
+    }
     if(!data){
       try{
         const saved=JSON.parse(localStorage.getItem(cacheKey))

@@ -154,7 +154,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   function outlook(account,w){
     const {current,stale}=state
     const reset=Date.parse(w.resetAt),left=reset-now(),usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
-    const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-usedAt>15*60000
+    const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-usedAt>=15*60000
     const f=w.forecast||{},used=w.usedPercent,elapsed=w.elapsedPercent,remaining=w.remainingPercent
     const result={reset,left,outdated,risk:'unknown'}
     if(outdated)return result
@@ -257,22 +257,20 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const openKeys=()=>new Set([...results.querySelectorAll('[data-fold][open]')].map(d=>d.dataset.key))
   function render(){
     const {current}=state
-    if(!active)return
     clearTimeout(resetTimer)
     state.minute=Math.floor(now()/60000)
-    const stale=state.stale=!!current&&(current.stale||now()-(Date.parse(current.updatedAt)||state.received)>15*60000)
+    const stale=state.stale=!!current&&(current.stale||now()-(Date.parse(current.updatedAt)||state.received)>=15*60000)
 
-    const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
-    title()
-    if(!current){syncAlias();page.updateRing?.(null);renderHistory([]);results.replaceChildren();onChange();return}
+    if(!current){
+      page.updateRing?.(null)
+      if(active){title();syncAlias();renderHistory([]);results.replaceChildren();onChange()}
+      return
+    }
     const accounts=current.accounts,p=current.pool
     const nextReset=Math.min(...accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt))).filter(at=>at>now()))
     if(nextReset-now()<=hour)resetTimer=setTimeout(tick,nextReset-now())
-    const open=results.childElementCount?openKeys():state.open||new Set()
     if(!accounts.some(a=>a.id===state.selected))state.selected=''
     const {selected}=state
-    syncAlias();renderHistory(accounts)
-    const first=!results.querySelector('.q-account>[data-fold]')&&!state.open
     const readings=accounts.filter(a=>!selected||a.id===selected).flatMap(a=>(a.windows||[])
       .filter(w=>!outlook(a,w).outdated&&Number.isFinite(w.remainingPercent))
       .map(w=>({type:typeLabel(w.type),left:w.remainingPercent,reset:Date.parse(w.resetAt)})))
@@ -280,6 +278,12 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const expires=Math.min(nextReset,(Date.parse(current.updatedAt)||state.received)+900000)
     page.updateRing?.(readings[0]?.left??null,readings.length?()=>readings.slice(0,3).map(r=>
       translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null,expires)
+    if(!active)return
+    const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
+    title()
+    const open=results.childElementCount?openKeys():state.open||new Set()
+    syncAlias();renderHistory(accounts)
+    const first=!results.querySelector('.q-account>[data-fold]')&&!state.open
     results.replaceChildren()
     if(accounts.length>1&&!selected){
       const overview=node('div',null,'q-overview')
@@ -336,11 +340,11 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     }
   }
   function request(s,confirm=false){
-    if(!active||s!==state||!send||s.job||s.blocked)return
+    if(signal.aborted||(!active&&!s.current)||s!==state||!send||s.job||s.blocked)return
     const {source,identity,endpoint}=s,kind=identity?'load':'state',id=crypto.randomUUID()
     s.attempt=now();s.error=s.code=s.recovery=''
     const timer=setTimeout(()=>page.receiveQuota(id,{code:'timeout',error:'查询超时，请重试。'}),confirm?90000:35000)
-    s.job={kind,id,confirm,timer};showStatus()
+    s.job={kind,id,confirm,timer};if(active)showStatus()
     try{send({id,kind,source,endpoint,identity,confirm})}catch{page.receiveQuota(id,{code:'unavailable',error:'本地助手未连接。'})}
   }
   const endpointKey=s=>storage+'-endpoint-'+s.identity
@@ -382,7 +386,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         s.current=d;s.received=now();s.checkRecovery=false
       }
     }
-    if(active&&s===state){render();showStatus()}
+    if(s===state){render();if(active)showStatus()}
   }
   $('#quota-apply').onclick=()=>{
     if(state.job||source!=='proxy')return
@@ -396,7 +400,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   function visible(value){
     active=value
     if(!active){
-      clearTimeout(resetTimer);saveView();viewSettings(false);title();results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
+      saveView();viewSettings(false);title();results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
     }
     const preferred=read(storage)
     activate(['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy')
@@ -405,13 +409,14 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     active=false;clearTimeout(resetTimer)
     for(const s of Object.values(cache))clearTimeout(s.job?.timer)
   },{once:true})
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!active)tick()},{signal})
   function tick(){
-    if(!active)return
+    if(signal.aborted||(!active&&(!state.current||document.hidden)))return
     const {current,attempt,job,blocked}=state,time=now()
     const resets=current?.accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt)))||[]
     const due=resets.some(at=>at>attempt&&at<=time)
     const near=resets.some(at=>Math.abs(at-time)<=hour)
-    if(current&&(state.minute!==Math.floor(time/60000)||due||(!state.stale&&time-(Date.parse(current.updatedAt)||state.received)>900000))){render();showStatus()}
+    if(current&&(state.minute!==Math.floor(time/60000)||due||(!state.stale&&time-(Date.parse(current.updatedAt)||state.received)>=900000))){render();if(active)showStatus()}
     if(job||blocked)return
     if(!attempt||due||time-attempt>=(near?60000:300000))request(state)
   }

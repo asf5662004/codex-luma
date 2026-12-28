@@ -92,7 +92,11 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(el('#usage-popup').hidden&&document.activeElement===usage,'关闭用量后返回焦点')
       usage.click();check(requests.at(-1).source==='official','记住查询来源')
       el('[data-source=proxy]').click();check(requests.at(-1).source==='proxy','切回第三方')
-      el('#usage-close').click();icon.click()
+      el('#usage-close').click()
+      const reading={type:'weekly',remainingPercent:64,resetAt:new Date(Date.now()+7200000).toISOString()}
+      page.receiveQuota(requests.at(-1).id,{identity:'old',data:{updatedAt:new Date().toISOString(),pool:{total:1},accounts:[{id:'demo',windows:[reading]}]}})
+      check(usage.querySelector('circle:last-child').getAttribute('stroke-dasharray')==='64 100'&&usage.title.includes('64%')&&el('#usage-popup').hidden,'关窗后圆弧和悬停提示同步更新')
+      icon.click()
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
       check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#native-predictions'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')

@@ -165,7 +165,8 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
     ${read('reset-calendar.js')}
     const page=document.querySelector('article'),$=s=>page.querySelector(s),controller=new AbortController()
     const check=(v,k)=>{if(!v)throw Error(k)},requests=[],last=()=>requests.at(-1)
-    let now=Date.now(),tick,busy,globalLoads=0
+    let now=Date.now(),tick,busy,ring,globalLoads=0
+    page.updateRing=value=>ring=value
     Date.now=()=>now;window.setInterval=fn=>{tick=fn;return 1}
     const at=ms=>new Date(now+ms).toISOString(),choose=k=>$('[data-source='+k+']').click()
     const refresh=()=>$('#quota-refresh').click(),metric=()=>$('.q-metric strong')?.textContent
@@ -194,7 +195,8 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       const reset=at(75000);reply(last(),55,reset);now+=59999;tick();check(requests.length===6,'近重置不提前重复请求')
       now++;tick();check(requests.length===7,'近重置一分钟刷新');reply(last(),50,reset)
       now+=15000;tick();check(requests.length===8&&!$('.q-outlook'),'到点立即复查');reply(last(),99)
-      refresh();const pending=last();visible(false);reply(pending,97);visible(true)
+      refresh();const pending=last();visible(false);reply(pending,97)
+      check(ring===97&&!metric(),'关窗后在途响应只更新圆环');visible(true)
       check(metric()==='97%'&&requests.length===9,'关窗完成后台请求')
       choose('official');const previous=last();page.accountChanged(true,'b');reply(previous,11)
       check(!metric()&&last()!==previous,'已登录账号切换后旧响应失效');reply(last(),90)
@@ -203,6 +205,21 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       reply(last(),33);page.accountChanged(false,'');choose('official');check(!metric(),'退出清除个人数据')
       page.receiveQuota(last().id,{code:'signed_out',error:'未登录'});choose('proxy');choose('official')
       check(!$('#q-empty').hidden&&!busy&&globalLoads===3,'未登录和全局日历独立复用')
+      choose('proxy');visible(false)
+      const count=requests.length
+      Object.defineProperty(document,'hidden',{configurable:true,value:true})
+      now+=960000;tick();check(requests.length===count,'窗口隐藏时暂停圆环查询')
+      delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))
+      check(requests.length===count+1,'窗口恢复可见立即补查');tick()
+      check(requests.length===count+1&&last().source==='proxy'&&last().kind==='load'&&globalLoads===3,'关窗超过十五分钟只刷新当前额度')
+      reply(last(),27,at(30000));check(ring===27&&!metric()&&!busy,'后台恢复圆环且不重建浮窗')
+      now+=30000;tick();check(requests.length===count+2&&ring===null,'到点清空旧周期并复查')
+      reply(last(),98);check(ring===98,'新周期恢复圆环')
+      now+=300000;tick();page.receiveQuota(last().id,{code:'timeout',error:'timeout'})
+      check(ring===98,'后台失败保留有效读数')
+      now+=300000;tick();reply(last(),88);check(ring===88,'失败后下轮恢复')
+      page.connectionChanged('v3');now+=960000;tick()
+      check(ring===null&&requests.length===count+4,'连接失效后停止后台查询')
       controller.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message+' '+requests.length+' / '+globalLoads}
   </script>`)
