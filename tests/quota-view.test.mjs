@@ -87,6 +87,28 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       data.accounts.push({...account,id:'other',name:'账号 02'});data.pool.total=2;refresh()
       check($('.q-overview')&&root.querySelectorAll('.q-details[open]').length===1,'多账号独立详情')
       visible(false);visible(true);check(!$('.q-details[open]'),'重新打开默认收起')
+      const globalAt=now-35*60000,start=globalAt+22*60000
+      const recovery={accountId:'acct',type:'weekly',at:at(-0.2),reason:'recovery',cycleStart:start}
+      const next={...weekly,resetAt:new Date(start+168*3600000).toISOString(),forecast:{status:'unknown'}}
+      const refreshed={...data,accounts:[{...account,windows:[next]}],resets:[recovery],pool:{total:1}}
+      let loads=0
+      page.connectQuota(f=>{loads++;page.receiveQuota(f.id,{identity:'pool',data:refreshed})})
+      page.connect(id=>page.receive(id,{history:[{at:globalAt,id:'g',posted:globalAt,basis:'公告',zh:'全局记录'}],plans:[]}))
+      $('#rc-refresh').click()
+      const day=()=>$('#rc-grid button[aria-current]')
+      check(loads===1&&day().querySelector('.rc-done')&&!day().querySelector('.rc-sub'),'全局确认主动刷新且仅有绿点')
+      day().click();check($('#rc-list').children.length===1&&$('#rc-list').textContent.includes('可能相关')&&$('#rc-list').textContent.includes('检测到额度回升'),'合并详情')
+      $('[data-kind=subscription]').click();check($('#rc-list').children.length===1,'订阅筛选保留恢复记录')
+      $('#rc-clear').click();check($('#rc-list').textContent.includes('2027-01-03 22:19')&&!$('#rc-list').textContent.includes('08:05'),'跨年预告替换')
+      refreshed.resets=[{...recovery,reason:'cycle'}];refresh()
+      check(day().querySelector('.rc-sub')&&day().querySelector('.rc-done'),'独立到期保留双色')
+      refreshed.resets=[{...recovery,cycleStart:undefined}];refresh()
+      check(day().querySelector('.rc-sub')&&$('#rc-list').textContent.includes('检测到额度回升'),'无周期证据不合并')
+      refreshed.resets=[{...recovery,at:at(-2)}];refresh();check(day().querySelector('.rc-sub'),'早于全局的回升不归并')
+      refreshed.resets=[recovery];refreshed.accounts.push({...account,id:'other',name:'账号 02'})
+      refreshed.resets.push({...recovery,accountId:'other',reason:'cycle'});refresh()
+      check(day().querySelector('.rc-sub'),'另一个账号独立重置')
+      $('#rc-account').value='acct';$('#rc-account').onchange();check(!day().querySelector('.rc-sub'),'按账号独立归并')
       controller.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message}
   </script>`)

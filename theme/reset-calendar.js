@@ -96,6 +96,10 @@ function mountResetCalendar(page,signal){
       if(r.at)body.append(node('div','预计 '+when(r.at)+(r.end?' 至 '+when(r.end):' '+(r.qualifier||''))+(r.banked?'发放备用额度':'重置')))
       body.append(node('small','个人订阅额度是否恢复，以上方账号为准。'))
     }else summary.append(node('span',r.pending?'公告详情':display(r.at)),node('span',label,r.banked?'':r.pending?'rc-plan':'rc-done'))
+    for(const e of r.recoveries||[]){
+      body.append(node('div',e.name+' · '+e.period+' · '+display(e.at)+' 检测到额度回升'))
+      body.append(node('small','新周期开始时间 '+display(e.cycleStart)+'，与全局重置时间接近，可能相关。'))
+    }
     const author=r.author==='thsottiaux'?'Tibo':r.author
     body.append(node('small',[author,r.scope,'公告 '+display(r.posted)].filter(Boolean).join(' · ')))
     if(!r.pending&&r.basis!=='公告')body.append(node('small',r.basis+'时间 '+display(r.at)))
@@ -118,12 +122,23 @@ function mountResetCalendar(page,signal){
     item.append(summary,body)
     return item
   }
+  function calendarEvents(){
+    const history=(data?.history||[]).map(r=>({...r,recoveries:[]})),events=[]
+    for(const e of quota.events()){
+      // An independent cycle, a future estimate or a same-day coincidence is not evidence.
+      const match=e.reason==='recovery'&&history.find(r=>!r.banked&&!r.pending&&
+        e.at>=r.at&&e.at-r.at<=3600000&&e.cycleStart>=r.at&&e.cycleStart-r.at<=3600000)
+      if(match)match.recoveries.push(e)
+      else events.push(e)
+    }
+    return [...history,...events]
+  }
   function drawGrid(){
     const y=month.getFullYear(),m=month.getMonth(),grid=$('#rc-grid')
     $('.rc-month strong').textContent=`${y} 年 ${m+1} 月`
     grid.replaceChildren(...Array.from('一二三四五六日',s=>node('span',s)))
     const dates=new Map()
-    for(const r of [...(data?.plans||[]),...(data?.history||[]),...quota.events()]){
+    for(const r of [...(data?.plans||[]),...calendarEvents()]){
       if(!r.at)continue
       const cursor=new Date(Math.max(r.at,month.getTime()))
       cursor.setHours(0,0,0,0)
@@ -169,10 +184,10 @@ function mountResetCalendar(page,signal){
     for(const b of page.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===filter))
     $('#rc-clear').hidden=!selected
     $('#rc-clear').textContent=selected+'  × 清除日期'
-    const events=quota.events()
-    const rows=[...(data?.history||[]),...events,...(selected?data?.plans||[]:[])].filter(r=>
+    const events=calendarEvents()
+    const rows=[...events,...(selected?data?.plans||[]:[])].filter(r=>
       (!selected||dateKey(r.at)===selected||(r.end&&dateKey(r.at)<=selected&&dateKey(r.end)>=selected))&&
-      (filter==='all'||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
+      (filter==='all'||filter==='subscription'&&r.recoveries?.length||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
     rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const kind=filter==='all'?'':$('[data-kind][aria-pressed=true]').textContent
     const scope=[selected,kind].filter(Boolean).join(' · ')
@@ -183,7 +198,7 @@ function mountResetCalendar(page,signal){
     list.replaceChildren(...rows.map(r=>{
       if(!r.subscription)return detail(r)
       const item=node('div',null,'rc-sub-event')
-      item.append(node('span','◆ '+r.name+' · '+r.period,'rc-sub'),node('div',display(r.at)+(r.future?' 预计周期重置':r.cycle?' 检测到周期更新':' 检测到额度回升')))
+      item.append(node('span','◆ '+r.name+' · '+r.period,'rc-sub'),node('div',display(r.at)+(r.future?' 预计周期重置':r.reason==='cycle'?' 检测到周期更新':r.reason==='recovery'?' 检测到额度回升':' 订阅变动，原因待确认')))
       return item
     }))
     if(!rows.length)list.append(node('p','该条件下暂无记录'))

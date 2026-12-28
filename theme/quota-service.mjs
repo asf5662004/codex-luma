@@ -45,7 +45,7 @@ function sanitize(data){
   const pool={total:accounts.length,nextRecoveryAt:iso(p.nextRecoveryAt),groups:[]}
   for(const key of statuses)pool[key]=accounts.filter(a=>a.status===key).length
   if(Array.isArray(p.groups))pool.groups=p.groups.filter(g=>period(g.type)).map(g=>({plan:plan(g.plan),type:g.type,durationSeconds:number(g.durationSeconds),remainingPercent:percent(g.remainingPercent),count:number(g.count)}))
-  const resets=(Array.isArray(data.resets)?data.resets:[]).filter(r=>ids.has(r.accountId)&&iso(r.at)&&period(r.type)).map(r=>({id:validId(r.id)?r.id:hash([r.accountId,r.at,r.type]),accountId:r.accountId,at:iso(r.at),type:r.type,reason:r.reason==='cycle'?'cycle':'recovery'}))
+  const resets=(Array.isArray(data.resets)?data.resets:[]).filter(r=>ids.has(r.accountId)&&iso(r.at)&&period(r.type)).map(r=>({id:validId(r.id)?r.id:hash([r.accountId,r.at,r.type]),accountId:r.accountId,at:iso(r.at),type:r.type,reason:['cycle','recovery'].includes(r.reason)?r.reason:'unknown'}))
   return {version:'1',updatedAt:iso(data.updatedAt),stale:data.stale,partial:data.partial===true,accounts,pool,resets}
 }
 function address(value){
@@ -67,6 +67,26 @@ function writeLocal(root,file,data){
   mkdirSync(dir,{recursive:true,mode:0o700})
   try{writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(tmp,join(dir,file))}
   finally{rmSync(tmp,{force:true})}
+}
+// Retain the observed cycle boundary for a recovery after the next cycle rolls over.
+// Only anonymous event hashes and timestamps are saved, never the upstream payload.
+function withCycleStarts(data,root,scope){
+  const file=hash(['cycle-starts',scope])+'.json',known=readLocal(root,file)||{},starts={}
+  for(const r of data.resets){
+    if(r.reason!=='recovery')continue
+    const key=hash([r.accountId,r.type,r.at]),account=data.accounts.find(a=>a.id===r.accountId)
+    const w=account?.windows.find(w=>w.type===r.type&&w.durationSeconds>=86400)
+    const start=Date.parse(w?.resetAt)-w?.durationSeconds*1000
+    if(Number.isFinite(known[key]))starts[key]=known[key]
+    else if(!account?.stale&&!w?.stale&&Math.abs(start-Date.parse(r.at))<=3600000)starts[key]=start
+    if(starts[key])r.cycleStart=starts[key]
+  }
+  if(Object.keys(starts).some(key=>starts[key]!==known[key])){
+    const cutoff=Date.parse(data.updatedAt)-90*86400000
+    for(const [key,start] of Object.entries(known))if(start>=cutoff&&!starts[key])starts[key]=start
+    try{writeLocal(root,file,starts)}catch{/* Current readings still work without local history. */}
+  }
+  return data
 }
 async function askMac(origin,target){
   const script=`on run argv
@@ -153,8 +173,8 @@ function localUsage(profile,root,now){
       const recovered=prior&&(prior.lastUsed-usedPercent>=2||prior.lastUsed>0&&usedPercent===0)
       if(cycle||recovered)resets.push({id:hash([file,type,stamp]),accountId:id,at:stamp,type,reason:cycle?'cycle':'recovery'})
       const same=prior&&!cycle&&!recovered&&prior.resetAt===resetAt
-      const start=same?prior.start:cycle||recovered?now:Date.parse(resetAt)-durationSeconds*1000
-      const base=same?prior.base:cycle||recovered?usedPercent:0
+      const start=same?prior.start:prior?now:Date.parse(resetAt)-durationSeconds*1000
+      const base=same?prior.base:prior?usedPercent:0
       samples[type]={resetAt,start,base,lastUsed:usedPercent}
       if(!remainingPercent)forecast.status='exhausted'
       else if(elapsedPercent!==null&&now-start>=Math.min(3600000,durationSeconds*100)&&usedPercent>=base){
@@ -175,7 +195,7 @@ function localUsage(profile,root,now){
   const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows}
   const data=sanitize({version:'1',accounts:[account],updatedAt:stamp,stale,pool:{total:1},resets})
   data.accounts[0].name='我的 ChatGPT 账号'
-  return data
+  return withCycleStarts(data,root,file)
 }
 
 export function createQuotaService({root=home,proxy,official=readOfficial,send=fetch,confirm=askMac,windows=process.platform==='win32'&&!proxy?panel:null,clock=Date.now}={}){
@@ -222,7 +242,7 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         payload=await requestJSON(send,target,key)
       }
       if((await connection())?.version!==config.version)fail('changed')
-      return {identity,data:sanitize(payload)}
+      return {identity,data:withCycleStarts(sanitize(payload),root,[identity,target])}
     }catch(error){
       const code=error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
       return {identity,code,error:errors[code]||errors.unavailable}
