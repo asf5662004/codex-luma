@@ -18,6 +18,15 @@ export function protectedMode(){
   return state.ready
 }
 const cli='/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+export async function desktopLaunchOptions(){
+  const options=launchOptions()
+  if(!options.includes('LUMA_ROUTE_ID=chatgpt')){
+    const {launchAccountReady}=await import('../theme/quota-service.mjs')
+    const ready=chatGPTAccount()&&await launchAccountReady(cli,home)
+    options.push('--env','LUMA_ACCOUNT_READY='+Number(ready))
+  }
+  return options
+}
 export function launchOptions(){
   const state=settings()
   if(state.mainMode==='chatgpt'&&!state.chatGPT)throw Error('请先登录 ChatGPT 账号')

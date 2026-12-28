@@ -25,7 +25,7 @@ if(process.argv[2]==='--prepare'&&process.platform==='win32'){
     const app=discover({runtime:true})
     if(!app.running||!app.cli||app.cli!==process.env.LUMA_EXPECTED_RUNTIME)throw Error()
     if(app.exe.toLowerCase()!==process.env.LUMA_DESKTOP?.toLowerCase())throw Error()
-    request.signedIn=!request.official&&(await import('./account.mjs')).hasSession()
+    request.signedIn=!request.official&&process.env.LUMA_ACCOUNT_READY==='1'&&(await import('./account.mjs')).hasSession()
     writeFileSync(1,JSON.stringify(prepare(request,app.cli,profileDir)))
   }catch{process.exitCode=78}
 }else if(process.argv[2]==='--self-test'){
@@ -113,6 +113,10 @@ async function launch(id,official){
     settings.env.LUMA_DESKTOP=exe
     if(!app.cli)throw new LaunchError('官方运行时未确认，已停止启动。')
     settings.env.LUMA_EXPECTED_RUNTIME=app.cli
+    const ready=!official&&(await import('./account.mjs')).hasSession()&&
+      await (await import('./theme/quota-service.mjs')).launchAccountReady(app.cli)
+    settings.env.LUMA_ACCOUNT_READY=ready?'1':'0'
+    if(closing)return
     route={id,official,ticket:settings.ticket,cli:app.cli}
     args.push('codex://threads/new')
     try{await direct(exe,settings.env)}catch(error){

@@ -265,7 +265,8 @@ test('首次配置后走第三方启动，商店拦截、服务未确认、登�
   const put=(name,body)=>writeFileSync(join(root,name),body)
   for(const name of ['surface.mjs','route.mjs'])copyFileSync('windows/'+name,join(root,name))
   copyFileSync('reader.js',join(root,'reader.js'))
-  put('account.mjs',`export const account=async()=>({signedIn:process.env.MODE==='official'})`)
+  put('account.mjs',`export const hasSession=()=>true,account=async()=>({signedIn:process.env.MODE==='official'})`)
+  put('theme/quota-service.mjs',`export const launchAccountReady=async cli=>cli==='verified-cli.exe'&&process.env.MODE==='ready'`)
   put('panel.mjs',`export async function attachPanel(){}`)
   put('worker.mjs',readFileSync('windows/worker.mjs','utf8').replace("process.platform!=='win32'",'false').replace('wait(600)','wait(5)').replace('Date.now()+45000','Date.now()+1300').replace('loginSince<10000','loginSince<50')
     .replaceAll("if(process.platform==='win32')report('ui:","if(process.env.MODE==='restart')report('ui:")
@@ -273,6 +274,7 @@ test('首次配置后走第三方启动，商店拦截、服务未确认、登�
     let launches=0
     function spawn(file,args,{env}){
       if(file==='ChatGPT.exe'||process.env.MODE==='blocked')throw Object.assign(Error(),{code:'EPERM'})
+      if(env.LUMA_ACCOUNT_READY!==(process.env.MODE==='ready'?'1':'0'))throw Error()
       if(env.LUMA_EXPECTED_RUNTIME!=='verified-cli.exe'||!file.endsWith('chatgpt-desktop.exe')||!args.includes('codex://threads/new')||env.LUMA_CONNECTION!=='${revision}'||!env.CODEX_CLI_PATH.endsWith('CodexLuma.exe'))throw Error()
       if(process.env.MODE!=='missing')writeFileSync(join(local,'Codex Luma Preview07',env.LUMA_LAUNCH+'.pid'),String(process.pid))
       const child=Object.assign(new EventEmitter(),{pid:42+launches++,unref(){}});if(process.env.MODE==='restart'&&launches===1)setTimeout(()=>child.emit('exit'),350);queueMicrotask(()=>child.emit('spawn'));return child

@@ -70,7 +70,7 @@ test('真实 app-server 使用第三方供应商，v3 通话经本机转发连�
   writeFileSync(join(root,'voice-relay.mjs'),source)
   const wrapper=readFileSync('scripts/managed-codex','utf8').replaceAll('${0:A:h}/route-profiles.mjs',process.cwd()+'/scripts/route-profiles.mjs')
   writeFileSync(join(root,'managed-codex'),wrapper)
-  const p=spawn(join(root,'managed-codex'),['app-server','--stdio'],{cwd:root,env:{HOME:root,CODEX_HOME:root,PATH:process.env.PATH,LUMA_ROUTE_ID:route.id,HTTPS_PROXY:'http://127.0.0.1:1'}})
+  const p=spawn(join(root,'managed-codex'),['app-server','--stdio'],{cwd:root,env:{HOME:root,CODEX_HOME:root,PATH:process.env.PATH,LUMA_ACCOUNT_READY:'1',LUMA_ROUTE_ID:route.id,HTTPS_PROXY:'http://127.0.0.1:1'}})
   t.after(()=>p.kill());p.stderr.resume()
   const lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   const events=[]

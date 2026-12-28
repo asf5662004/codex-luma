@@ -80,7 +80,7 @@ test('托管代理按账号状态启动，未登录使用代理密钥，不改�
    const options=JSON.parse(probe.stdout)
    assert.ok(options.some(v=>v.endsWith('/managed-codex')))
    const result=spawnSync('/bin/zsh',['-f',join(home,'wrapper'),'app-server'],
-     {env:{CODEX_HOME:home,LUMA_PROXY_CHATGPT_AUTH:String(!signed)},encoding:'utf8'})
+     {env:{CODEX_HOME:home,LUMA_ACCOUNT_READY:'1',LUMA_PROXY_CHATGPT_AUTH:String(!signed)},encoding:'utf8'})
    assert.equal(result.status,0)
    for(const provider of ['cliproxyapi','luma_cliproxyapi']){
      assert.ok(result.stdout.includes('model_providers.'+provider+'.requires_openai_auth='+signed))

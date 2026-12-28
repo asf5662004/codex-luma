@@ -68,11 +68,11 @@ unset secret
 [[ "$base" == https://* ]] || exit 78
 # Expose ChatGPT identity to app-server only when logged in. Inference still uses env_key.
 auth=false
-if [[ -r "$home/auth.json" && $(/usr/bin/plutil -extract auth_mode raw "$home/auth.json" 2>/dev/null) == chatgpt ]] &&
+if [[ ${LUMA_ACCOUNT_READY:-0} == 1 && -r "$home/auth.json" && $(/usr/bin/plutil -extract auth_mode raw "$home/auth.json" 2>/dev/null) == chatgpt ]] &&
    /usr/bin/plutil -extract tokens.access_token raw -expect string "$home/auth.json" 2>/dev/null | /usr/bin/grep -q .; then
   auth=true
 fi
-unset OPENAI_API_KEY OPENAI_BASE_URL
+unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY LUMA_ACCOUNT_READY
 route_args+=(-c "model_providers.$provider.base_url=\"$base\"" -c "model_providers.$provider.env_key=\"$credential\"" -c "model_providers.$provider.requires_openai_auth=$auth")
 if [[ "$provider" == cliproxyapi ]]; then
   route_args+=(-c 'model_providers.luma_cliproxyapi.name="Third-party API"' -c 'model_providers.luma_cliproxyapi.wire_api="responses"'

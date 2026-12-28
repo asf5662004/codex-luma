@@ -117,15 +117,23 @@ async function macConnection(root){
 }
 
 // Use Desktop's verified bundled app-server and only account read methods, never login or switch modes.
-async function readOfficial(load,root){
-  const cli=process.platform==='win32'?(await import('../runtime.mjs')).discover({runtime:true}).cli:
-    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+// Optional identity must never gate a third-party launch. Read once per desktop,
+// so its startup probes and long-lived app servers use the same decision.
+export async function launchAccountReady(cli,root=home,timeout=4000){
+  try{
+    await readOfficial(false,root,cli,timeout)
+    return true
+  }catch{return false}
+}
+async function readOfficial(load,root,verifiedCli,timeout=15000){
+  const cli=verifiedCli??(process.platform==='win32'?(await import('../runtime.mjs')).discover({runtime:true}).cli:
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')
   const env={...process.env,CODEX_HOME:root}
   for(const k of Object.keys(env))if(/^(OPENAI_|CODEX_API_KEY|CODEX_CLI_PATH|LUMA_|CODEX_APP_SERVER_)/i.test(k))delete env[k]
   const child=spawn(cli,['app-server','-c','model_provider="openai"'],{cwd:root,env,windowsHide:true,stdio:['pipe','pipe','ignore']})
   const rpc=(id,method,params)=>child.stdin.write(JSON.stringify({id,method,params})+'\n')
   let expired=false,profile,limits
-  const timer=setTimeout(()=>{expired=true;child.kill()},15000)
+  const timer=setTimeout(()=>{expired=true;child.kill('SIGKILL')},timeout)
   child.on('error',()=>child.stdout.destroy());child.stdin.on('error',()=>{})
   try{
     rpc(1,'initialize',{clientInfo:{name:'codex_luma',version:JSON.parse(readFileSync(new URL(process.platform==='win32'?'../../package.json':'../package.json',import.meta.url))).version}})

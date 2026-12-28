@@ -59,7 +59,7 @@ try{
     }
     const routing=await import('./scripts/dev-route.mjs')
     const route=routing.protectedMode()?routing:null
-    const extra=route?route.launchOptions():[]
+    const extra=route?await route.desktopLaunchOptions():[]
     port=await freePort()
     writeFileSync('.port',port,{mode:0o600})
     log('客户端 '+release+'，增强启动，回环端口 '+port)
