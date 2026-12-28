@@ -336,3 +336,57 @@ footer #reset{color:var(--danger)}
   #drawer[lang=en] nav button{padding-inline:5px}
   #drawer[lang=en] #main-modes{grid-template-columns:1fr}
 }
+
+/* Shared sidebar quota popover */
+#usage-popup{position:fixed;bottom:12px;width:380px;max-width:calc(100vw - 18px);max-height:calc(100vh - 64px);display:flex;flex-direction:column;pointer-events:auto;container-type:inline-size;overflow:hidden;border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:0 10px 36px #11182729;-webkit-app-region:no-drag}
+.usage-head{display:flex;align-items:center;padding:12px 14px 8px 20px;gap:4px}
+.usage-head strong{margin-right:auto;font-size:17px;line-height:22px}
+.usage-head button{font-size:20px;background:transparent;border:0;padding:0;min-height:30px;width:30px;color:var(--muted)}
+#reset-calendar{padding:0 20px 10px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
+.q-sources{display:flex;border-radius:10px;background:var(--subtle);padding:3px;margin-bottom:9px}
+.q-sources button{border:0;flex:1;background:transparent;min-height:30px;padding:4px;color:var(--muted)}
+.q-sources button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 4px #11182720}
+#q-empty{text-align:center;padding:18px 0}
+#q-empty p{color:var(--muted);margin:4px 0 12px}
+#q-empty button{display:block;margin:10px auto 0}
+#q-meta strong{font-weight:500;font-size:13px;color:var(--muted)}
+#q-meta #quota-time{margin-left:auto;margin-right:0}
+#usage-popup #quota-refresh{display:none}
+#quota-view{padding-bottom:0;margin-bottom:10px}
+.q-window{background:none;padding:8px 0 0;margin:0;border-radius:0}
+.q-window+.q-window{border-top:1px solid var(--line)}
+.q-heading{font-size:14px;font-weight:600}
+.q-heading .q-metric{margin:0;align-items:baseline;color:var(--muted);font-size:12px;font-weight:400}
+.q-metric strong{font-size:22px;color:var(--ink);line-height:30px;letter-spacing:-.5px}
+.q-track,.q-track.q-marked{background:var(--subtle);margin:10px 0 4px}
+.q-events{margin-top:9px}
+.q-details{border:0;margin:0}
+#reset-calendar .q-details>.fold-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px;line-height:18px;padding:8px 0 11px}
+.q-details>.fold-title::after{order:1;flex:none}
+.q-details .q-reset{order:2;margin-left:auto;color:var(--muted);font-weight:400}
+.q-details .q-outlook{margin:0;font-size:13px;min-width:0}
+.q-details>.fold-title>:first-child{max-width:calc(100% - 20px)}
+.rc-month>div{align-items:center}
+.rc-month>div button{border:0;color:var(--muted);padding:0 4px}
+.rc-month button strong{font-weight:500;font-size:13px}
+.rc-legend{justify-content:center;margin:9px 0}
+#rc-grid button[aria-pressed=true]{background:var(--ink);color:var(--surface);box-shadow:none}
+#reset-calendar #rc-grid .rc-done[aria-pressed=true]{background:var(--success);color:var(--surface)}
+#reset-calendar #rc-grid .rc-plan[aria-pressed=true]{background:var(--accent);color:var(--surface)}
+#reset-calendar #rc-grid .rc-sub[aria-pressed=true]{background:light-dark(#6841b1,#c5adff);color:var(--surface)}
+#rc-grid [aria-pressed=true] small i:only-child{color:var(--surface)}
+.rc-day{background:color-mix(in srgb,currentColor 9%,var(--surface));border-radius:11px;padding:10px 12px;margin-top:8px}
+.rc-day b:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin:0 6px 2px 0}
+.rc-day>.rc-row+div{font-size:12px;color:var(--muted);margin:3px 0 0 13px}
+#rc-status:empty{display:none}
+#rc-selection:empty{display:none}
+#usage-popup .rc-history{margin-top:10px}
+#usage-popup .rc-history>.fold-title{padding-bottom:4px}
+@container(max-width:359px){#reset-calendar{padding-inline:12px}.usage-head{padding-left:12px}.rc-month>div{gap:0}.rc-month>div button{padding:0 2px}}
+#usage-popup #quota-view{border-bottom:0;margin-bottom:3px}
+#usage-popup #rc-calendar{border-top:1px solid var(--line);padding-top:10px}
+#usage-popup #quota-view:has(#q-empty:not([hidden])) #q-meta{display:none}
+.q-history{border-top:1px solid var(--line);margin-top:8px}
+.q-history small{display:block;margin-bottom:8px}
+.q-history .rc-row{padding-block:4px;color:var(--muted);font-size:12px}
+#usage-popup .q-history>.fold-title{padding-bottom:6px}

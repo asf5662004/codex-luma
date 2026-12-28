@@ -17,14 +17,26 @@ export async function showPanel(scene,defaults,css,mount){
   q('#route-badge').textContent=scene.pending?'等待重启':'第三方 API'
   q('#route-badge').dataset.mode=scene.pending?'waiting':'proxy'
   const calendar=q('#reset-calendar')
-  calendar.connect(id=>calendar.receive(id,{plans:[],history:[]}))
+  const planned={id:'p',pending:true,at:now+48*3600000,posted:now,zh:'示例',en:'Example'}
+  calendar.connect(id=>calendar.receive(id,{plans:[planned],history:[{id:'past',at:now-86400000,posted:now-86400000,basis:'公告'}]}))
   const weekly={type:'weekly',durationSeconds:604800,usedPercent:25,remainingPercent:75,elapsedPercent:50,
     resetAt:new Date(now+84*3600000).toISOString(),forecast:{status:'ample',projectedUsedPercent:50,recommendedDailyPercent:21.43}}
   if(scene.early)Object.assign(weekly,{usedPercent:5,remainingPercent:95,elapsedPercent:1.21,resetAt:new Date(now+166*3600000).toISOString(),forecast:{status:'insufficient',estimatedHoursLeft:37}})
-  const quotaReply=({id})=>calendar.receiveQuota(id,{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
-    accounts:[{id:'demo',name:scene.locale==='en'||scene.layout?'Demo account':'演示账号',plan:'Pro',status:'available',windows:[weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
+  const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
+    resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
+  const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
+    accounts:[{id:'demo',name:scene.locale==='en'||scene.layout?'Demo account':'演示账号',plan:'Pro',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
+  if(scene.page==='calendar'){
+    document.querySelector('#luma-usage-entry').click()
+    if(scene.signedOut||!scene.layout&&scene.early)q('[data-source=official]').click()
+    if(scene.early&&!scene.layout)q('#rc-grid .rc-sub').click()
+    if(scene.signedOut)q('#rc-grid .rc-plan').click()
+    await document.fonts.ready
+    if((scene.signedOut?q('#q-empty').hidden:!q('.q-metric'))||!q('#rc-grid button')||q('#usage-popup').hidden)throw Error('用量或日历未加载')
+    return root
+  }
   q('#prism').click()
   q(`[data-tab="${scene.page}"]`).click()
   await document.fonts.ready
@@ -32,6 +44,5 @@ export async function showPanel(scene,defaults,css,mount){
   if(q('article:not([hidden])')?.dataset.page!==scene.page||q('#drawer').offsetWidth!==scene.drawerWidth||
     content.scrollWidth>content.clientWidth||!content.clientHeight)throw Error('面板未正确挂载或横向溢出')
   if(scene.page==='account'&&(q('#next-route').hidden===!!scene.pending||!q('#account-bar').offsetHeight))throw Error('账号状态异常')
-  if(scene.page==='calendar'&&(!q('.q-metric')||!q('#rc-grid button')))throw Error('用量或日历未加载')
   return root
 }

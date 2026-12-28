@@ -47,7 +47,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       check($('.q-metric strong').textContent==='97%'&&$('.q-track').getAttribute('aria-valuenow')==='3'&&$('.q-track div').style.width==='3%'&&$('.q-track i').style.left==='8.64%','剩余额度与用量时间对比')
       check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
       check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details .fold-title').offsetHeight+1,'预测说明默认隐藏')
-      check($('.q-reset').textContent.includes('1 月 3 日 08:05 重置')&&$('.q-reset').textContent.includes('6 天 9 小时'),'跨年重置时间')
+      check($('.q-reset').textContent.includes('01/03 08:05 重置')&&$('.q-details').textContent.includes('6 天 9 小时'),'跨年重置时间')
       const burst={...weekly,usedPercent:5,remainingPercent:95,elapsedPercent:9.34,resetAt:at(152.31),forecast:{status:'insufficient',estimatedHoursLeft:55.1,hourlyPercent:1.7241,projectedUsedPercent:267.6}}
       plans=[{id:'p',at:+new Date(at(24)),posted:now,pending:true,qualifier:'前'}];$('#rc-refresh').click()
       account.windows[0]=burst;refresh()

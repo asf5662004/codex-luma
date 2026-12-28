@@ -55,7 +55,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       icon.click()
       check(!drawer.hidden&&icon.ariaExpanded==='true','打开')
       const el=q=>root.querySelector(q),styleOf=q=>getComputedStyle(el(q))
-      check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手/用量与重置','五页导航')
+      check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手','四页导航')
       if(innerHeight<=680){
         drawer.style.width='380px'
         el('[data-tab=account]').click()
@@ -65,6 +65,30 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
         check(el('#about').offsetHeight&&bar.getBoundingClientRect().top>=content.getBoundingClientRect().bottom-1,'操作栏固定且许可入口可达')
         $('output').textContent='pass';return
       }
+      const sidebar=document.createElement('aside')
+      sidebar.className='app-shell-left-panel'
+      sidebar.innerHTML='<div class="h-toolbar"><button aria-haspopup="menu">Profile</button><div><button aria-label="用量" aria-haspopup="menu" data-icon-size></button><span class="contents"><button data-skydive-launcher>Other</button></span></div></div>'
+      document.body.append(sidebar);panel.place();panel.place()
+      const usage=$('#luma-usage-entry'),native=sidebar.querySelector('[data-icon-size]'),page=el('#reset-calendar')
+      check(usage.nextElementSibling===native&&!native.offsetWidth&&sidebar.querySelector('[data-skydive-launcher]').offsetWidth,'仅替换原生用量控件')
+      native.remove();panel.place();check(usage.nextElementSibling.className==='contents','未登录无原生用量仍保留入口')
+      usage.after(native);panel.place()
+      const requests=[]
+      page.connectQuota(f=>requests.push(f));page.connect(id=>page.receive(id,{plans:[],history:[]}))
+      usage.click()
+      check(!el('#usage-popup').hidden&&drawer.hidden&&requests.length===1,'按需打开独立用量浮窗')
+      el('#quota-config').click();check(el('#quota-proxy p').offsetHeight&&el('#quota-proxy p').innerText.includes('API Key'),'密钥外发警告保持可见')
+      el('[data-source=official]').click()
+      check(requests.length===2&&requests[1].source==='official'&&requests[1].kind==='state'&&!requests[1].endpoint,'查询来源切换')
+      page.receiveQuota(requests[0].id,{identity:'old'})
+      check(requests.length===2,'丢弃旧查询')
+      page.receiveQuota(requests[1].id,{code:'signed_out',error:'请先登录 ChatGPT 账号。'})
+      check(!el('#q-empty').hidden&&!el('#rc-calendar').hidden&&!el('.q-window'),'未登录可见全局日历且无虚假额度')
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+      check(el('#usage-popup').hidden&&document.activeElement===usage,'关闭用量后返回焦点')
+      usage.click();check(requests.at(-1).source==='official','记住查询来源')
+      el('[data-source=proxy]').click();check(requests.at(-1).source==='proxy','切回第三方')
+      el('#usage-close').click();icon.click()
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
       check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#native-predictions'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
@@ -148,7 +172,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       await change('en')
       check(el('#content').scrollTop===scroll&&folds.every(d=>d.open),'语言切换保留滚动和展开')
       check(el('#title-search').value==='草稿 · Save'&&el('#title-search').placeholder.startsWith('Search'),'草稿保留')
-      check(el('nav').innerText.replace(/\\s+/g,' ')==='Theme Workspace Accounts AI Tools Usage','英文标签 '+el('nav').innerText)
+      check(el('nav').innerText.replace(/\\s+/g,' ')==='Theme Workspace Accounts AI Tools','英文标签 '+el('nav').innerText)
       for(theme of ['obsidian','crystal']){
         panel.reflect();await Promise.resolve()
         for(const w of [320,360,380,406,560]){
@@ -202,11 +226,6 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
             const tip=first.nextElementSibling,rect=tip.getBoundingClientRect()
             check(tip.matches(':popover-open')&&article.offsetHeight===height&&rect.left>=8&&rect.right<=innerWidth-8&&rect.bottom<=innerHeight-8,tab.dataset.tab+' 提示浮层不占位、不越界 '+w+JSON.stringify([tip.matches(':popover-open'),height,article.offsetHeight,rect.left,rect.right,rect.bottom,innerHeight,first.disabled,innerWidth]))
             first.click()
-            if(tab.dataset.tab==='calendar'){
-              el('#quota-config').click();el('#quota-source').value='proxy';el('#quota-source').onchange()
-              check(el('#quota-proxy p').offsetHeight&&el('#quota-proxy p').innerText.includes('API Key'),'密钥外发警告保持可见')
-              el('#quota-config').click()
-            }
             if(['account','assistant'].includes(tab.dataset.tab)){
               const bar=el('#'+tab.dataset.tab+'-bar'),y=bar.getBoundingClientRect().top
               content.scrollTop=content.scrollHeight
@@ -396,6 +415,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       stats.open=false;stats.open=true
       check(stats.querySelector('.fold-title').getAttribute('aria-expanded')==='true','折叠状态可访问')
       controller.abort()
+      check(!$('#luma-usage-entry')&&native.offsetWidth,'移除增强后恢复原生用量')
       const remount=new AbortController()
       await mount({development:true,defaults,opt,apply:()=>{},activeTheme:()=>theme,css:'',signal:remount.signal})
       check($('#cp-dock').shadowRoot.querySelector('[data-group=stats]').open,'重挂后保留统计展开偏好')

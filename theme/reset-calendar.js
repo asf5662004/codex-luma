@@ -56,7 +56,7 @@ function mountResetCalendar(page,signal){
   let month=today(),selected='',filter='all',data,send,timer,timeout,inflight,active=false,attempt=0,drawnDay=''
   page.innerHTML=`
     <section id="quota-view"></section>
-    <div class="rc-row"><strong>全局重置</strong>${panelHelp('reset-help','全局重置与日历','按本地时间显示。日历仅标记一天及以上的订阅周期，备用额度不计入统计。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。')}<small id="rc-time"></small><button class="link" id="rc-refresh">刷新</button></div>
+    <div class="rc-row" id="rc-head"><strong>全局重置</strong>${panelHelp('reset-help','全局重置与日历','按本地时间显示。日历仅标记一天及以上的订阅周期，备用额度不计入统计。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。')}<small id="rc-time"></small><button class="link" id="rc-refresh">刷新</button></div>
     <div id="rc-status" role="status"></div>
     <div id="rc-body" hidden>
       <div id="rc-plans"></div>
@@ -67,9 +67,9 @@ function mountResetCalendar(page,signal){
     </div>
     <div id="rc-calendar">
       <label hidden>订阅账号<select id="rc-account"></select></label>
-      <div class="rc-row rc-month"><strong></strong><div><button aria-label="上个月">‹</button><button>今天</button><button aria-label="下个月">›</button></div></div>
+      <div class="rc-row rc-month"><strong></strong><div><button aria-label="上个月">‹</button><button aria-label="今天"><strong></strong></button><button aria-label="下个月">›</button></div></div>
       <div id="rc-grid" role="group" aria-label="重置日历"></div>
-      <div class="rc-legend" hidden></div>
+      <div class="rc-legend" hidden></div><div id="rc-selection" aria-live="polite"></div>
       <div data-fold class="rc-history">
         <div class="fold-title"><span><strong>重置记录</strong></span><span id="rc-total"></span></div>
         <div class="rc-row"><div><button data-kind="all">全部</button><button data-kind="subscription">订阅</button><button data-kind="reset">全局</button><button data-kind="banked">备用</button></div></div>
@@ -84,6 +84,12 @@ function mountResetCalendar(page,signal){
     quota.filter($('#rc-account'));drawGrid();drawList()
     for(const item of page.querySelectorAll('#rc-list [data-fold]'))if(open.includes(item.dataset.event))item.open=true
   }})
+  setMessage($('.rc-month>strong'),'usage.calendar')
+  $('#q-meta').after($('#rc-account').parentElement)
+  history.querySelector('.fold-title').after($('#rc-head'),$('#rc-body'))
+  $('#rc-calendar').after(history)
+  history.hidden=true
+  page.sourceChanged=()=>{selected='';filter='all';history.open=false;drawGrid();drawList()}
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
   function detail(r,card=false){
@@ -139,7 +145,7 @@ function mountResetCalendar(page,signal){
   }
   function drawGrid(){
     const y=month.getFullYear(),m=month.getMonth(),grid=$('#rc-grid')
-    $('.rc-month strong').textContent=`${y} 年 ${m+1} 月`
+    $('.rc-month button strong').textContent=`${y} 年 ${m+1} 月`
     grid.replaceChildren(...Array.from('一二三四五六日',s=>node('span',s)))
     const dates=new Map()
     for(const r of [...(data?.plans||[]),...calendarEvents()]){
@@ -174,8 +180,9 @@ function mountResetCalendar(page,signal){
         button.append(dots)
         button.onclick=()=>{
           selected=selected===key?'':key;filter='all';drawGrid();drawList()
-          history.open=true
-          history.scrollIntoView({block:'start'})
+          history.open=false
+          grid.querySelectorAll('button')[i-1]?.focus({preventScroll:true})
+          if(selected)$('#rc-selection').scrollIntoView({block:'nearest'})
         }
       }
       grid.append(button)
@@ -184,7 +191,31 @@ function mountResetCalendar(page,signal){
     legend.hidden=!types.size
     legend.replaceChildren(...Object.keys(labels).filter(k=>types.has(k)).map(k=>node('span',labels[k],'rc-'+k)))
   }
+  function showDay(){
+    const target=$('#rc-selection')
+    target.replaceChildren()
+    if(!selected)return
+    const events=[...calendarEvents(),...(data?.plans||[])].filter(r=>r.at&&dateKey(r.at)<=selected&&dateKey(r.end||r.at)>=selected)
+    for(const r of events.sort((a,b)=>a.at-b.at)){
+      const kind=r.subscription?'sub':r.banked?'bank':r.pending?'plan':'done'
+      const card=node('div',null,'rc-day rc-'+kind),head=node('div',null,'rc-row')
+      const stamp=t=>r.dateOnly?dateKey(t):display(t).slice(5).replace('-','/')
+      head.append(setMessage(node('b'),'usage.'+kind),node('span',stamp(r.at)+(r.end?' – '+stamp(r.end):r.qualifier||'')))
+      const note=node('div'),until=deadline(r)-Date.now()
+      const time=()=>translateLuma(duration(until))
+      if(r.subscription&&r.future)setMessage(note,'usage.future',()=>({period:translateLuma(r.period),time:time()}))
+      else if(r.subscription)setMessage(note,'usage.'+(['cycle','recovery'].includes(r.reason)?r.reason:'unknown'))
+      else if(r.pending&&deadline(r)&&until>0)setMessage(note,'usage.pending',()=>({time:time()}))
+      else if(r.pending)setMessage(note,waiting(r)?'usage.wait':'usage.notice')
+      else if(!r.banked)setMessage(note,'usage.confirmed')
+      if(r.subscription&&r.name&&r.name!=='我的订阅'){
+        const name=node('span',r.name+' · ');name.translate=false;note.prepend(name)
+      }
+      card.append(head,note);target.append(card)
+    }
+  }
   function drawList(){
+    showDay()
     for(const b of page.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===filter))
     $('#rc-clear').hidden=!selected
     $('#rc-clear').textContent=selected+'  × 清除日期'
@@ -195,7 +226,7 @@ function mountResetCalendar(page,signal){
     rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const kind=filter==='all'?'':$('[data-kind][aria-pressed=true]').textContent
     const scope=[selected,kind].filter(Boolean).join(' · ')
-    $('#rc-calendar').hidden=!data&&!events.length
+    history.hidden=$('#rc-calendar').hidden=!data&&!events.length
     $('#rc-total').textContent=!rows.length&&!scope?(data?.warning?'记录待确认':'暂无重置记录'):
       (scope||'共')+(selected&&!kind?' · ':' ')+rows.length+' 条'
     const list=$('#rc-list')
@@ -239,6 +270,7 @@ function mountResetCalendar(page,signal){
       el.textContent=!end?'已预告':due?'已到预计时间，等待确认':'还剩 '+duration(end-Date.now()).replace('分钟','分')
     })
     if(redraw)drawGrid()
+    if(selected)showDay()
   }
   function status(message='',error=false){
     const el=$('#rc-status')
@@ -307,7 +339,7 @@ function mountResetCalendar(page,signal){
   return visible=>{
     if(active===visible)return
     active=visible;clearInterval(timer);quota.visible(visible)
-    if(!active){clearTimeout(retryTimer);retryTimer=null;$('#rc-overview').open=false;history.open=false;selected='';filter='all';return}
+    if(!active){$('#rc-selection').replaceChildren();clearTimeout(retryTimer);retryTimer=null;$('#rc-overview').open=false;history.open=false;selected='';filter='all';return}
     if(!data){
       try{
         const saved=JSON.parse(localStorage.getItem(cacheKey))

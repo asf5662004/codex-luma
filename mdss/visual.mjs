@@ -83,7 +83,7 @@ try{
       if(title!=='ready')throw Error(`${theme} ${scale} ${title||'布局检查未就绪'}`)
       count++
     }
-    console.log(`Luma 布局 · ${count} 组主题和缩放 · 3 种文案 × 5 个宽度 × 5 个页签`)
+    console.log(`Luma 布局 · ${count} 组主题和缩放 · 3 种文案 × 5 个宽度 × 4 个页签和用量浮窗`)
   }else for(const locale of spec.locales)for(const item of spec.scenes)for(const theme of spec.themes){
     const scene={drawerWidth:spec.drawerWidth,...item,theme,locale}
     const name=`${item.id}-${theme}.png`,id=`${locale}-${item.id}-${theme}`,actual=join(output,id+'.png')

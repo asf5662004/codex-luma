@@ -91,6 +91,7 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         const visible=mountResetCalendar(page,controller.signal)
         page.connect(id=>{count++;page.receive(id,fail?null:data)})
         check(count===0,'不应后台加载');visible(true)
+        $('.rc-history').open=true
         const card=$('[data-id="7"]'),heading=card.querySelector('.fold-title')
         check(!page.querySelector('details')&&$('#rc-list [data-fold]'),'重置历史使用轻量折叠项')
         check(!card.open&&!card.querySelector('.rc-copy').checkVisibility()&&card.offsetHeight===heading.offsetHeight,'预告默认仅显示摘要')
@@ -105,6 +106,7 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         check(/^还剩 [0-9]+ 小时 [0-9]{2} 分$/.test($('[data-id="7"] .rc-count').textContent),'倒计时')
         check(/^距今 .* 小时 [0-9]{2} 分钟$/.test($('#rc-elapsed').textContent),'距今')
         check(!page.querySelector('img'),'纯文本')
+        $('.rc-history').open=false
         const historyBox=$('.rc-history'),toggle=$('.rc-history>.fold-title')
         check(!historyBox.open&&!$('#rc-list').checkVisibility()&&$('#rc-total').textContent==='共 4 条','默认折叠且显示数量')
         toggle.click();check(historyBox.open&&$('#rc-list').checkVisibility(),'手动展开')
@@ -114,16 +116,17 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         toggle.click();check(!historyBox.open&&$('#rc-total').textContent==='备用 1 条','收起保留筛选')
         toggle.click();check($('#rc-list [data-fold]').open&&$('[data-kind=banked]').getAttribute('aria-pressed')==='true','重新展开保留详情和分类')
         toggle.click()
-        const month=$('.rc-month strong').textContent
+        const month=$('.rc-month button strong').textContent
         for(let i=0;i<2;i++)$('.rc-month button:nth-child(3)').click()
         check($('.rc-legend').hidden,'无记录月份隐藏图例')
         $('.rc-month button:nth-child(2)').click()
-        $('.rc-month button').click();check($('.rc-month strong').textContent!==month,'上个月')
-        $('.rc-month button:nth-child(2)').click();check($('.rc-month strong').textContent===month,'今天')
+        $('.rc-month button').click();check($('.rc-month button strong').textContent!==month,'上个月')
+        $('.rc-month button:nth-child(2)').click();check($('.rc-month button strong').textContent===month,'今天')
         if(!$('#rc-grid button:enabled'))$('.rc-month button').click()
         const day=$('#rc-grid button:enabled'),dayLabel=day.getAttribute('aria-label')
-        day.click();check(historyBox.open&&!$('#rc-clear').hidden&&$('#rc-total').textContent===dayLabel.replace('，',' · ').replace(/记录$/,''),'按日展开记录并清除分类')
-        $('#rc-clear').click();check($('#rc-total').textContent==='共 4 条','清除日期')
+        day.click();check(!historyBox.open&&$('#rc-selection .rc-day')&&!$('#rc-clear').hidden&&$('#rc-total').textContent===dayLabel.replace('，',' · ').replace(/记录$/,''),'按日展开记录并清除分类')
+        $('#rc-grid [aria-pressed=true]').click();check(!$('#rc-selection').children.length,'再次点击收起')
+        toggle.click();check($('#rc-total').textContent==='共 4 条','清除日期')
         fail=true;$('#rc-refresh').click();check($('#rc-status').textContent.includes('缓存')&&$('#rc-list').children.length===4,'离线缓存')
         check(historyBox.open,'失败刷新保持展开');toggle.click()
         fail=false;$('#rc-refresh').click();check(!$('#rc-status').textContent.includes('失败')&&!historyBox.open,'重试后保留折叠')
@@ -180,8 +183,8 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
         stale=true;$('#quota-refresh').click();check($('#quota-results').textContent.includes('暂停预测')&&!$('#quota-results').textContent.includes('建议每天'),'过期')
         error='auth';$('#quota-refresh').click();const previous=loads;now+=400000;tick()
         check(!$('#quota-results').children.length&&loads===previous,'鉴权失败清空并暂停')
-        error='';stale=false;$('#quota-config').click();$('#quota-source').value='official';$('#quota-source').onchange();$('#quota-apply').click()
-        check($('#quota-title').textContent==='我的订阅'&&!$('.q-overview')&&$('#rc-account').parentElement.hidden,'切换来源')
+        error='';stale=false; $('[data-source=official]').click()
+        check($('#quota-title').textContent.includes('ChatGPT')&&!$('.q-overview')&&$('#rc-account').parentElement.hidden,'切换来源')
         visible(false);check(!$('#quota-results').children.length,'离开清理');controller.abort();document.querySelector('output').textContent='pass'
       }catch(e){document.querySelector('output').textContent=e.message}
     </script>`)

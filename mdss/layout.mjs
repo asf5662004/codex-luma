@@ -1,6 +1,6 @@
 // Serialized into the isolated panel fixture. Measure rendered boxes after each language change.
 export async function checkLayout(root,scene){
-  const q=s=>root.querySelector(s),drawer=q('#drawer'),errors=new Set()
+  const q=s=>root.querySelector(s),settings=q('#drawer'),popup=q('#usage-popup'),errors=new Set()
   const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'
   const name=el=>el.id||el.className||el.innerText?.slice(0,20)||el.tagName
   for(const mode of ['zh-CN','en','expanded']){
@@ -26,7 +26,7 @@ export async function checkLayout(root,scene){
       q('#quota-refresh').click();await Promise.resolve()
       if(!q('.q-outlook')||q('#quota-status').textContent)throw Error('重试后预测未恢复')
       // Include collapsed sections, help text and accessibility labels in this synthetic fixture.
-      for(const el of drawer.querySelectorAll('*')){
+      for(const el of root.querySelectorAll('#drawer *,#usage-popup *')){
         if(el.closest('pre,[translate=no]'))continue
         const values=[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.data)
         for(const attr of languageAttributes)values.push(el.getAttribute(attr))
@@ -34,20 +34,22 @@ export async function checkLayout(root,scene){
       }
     }
     for(const width of [320,360,380,406,560]){
-      drawer.style.width=width+'px'
-      for(const tab of root.querySelectorAll('nav button')){
+      q('#prism').click()
+      for(const tab of [...root.querySelectorAll('nav button'),document.querySelector('#luma-usage-entry')]){
+        const calendar=tab.id==='luma-usage-entry',drawer=calendar?popup:settings
+        drawer.style.width=width+'px'
         tab.click();await Promise.resolve()
         const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
-        if(tab.dataset.tab==='calendar')q('.q-details').open=true
-        if(mode==='expanded'&&tab.dataset.tab==='calendar'&&q('.q-outlook').textContent.includes('before reset'))fail('未加长预测文案')
+        if(calendar)q('.q-details').open=true
+        if(mode==='expanded'&&calendar&&q('.q-outlook').textContent.includes('before reset'))fail('未加长预测文案')
         if(drawer.offsetWidth!==width)fail('width '+width)
         if(mode==='en'){
           const text=drawer.innerText.replace('界面语言 / Language','').replaceAll('简体中文','')
           const leak=text.match(/.{0,12}[一-鿿].{0,18}/)
           if(leak)fail('漏译 '+leak[0])
-          if(tab.dataset.tab==='calendar'&&!q('.q-outlook').textContent.includes('5d 7h before reset'))fail(q('.q-outlook').textContent)
+          if(calendar&&!q('.q-outlook').textContent.includes('5d 7h before reset'))fail(q('.q-outlook').textContent)
         }
-        for(const el of drawer.querySelectorAll('header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
+        for(const el of drawer.querySelectorAll('.q-sources,.usage-head,#reset-calendar,header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
           if(!visible(el)||!el.clientWidth)continue
           if(el.matches('select')&&el.selectedOptions.length){
             const ctx=document.createElement('canvas').getContext('2d'),style=getComputedStyle(el)

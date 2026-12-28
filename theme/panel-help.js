@@ -21,7 +21,7 @@ function mountPanelHelp(content,signal){
     const tip=button.nextElementSibling,rect=button.getBoundingClientRect()
     tip.showPopover()
     button.setAttribute('aria-expanded','true')
-    const left=button.closest('article').getBoundingClientRect().left
+    const left=button.closest('article,#reset-calendar').getBoundingClientRect().left
     tip.style.left=Math.max(8,Math.min(left,innerWidth-tip.offsetWidth-8))+'px'
     const top=rect.bottom+tip.offsetHeight+14<innerHeight?rect.bottom+6:rect.top-tip.offsetHeight-6
     tip.style.top=Math.max(8,Math.min(top,innerHeight-tip.offsetHeight-8))+'px'

@@ -14,7 +14,7 @@
   const range=(key,label,min,max,suffix='')=>`<label>${label}<input type="range" min="${min}" max="${max}" name="${key}"><output data-unit="${suffix}"></output></label>`
   const select=(key,label,entries)=>`<label>${label}<select name="${key}">${Object.entries(entries).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label>`
   const glyph=`<svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#4659c9"/><path d="m8 11 5 5-5 5m8 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 5Q22 10 26 11Q22 12 21 17Q20 12 16 11Q20 10 21 5" fill="#adfff6"/></svg>`
-  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手',calendar:'用量与重置'}
+  const tabs=setup?{account:'账号与模型'}:{appearance:'外观',workspace:'工作区',account:'账号与模型',assistant:'AI 助手'}
   root.innerHTML=`<style>${css}</style>
     <button type="button" id="prism" title="Codex Luma 设置  ⌥⇧P" aria-label="Codex Luma 设置" aria-controls="drawer" aria-expanded="false">${glyph}</button>
     <section id="drawer" role="dialog" aria-label="Codex Luma 设置" hidden>
@@ -163,7 +163,7 @@
             <p id="dev-gate"></p>
           </div>
         </article>
-        ${setup?'':'<article hidden id="writing" data-page="assistant"></article><article hidden id="reset-calendar" data-page="calendar"></article>'}
+        ${setup?'':'<article hidden id="writing" data-page="assistant"></article>'}
       </div>
       <div class="config-bar" id="account-bar" hidden>
         <p id="provider-dirty" role="status"></p><p id="dev-notice" role="status"></p>
@@ -181,6 +181,10 @@
         <p>基于 <a href="https://github.com/RecursiveEcho/codex-obsidian-prism" target="_blank" rel="noopener noreferrer">Codex Prism · RecursiveEcho</a>，原作 <a href="https://github.com/RMvdesi/obsidian-prism" target="_blank" rel="noopener noreferrer">Obsidian Prism · © 2026 RMvdesi</a>。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。</p>
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
       </div>
+    </section>
+    <section id="usage-popup" role="dialog" aria-labelledby="usage-heading" hidden>
+      <div class="usage-head"><strong id="usage-heading"></strong><button id="usage-refresh" aria-label="刷新">↻</button><button id="usage-close" aria-label="关闭面板">×</button></div>
+      <div id="reset-calendar"></div>
     </section>`
   all('[data-fold]').forEach(mountFold)
   const groups=all('[data-group]')
@@ -242,6 +246,7 @@
   const planNames={free:'Free',plus:'Plus',pro:'Pro',team:'Team',enterprise:'Enterprise',business:'Business'}
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
+    usagePage.accountChanged?.(data.signedIn)
     $('#writing')?.updatePredictionStatus?.(data)
     const pending=data.pending??(data.mainMode&&data.runningMode!==data.mainMode)
     function describe(mode,model,host){
@@ -599,6 +604,7 @@
   icon.onclick=()=>open($('#drawer').hidden)
   function placeEntry(){
     if(signal.aborted)return
+    placeUsage()
     const toggle=!setup&&[...document.querySelectorAll('button[data-app-shell-workspace-layout-toggle="main"]')]
       .find(b=>b.clientWidth && !b.closest('[hidden],[inert]'))
     if(toggle){
@@ -677,7 +683,76 @@
     return false
   }
   const scrollPositions=new Map()
-  const calendar=setup?null:mountResetCalendar($('#reset-calendar'),signal)
+  const popup=$('#usage-popup'),usagePage=$('#reset-calendar')
+  const calendar=mountResetCalendar(usagePage,signal),hideUsageHelp=mountPanelHelp(usagePage,signal)
+  setMessage($('#usage-heading'),'usage.title')
+  const usageButton=document.createElement('button')
+  usageButton.id='luma-usage-entry';usageButton.type='button'
+  usageButton.setAttribute('aria-haspopup','dialog');usageButton.setAttribute('aria-expanded','false')
+  usageButton.innerHTML='<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" opacity=".32"/><circle cx="12" cy="12" r="10" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 12 12)"/></svg>'
+  const usageStyle=document.createElement('style')
+  usageStyle.textContent=`[data-luma-replaced-usage]{display:none!important}
+    #luma-usage-entry{display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:pointer;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
+    #luma-usage-entry[hidden]{display:none}
+    #luma-usage-entry:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
+    #luma-usage-entry[data-floating]{position:fixed;bottom:8px;left:8px;z-index:999;background:Canvas;color:CanvasText}`
+  document.head.append(usageStyle)
+  let nativeUsage,lastPercent=null,expiry,summary
+  function updateRing(percent,describe){
+    summary=describe
+    clearTimeout(expiry)
+    if(Number.isFinite(percent))expiry=setTimeout(()=>updateRing(null),900000)
+    lastPercent=percent
+    const arc=usageButton.querySelector('circle:last-child')
+    arc.setAttribute('stroke-dasharray',`${percent===0?100:percent??0} 100`)
+    arc.style.color=percent<10?'#cc3845':percent<30?'#ce7918':'#168465'
+    usageButton.title=Number.isFinite(percent)?formatMessage('usage.ring',{percent:percent+'%'}):formatMessage('usage.title')
+    usageButton.setAttribute('aria-label',usageButton.title)
+    if(summary)usageButton.title+='\n'+summary()
+  }
+  usagePage.updateRing=updateRing
+  window.addEventListener('luma-language',()=>updateRing(lastPercent,summary),{signal});updateRing(null)
+  function placeUsage(){
+    const side=document.querySelector('aside.app-shell-left-panel')
+    const launcher=side?.querySelector('[data-skydive-launcher]')
+    const bar=launcher?.closest('.h-toolbar')||[...side?.querySelectorAll('.h-toolbar:has(button[aria-haspopup="menu"])')||[]].at(-1)
+    const native=bar&&[...bar.querySelectorAll('button[aria-haspopup="menu"][data-icon-size]')].find(b=>
+      /用量|每周限额|usage|weekly limit/i.test(b.getAttribute('aria-label'))||b.querySelector('svg[viewBox="2.5 2.5 27 27"]'))
+    const anchor=native||launcher?.closest('.contents')||launcher
+    if(nativeUsage!==native){nativeUsage?.removeAttribute('data-luma-replaced-usage');nativeUsage=native}
+    if(anchor){if(usageButton.nextElementSibling!==anchor)anchor.before(usageButton)}
+    else if(usageButton.parentElement!==(bar||document.body))(bar||document.body).append(usageButton)
+    usageButton.toggleAttribute('data-floating',!anchor&&!bar)
+    usageButton.toggleAttribute('hidden',!anchor&&!bar&&!popup.hidden)
+    native?.toggleAttribute('data-luma-replaced-usage',true)
+    if(!popup.hidden){
+      const left=Math.max(8,Math.min((side?.getBoundingClientRect().right||0)+10,innerWidth-popup.offsetWidth-10))+'px'
+      if(popup.style.left!==left)popup.style.left=left
+    }
+  }
+  function showUsage(show,focus=false){
+    if(show===!popup.hidden)return
+    if(show&&!$('#drawer').hidden){
+      if(!canLeave(()=>showUsage(true)))return
+      open(false,false)
+    }
+    popup.hidden=!show;usageButton.setAttribute('aria-expanded',String(show))
+    if(show){
+      usagePage.defaultSource=initial?.ready?'proxy':initial?.chatGPT||account.dataset.action==='logout'?'official':'proxy'
+      placeUsage();usagePage.scrollTop=0;$('#usage-close').focus({preventScroll:true})
+    }else{usageButton.hidden=false;hideUsageHelp();if(focus)usageButton.focus({preventScroll:true})}
+    calendar(show)
+  }
+  usageButton.onclick=()=>showUsage(popup.hidden,true)
+  $('#usage-close').onclick=()=>showUsage(false,true)
+  $('#usage-refresh').onclick=()=>{$('#quota-refresh').click();$('#rc-refresh').click()}
+  usagePage.openAccount=login=>{
+    showUsage(false);tab('account');open(true)
+    if(login&&account.dataset.action==='login'&&!account.disabled&&sendRequest)request('login')
+    else (login?account:url).focus()
+  }
+  signal.addEventListener('abort',()=>{clearTimeout(expiry);nativeUsage?.removeAttribute('data-luma-replaced-usage');usageStyle.remove();usageButton.remove()},{once:true})
+
   function tab(id){
     if(!Object.hasOwn(tabs,id)||id!==$('article:not([hidden])')?.dataset.page&&!canLeave(()=>tab(id)))return false
     $('#account-bar').hidden=id!=='account'
@@ -689,8 +764,7 @@
     all('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===id))
     nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2
     all('article').forEach(page=>page.hidden=page.dataset.page!==id)
-    $('#saved').hidden=$('#reset').hidden=id==='account'||id==='assistant'||id==='calendar'
-    calendar?.(id==='calendar'&&!$('#drawer').hidden)
+    $('#saved').hidden=$('#reset').hidden=id==='account'||id==='assistant'
     if(form.hidden)leaveForm();else maybeLoad()
     content.scrollTop=scrollPositions.get(id)||0
     return true
@@ -701,7 +775,7 @@
     const page=$('article:not([hidden])').dataset.page
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
     $('#drawer').hidden=!show
-    calendar?.(show&&page==='calendar')
+    if(show)showUsage(false)
     if(show)$('#content').scrollTop=scrollPositions.get(page)||0
     if(show)maybeLoad();else leaveForm()
     fallback.hidden=show||entry.isConnected
@@ -760,6 +834,7 @@
   }
   root.addEventListener('keydown',e=>e.stopPropagation())
   window.addEventListener('keydown',e=>{
+    if(!popup.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!hideUsageHelp())showUsage(false,true);return}
     if(leave.open){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();leave.close()}return}
     if(e.isComposing||document.getElementById('luma-writing')?.shadowRoot.querySelector('dialog[open]'))return
     if(e.altKey&&e.shiftKey&&e.code==='KeyP'&&!e.repeat){
@@ -773,7 +848,8 @@
     }
   },{capture:true,signal})
   document.addEventListener('pointerdown',e=>{
-    if(!$('#drawer').hidden&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
+    if(!popup.hidden&&!e.composedPath().includes(popup)&&!e.composedPath().includes(usageButton))showUsage(false)
+    if(!$('#drawer').hidden&&!e.composedPath().includes(usageButton)&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
   },{capture:true,signal})
   window.addEventListener('resize',placeEntry,{signal})
   signal.addEventListener('abort',()=>{entry.remove();host.remove()},{once:true})

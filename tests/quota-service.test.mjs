@@ -100,3 +100,13 @@ test('订阅提前重置后由新样本重新计算预测，正常到期仍为�
   assert.equal(w.forecast.hourlyPercent,2);assert.equal(w.forecast.estimatedHoursLeft,48.5)
   now=reset;reset+=week;usedPercent=0;assert.equal((await load()).resets.at(-1).reason,'cycle')
 })
+
+test('历史用量仅保留近七天每日最新读数，连接隔离且忽略过期样本',async t=>{
+  const root=temporary(t)
+  let now=+new Date(2026,11,28,12),version='v1',stale=false,used=4
+  const request=createQuotaService({root,clock:()=>now,proxy:async()=>({...config,version}),send:async url=>json(url.endsWith('/health')?health:{...sample,stale,updatedAt:new Date(now).toISOString(),accounts:[{...sample.accounts[0],windows:[{type:'weekly',usedPercent:used}]}]})})
+  const read=async()=> (await request(load)).data.accounts[0].history.map(r=>r.used)
+  assert.deepEqual(await read(),[4]);now+=60000;used=7;assert.deepEqual(await read(),[7])
+  now+=86400000;used=9;assert.deepEqual(await read(),[9,7]);version='v2';assert.deepEqual(await read(),[9])
+  version='v1';stale=true;used=10;assert.deepEqual(await read(),[9,7]);now+=6*86400000;assert.deepEqual(await read(),[9])
+})

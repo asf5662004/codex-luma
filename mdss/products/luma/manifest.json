@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.2.0",
+      "summary": "设置改为四个页签，独立用量浮窗覆盖共享池、个人订阅和未登录日历详情。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.1.0",

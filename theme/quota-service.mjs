@@ -68,8 +68,31 @@ function writeLocal(root,file,data){
   try{writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(tmp,join(dir,file))}
   finally{rmSync(tmp,{force:true})}
 }
-// Retain the observed cycle boundary for a recovery after the next cycle rolls over.
-// Only anonymous event hashes and timestamps are saved, never the upstream payload.
+// Local daily readings are scoped to one account source. Never persist the upstream payload.
+function withUsageHistory(data,root,scope,now){
+  const file=hash(['usage-days',scope])+'.json'
+  const saved=readLocal(root,file),days=Array.isArray(saved)?saved:[]
+  const day=t=>new Date(t).toDateString()
+  const cutoff=new Date(now);cutoff.setHours(0,0,0,0);cutoff.setDate(cutoff.getDate()-6)
+  const samples=[]
+  for(const a of data.accounts)for(const w of a.windows){
+    const at=Date.parse(w.updatedAt||a.updatedAt||data.updatedAt)
+    if(a.stale||w.stale||!Number.isFinite(w.usedPercent)||!(at>=cutoff&&at<=now+60000))continue
+    samples.push({at,id:hash([a.id]),type:w.type,used:w.usedPercent})
+  }
+  const latest=new Map()
+  for(const r of [...days,...samples]){
+    if(!r||!Number.isFinite(r.at)||r.at<cutoff||r.at>now+60000||!period(r.type)||percent(r.used)===null)continue
+    const key=JSON.stringify([day(r.at),r.id,r.type])
+    if(!latest.has(key)||latest.get(key).at<r.at)latest.set(key,r)
+  }
+  const rows=[...latest.values()].sort((a,b)=>b.at-a.at)
+  if(samples.length)try{writeLocal(root,file,rows)}catch{/* Live quota remains usable. */}
+  for(const a of data.accounts){
+    const id=hash([a.id]);a.history=rows.filter(r=>r.id===id).map(({at,type,used})=>({at,type,used}))
+  }
+  return data
+}
 function withCycleStarts(data,root,scope){
   const file=hash(['cycle-starts',scope])+'.json',known=readLocal(root,file)||{},starts={}
   for(const r of data.resets){
@@ -203,7 +226,7 @@ function localUsage(profile,root,now){
   const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows}
   const data=sanitize({version:'1',accounts:[account],updatedAt:stamp,stale,pool:{total:1},resets})
   data.accounts[0].name='我的 ChatGPT 账号'
-  return withCycleStarts(data,root,file)
+  return withUsageHistory(withCycleStarts(data,root,file),root,file,now)
 }
 
 export function createQuotaService({root=home,proxy,official=readOfficial,send=fetch,confirm=askMac,windows=process.platform==='win32'&&!proxy?panel:null,clock=Date.now}={}){
@@ -250,7 +273,8 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         payload=await requestJSON(send,target,key)
       }
       if((await connection())?.version!==config.version)fail('changed')
-      return {identity,data:withCycleStarts(sanitize(payload),root,[identity,target])}
+      const scope=[identity,target]
+      return {identity,data:withUsageHistory(withCycleStarts(sanitize(payload),root,scope),root,scope,clock())}
     }catch(error){
       const code=error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
       return {identity,code,error:errors[code]||errors.unavailable}
