@@ -27,7 +27,7 @@
         <article hidden data-page="appearance">
           ${sw('enabled','启用 Luma 外观')}${sw('followSystem','跟随系统外观')}
           <p id="appearance-hint"></p>${heading('主题与配色','theme-note','跟随系统时，浅色使用日光水晶，深色使用黑曜石。手动选色会关闭跟随并启用外观。')}
-          <div id="palette">${[['obsidian','黑曜石','#111114','#468aca'],['warm','暖炭灰','#382820','#fdc480'],['crystal','日光水晶','#ffffff','#628ed9'],['alabaster','雪花石膏','#f8ebd8','#d2945b']].map(([id,name,c,a])=>`<button data-theme="${id}"><i style="background:linear-gradient(115deg,${c} 67%,${a} 68%)"></i>${name}</button>`).join('')}</div>
+          <div id="palette">${Object.entries({obsidian:'黑曜石',warm:'暖炭灰',crystal:'日光水晶',alabaster:'雪花石膏'}).map(([id,name])=>`<button data-theme="${id}"><i aria-hidden="true"></i>${name}</button>`).join('')}</div>
           ${heading('壁纸与背景','wallpaper-note','媒体只保存在本机当前配置中。视频静音循环，在后台自动暂停。')}
           <div class="actions two"><button id="pick">选取图片或视频</button><button id="original">还原默认壁纸</button></div>
           <input id="file" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm">
@@ -60,29 +60,32 @@
           </details>
         </article>
         <article hidden data-page="workspace">
-          ${heading('布局与交互','layout-help','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}
-          <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
-            <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
-          </div></div>
-          ${sw('compact','紧凑侧栏')}
-          ${sw('smooth','平滑滚动')}
-          ${heading('会话标题','titles-note','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}
-          ${sw('dynamicTitles','跟随话题自动更新标题')}
-          <p id="title-status" role="status"></p>
-          <details id="title-checks" hidden><summary>最近评估记录</summary><div id="title-entries"></div></details>
-          <input type="text" id="title-search" placeholder="搜索本机曾用标题" aria-label="搜索本机曾用标题">
-          <div id="title-results" aria-live="polite"></div>
-          <h3>字体与阅读</h3>
-          ${range('textSize','正文大小',12,22,' px')}
-          ${select('font','界面字体',{default:'跟随系统',pingfang:'苹方',song:'宋体',mono:'等宽'})}
-          ${select('code','代码字体',{jetbrains:'JetBrains Mono',menlo:'Menlo',system:'系统等宽'})}
-          ${sw('ligatures','代码连字')}
-          <h3>阅读增强</h3>
-          ${sw('readLayout','阅读排版增强')}
-          ${sw('readMeaning','语义高亮')}
-          ${sw('readLead','自动结论框')}
-          ${sw('readTable','表格状态高亮')}
-          <details><summary>性能统计</summary>
+          <details data-group="layout-help" open><summary>布局与交互${panelHelp('layout-help','布局与交互','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}</summary>
+            <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
+              <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
+            </div></div>
+            ${sw('compact','紧凑侧栏')}
+            ${sw('smooth','平滑滚动')}
+          </details>
+          <details data-group="reading" open><summary>字体与阅读</summary>
+            ${range('textSize','正文大小',12,22,' px')}
+            ${select('font','界面字体',{default:'跟随系统',pingfang:'苹方',song:'宋体',mono:'等宽'})}
+            ${select('code','代码字体',{jetbrains:'JetBrains Mono',menlo:'Menlo',system:'系统等宽'})}
+            ${sw('ligatures','代码连字')}
+            <h3>阅读增强</h3>
+            ${sw('readLayout','阅读排版增强')}
+            ${sw('readMeaning','语义高亮')}
+            ${sw('readLead','自动结论框')}
+            ${sw('readTable','表格状态高亮')}
+          </details>
+          <details data-group="titles-note"><summary>会话标题${panelHelp('titles-note','会话标题','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}</summary>
+            ${sw('dynamicTitles','跟随话题自动更新标题')}
+            <p id="title-status" role="status"></p>
+            <details id="title-checks" hidden><summary>最近评估记录</summary><div id="title-entries"></div></details>
+            <input type="text" id="title-search" placeholder="搜索本机曾用标题" aria-label="搜索本机曾用标题">
+            <div id="title-results" aria-live="polite"></div>
+          </details>
+          <details data-group="stats"><summary>回复统计</summary>
             ${helpSwitch('statLive','实时输出速度','正文末尾显示最近 3 秒的估算速度，≈ 表示估算值。完成后仅计算最终正文速度，缺少记录时不显示速度。总耗时含工具等待。首字取自 Codex 记录。关闭历史统计会隐藏首次启用前的回复数据。')}
             ${sw('statSpeed','显示正文速度')}
             ${sw('statFirst','显示首字时间')}
@@ -91,7 +94,7 @@
             ${sw('statDetails','悬停显示详细统计')}
             ${sw('statHistory','历史会话统计')}
           </details>
-          <details id="startup-group" hidden><summary>启动设置</summary>
+          <details data-group="startup" id="startup-group" hidden><summary>启动设置</summary>
             <div class="help-heading"><button id="startup">打开启动设置…</button>${panelHelp('startup-help','启动设置','<span id="startup-note">管理菜单栏助手、登录项和增强加载方式。直接打开官方客户端时会先询问。</span>')}</div>
           </details>
         </article>
@@ -107,24 +110,11 @@
               <p id="account-hint" hidden></p>
             </div>
           </div>
-          <div class="title"><h3>主对话模式</h3><button class="link" id="diagnose" aria-expanded="false" aria-controls="diagnostic" disabled>运行诊断</button></div>
+          <div id="route-summary" hidden><div id="running-route"></div><div id="next-route" hidden></div></div>
+          <h3>主对话模式</h3>
           <div id="main-modes" role="radiogroup" aria-label="主对话模式">
             <button role="radio" aria-checked="false" id="mode-chatgpt" disabled>ChatGPT 账号</button>
             <button role="radio" aria-checked="false" id="mode-proxy" disabled>第三方 API</button>
-          </div>
-          <p id="dev-route"></p>
-          <div id="diagnostic" hidden>
-            <div class="title"><strong>运行诊断</strong><button class="link" id="diagnostic-refresh">重新检查</button></div>
-            <dl>
-              <dt>当前运行</dt><dd id="diagnostic-running"></dd>
-              <dt>已保存</dt><dd id="diagnostic-saved"></dd>
-              <dt>配置一致性</dt><dd id="diagnostic-consistency"></dd>
-              <dt>全局配置</dt><dd id="diagnostic-global"></dd>
-              <dt>连接测试</dt><dd id="diagnostic-connection"></dd>
-            </dl>
-            <p>仅核对主对话启动配置和 config.toml。单条请求、上游转发与计费归属无法确认。</p>
-            <div class="actions"><button id="diagnostic-test">测试当前连接</button><button id="diagnostic-copy">复制脱敏报告</button></div>
-            <p role="status" id="diagnostic-status"></p>
           </div>
           <div id="mode-confirm" hidden>
             <p id="mode-message"></p>
@@ -151,8 +141,23 @@
           </div>
           <button id="provider-adopt" hidden>导入当前第三方 API</button>
           <p id="provider-impact"></p>
-          <div class="section help-switch"><label id="restart-label" for="provider-restart">登录或更改主对话配置后自动重启</label>${panelHelp('restart-help','重启设置','<span id="restart-note">有任务运行时，先询问何时重启。</span>')}<input id="provider-restart" type="checkbox" role="switch" checked aria-describedby="restart-help"></div>
-          <details><summary>高级设置与诊断</summary>
+          <div class="title"><h3>操作与诊断</h3><button class="link" id="diagnose" aria-expanded="false" aria-controls="diagnostic" disabled>运行诊断</button></div>
+          <div id="diagnostic" hidden>
+            <div class="title"><strong>运行诊断</strong><button class="link" id="diagnostic-refresh">重新检查</button></div>
+            <dl>
+              <dt>当前运行</dt><dd id="diagnostic-running"></dd>
+              <dt>已保存</dt><dd id="diagnostic-saved"></dd>
+              <dt>配置一致性</dt><dd id="diagnostic-consistency"></dd>
+              <dt>全局配置</dt><dd id="diagnostic-global"></dd>
+              <dt>连接测试</dt><dd id="diagnostic-connection"></dd>
+            </dl>
+            <p>仅核对主对话启动配置和 config.toml。单条请求、上游转发与计费归属无法确认。</p>
+            <div class="actions"><button id="diagnostic-test">测试当前连接</button><button id="diagnostic-copy">复制脱敏报告</button></div>
+            <p role="status" id="diagnostic-status"></p>
+          </div>
+          <div class="help-switch"><label id="restart-label" for="provider-restart">登录或更改主对话配置后自动重启</label>${panelHelp('restart-help','重启设置','<span id="restart-note">有任务运行时，先询问何时重启。</span>')}<input id="provider-restart" type="checkbox" role="switch" checked aria-describedby="restart-help"></div>
+          <details><summary>启动配置详情</summary>
+            <p id="dev-route"></p>
             <p id="dev-gate"></p>
           </details>
         </article>
@@ -175,6 +180,18 @@
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
       </div>
     </section>`
+  const groups=all('[data-group]')
+  for(const group of groups){
+    const key='luma-workspace-'+group.dataset.group
+    try{const saved=localStorage.getItem(key);if(saved!==null)group.open=saved==='true'}catch{}
+    group.ontoggle=()=>{try{localStorage.setItem(key,String(group.open))}catch{}}
+  }
+  const compact=matchMedia('(max-height:680px)')
+  function placeFooter(){
+    if(compact.matches)$('#content').append($('footer'))
+    else $('#credits').before($('footer'))
+  }
+  compact.addEventListener('change',placeFooter,{signal});placeFooter()
   const hideHelp=mountPanelHelp($('#content'),signal)
   const view=$('#provider-view'),copy=$('#provider-copy')
   let revealing=false
@@ -223,6 +240,20 @@
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
     $('#writing')?.updatePredictionStatus?.(data)
+    const pending=data.pending??(data.mainMode&&data.runningMode!==data.mainMode)
+    function describe(mode,model,host){
+      if(mode==='proxy'){
+        const detail=[host,model].filter(Boolean).join(' · ')
+        return '第三方 API · 服务商计费'+(detail?'\n'+detail:'')
+      }
+      if(mode==='chatgpt')return 'ChatGPT 账号'+(data.signedIn?' · 账号额度':' · 需登录')
+      return mode==='native'?'Codex 原有配置':'尚未确认'
+    }
+    const savedHost=data.savedHost||(URL.canParse(initial?.url)?new URL(initial.url).host:'')
+    $('#route-summary').hidden=!data.runningMode
+    $('#running-route').textContent='当前使用 · '+describe(data.runningMode,pending?data.runningModel:data.runningModel||data.model,data.runningHost||(!pending&&savedHost))
+    $('#next-route').hidden=!pending
+    $('#next-route').textContent=pending?'重启后使用 · '+describe(data.mainMode,data.model,savedHost):''
     host.toggleAttribute('data-hide-dot',data.signedIn===true)
     account.disabled=busy||!!dirty()
     const email=typeof data.email==='string'?data.email.trim():''
@@ -244,8 +275,8 @@
       return
     }
     accountAvatar.classList.remove('muted')
-    const initial=[...(name||email)][0]||'?'
-    accountInitial.textContent=initial.toUpperCase()
+    const firstLetter=[...(name||email)][0]||'?'
+    accountInitial.textContent=firstLetter.toUpperCase()
     accountTitle.textContent=email||'已登录 ChatGPT 账号'
     const raw=typeof data.plan==='string'?data.plan.trim():''
     const plan=raw?(planNames[raw.toLowerCase()]?planNames[raw.toLowerCase()]+' 订阅':raw):''
@@ -258,22 +289,9 @@
     account.dataset.action='logout'
     account.textContent='退出登录'
     account.classList.remove('accent')
-    let hint,kind=''
-    if(data.runningMode==='chatgpt'&&data.matched){
-      hint='当前主对话使用 ChatGPT 账号额度。'
-    }else if(data.mainMode==='proxy'&&data.runningMode==='proxy'){
-      const model=typeof data.model==='string'?data.model.trim():''
-      hint='当前主对话：第三方 API'+(model?' · '+model:'')+'，未使用 ChatGPT 账号额度。'
-      kind='info'
-    }else if(!data.matched){
-      hint='客户端会话尚未同步到该账号，重启客户端后生效。'
-      kind='warn'
-    }else{
-      hint='主对话模式已保存，重启客户端后生效。'
-    }
-    accountHint.className=kind?'chip '+kind:''
-    accountHint.textContent=hint
-    accountHint.hidden=false
+    accountHint.className='chip warn'
+    accountHint.hidden=!!data.matched
+    accountHint.textContent=data.matched?'':'客户端会话尚未同步到该账号，重启客户端后生效。'
   }
   const diagnostic=$('#diagnostic'),diagnose=$('#diagnose'),testRoute=$('#diagnostic-test'),copyReport=$('#diagnostic-copy')
   const diagnosticStatus=$('#diagnostic-status')
@@ -615,9 +633,15 @@
       }
     }
     $('#drawer').style.width=opt.width+'px'
-    const white=activeTheme()==='crystal'&&(!opt.wallpaper||!(opt.custom||opt.image))
+    const available=!!(opt.custom||opt.image),visible=available&&opt.wallpaper
+    const white=activeTheme()==='crystal'&&!visible
+    $('[name=wallpaper]').parentElement.hidden=!available
+    $('#original').disabled=!opt.custom
+    $('[name=fit]').parentElement.hidden=!visible
+    for(const key of ['opacity','exposure','focalX','focalY','blur'])$(`[name=${key}]`).parentElement.hidden=!visible
+    $('[name=grain]').closest('details').hidden=white
     $('[name=grain]').closest('label').hidden=white
-    $('#source').textContent=white?'使用纯白背景':opt.custom?'使用本机选取的媒体':opt.image?'使用反重力的图片壁纸':'使用内置渐变背景'
+    $('#source').textContent=visible?(opt.custom?'使用本机选取的媒体':'使用内置壁纸'):(available?'壁纸已关闭 · ':'')+(white?'使用纯白背景':'使用内置渐变背景')
   }
   const leave=$('#leave-config'),writing=$('#writing')
   function canLeave(resume){
@@ -698,6 +722,7 @@
       if(!confirm('恢复外观、壁纸和工作区默认设置？自选壁纸将移除，账号、模型和 AI 助手设置保留。'))return
       if(opt.custom)await choose(null)
       for(const [k,v] of Object.entries(defaults))if(opt[k]!==v)apply(k,v)
+      for(const group of groups)group.open=['layout-help','reading'].includes(group.dataset.group)
       localStorage.removeItem('local-reader-prism-v1')
       reflect()
       $('#saved').textContent='已恢复默认'

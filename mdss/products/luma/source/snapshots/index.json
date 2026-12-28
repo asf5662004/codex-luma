@@ -1,0 +1,15 @@
+{
+  "platform": "darwin",
+  "locale": "zh-CN",
+  "themes": ["crystal", "obsidian"],
+  "viewport": [600, 900],
+  "drawerWidth": 406,
+  "scenes": [
+    {"id":"appearance", "page":"appearance", "languageVariant":true},
+    {"id":"workspace", "page":"workspace"},
+    {"id":"account-pending", "page":"account", "pending":true},
+    {"id":"assistant", "page":"assistant"},
+    {"id":"calendar", "page":"calendar"},
+    {"id":"account-compact", "page":"account", "viewport":[600,600], "drawerWidth":380}
+  ]
+}

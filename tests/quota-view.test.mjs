@@ -26,6 +26,18 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
     const refresh=()=>$('#quota-refresh').click(),check=(v,k)=>{if(!v)throw Error(k)}
     try{
       const visible=mountResetCalendar(page,controller.signal)
+      visible(true)
+      check($('#rc-calendar').hidden&&$('#rc-status').textContent.includes('未连接'),'未连接时不显示空记录')
+      $('#rc-refresh').click()
+      check($('#rc-refresh').disabled&&$('#rc-status').textContent.includes('重新检查'),'重试等待助手绑定')
+      let requestId
+      page.connect(id=>{requestId=id})
+      check($('#rc-calendar').hidden&&$('#rc-status').textContent.includes('正在获取'),'首次加载不显示零条')
+      page.receive(requestId,null)
+      check($('#rc-calendar').hidden&&$('#rc-refresh').textContent==='重试','失败可重试')
+      $('#rc-refresh').click();page.receive(requestId,{history:[],plans:[]})
+      check(!$('#rc-calendar').hidden&&$('#rc-total').textContent==='暂无重置记录','成功后才呈现空状态')
+      visible(false)
       let plans=[]
       page.connect(id=>page.receive(id,{history:[],plans}))
       page.connectQuota(f=>page.receiveQuota(f.id,{identity:'pool',data}));visible(true)

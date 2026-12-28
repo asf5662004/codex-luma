@@ -169,13 +169,16 @@ function mountResetCalendar(page,signal){
     for(const b of page.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===filter))
     $('#rc-clear').hidden=!selected
     $('#rc-clear').textContent=selected+'  × 清除日期'
-    const rows=[...(data?.history||[]),...quota.events(),...(selected?data?.plans||[]:[])].filter(r=>
+    const events=quota.events()
+    const rows=[...(data?.history||[]),...events,...(selected?data?.plans||[]:[])].filter(r=>
       (!selected||dateKey(r.at)===selected||(r.end&&dateKey(r.at)<=selected&&dateKey(r.end)>=selected))&&
       (filter==='all'||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
     rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const kind=filter==='all'?'':$('[data-kind][aria-pressed=true]').textContent
     const scope=[selected,kind].filter(Boolean).join(' · ')
-    $('#rc-total').textContent=(scope||'共')+(selected&&!kind?' · ':' ')+rows.length+' 条'
+    $('#rc-calendar').hidden=!data&&!events.length
+    $('#rc-total').textContent=!rows.length&&!scope?(data?.warning?'记录待确认':'暂无重置记录'):
+      (scope||'共')+(selected&&!kind?' · ':' ')+rows.length+' 条'
     const list=$('#rc-list')
     list.replaceChildren(...rows.map(r=>{
       if(!r.subscription)return detail(r)
@@ -228,11 +231,12 @@ function mountResetCalendar(page,signal){
     el.textContent=[message,data&&message&&(error?'缓存于 ':'同步于 ')+display(data.synced)].filter(Boolean).join(' · ')
     el.title=[data?.updated&&'时间线更新于 '+display(data.updated),data?.feedAt&&'帖子采集于 '+display(data.feedAt)].filter(Boolean).join(' · ')
     $('#rc-refresh').disabled=!!inflight
+    $('#rc-refresh').textContent=error?'重试':'刷新'
   }
   function refresh(){
-    if(!active||inflight)return
-    if(!send){status('等待连接本地助手',true);return}
-    attempt=Date.now();inflight=crypto.randomUUID();status('更新中…')
+    if(!active||inflight||retryTimer)return
+    if(!send){status('本地助手未连接',true);return}
+    attempt=Date.now();inflight=crypto.randomUUID();status(data?'更新中…':'正在获取重置记录…')
     const id=inflight
     timeout=setTimeout(()=>page.receive(id,null),15000)
     try{send(id)}catch{page.receive(id,null)}
@@ -257,19 +261,33 @@ function mountResetCalendar(page,signal){
     const near=data?.plans.some(r=>deadline(r)&&Math.abs(deadline(r)-Date.now())<=3600000)
     if(Date.now()-Math.max(attempt,data?.direct?data.synced:0)>=(near?60000:300000))refresh()
   }
-  page.connect=fn=>{send=fn;if(active)tick()}
-  $('#rc-refresh').onclick=refresh
+  let retryTimer
+  page.connect=fn=>{
+    send=fn
+    if(retryTimer){clearTimeout(retryTimer);retryTimer=null;refresh()}
+    else if(active)tick()
+  }
+  $('#rc-refresh').onclick=()=>{
+    if(send)return refresh()
+    // The desktop bridge attaches asynchronously after the panel mounts.
+    status('正在重新检查本地助手…')
+    $('#rc-refresh').disabled=true
+    retryTimer=setTimeout(()=>{
+      retryTimer=null
+      status('连接仍不可用，请检查 Luma 助手是否运行。',true)
+    },4000)
+  }
   $('#rc-clear').onclick=()=>{selected='';drawGrid();drawList()}
   page.querySelectorAll('.rc-month button').forEach((b,i)=>b.onclick=()=>{
     month=i===1?today():new Date(month.getFullYear(),month.getMonth()+i-1,1)
     selected='';drawGrid();drawList()
   })
   for(const b of page.querySelectorAll('[data-kind]'))b.onclick=()=>{filter=b.dataset.kind;drawList()}
-  signal.addEventListener('abort',()=>{clearInterval(timer);clearTimeout(timeout);active=false},{once:true})
+  signal.addEventListener('abort',()=>{clearInterval(timer);clearTimeout(timeout);clearTimeout(retryTimer);active=false},{once:true})
   return visible=>{
     if(active===visible)return
     active=visible;clearInterval(timer);quota.visible(visible)
-    if(!active){$('#rc-overview').open=false;history.open=false;selected='';filter='all';return}
+    if(!active){clearTimeout(retryTimer);retryTimer=null;$('#rc-overview').open=false;history.open=false;selected='';filter='all';return}
     if(!data){
       try{
         const saved=JSON.parse(localStorage.getItem(cacheKey))

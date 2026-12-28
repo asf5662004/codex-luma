@@ -14,6 +14,7 @@ body:has(> #cp-dock[data-hide-dot]) :is(
 html[data-cp-prism], html[data-cp-prism] [data-theme] {
   color-scheme: dark !important;
   --theme-variant: dark !important;
+  --cp-reply-link: light-dark(#1d5398,#9dceff);
   --cp-codex-spot: #f4f8fef0, #c0b1f9 20%, #7f9cf8 46%, #6176f6 72%, #2f26f500 100%;
   --cp-codex-send-ring: conic-gradient(#2f26f5 0deg, #6176f6 78deg, #7f9cf8 145deg, #c0b1f9 205deg, #f4f8fe 236deg, #978ff9 276deg, #2f26f5 360deg);
   --cp-send-core: radial-gradient(120% 120% at 50% 0, #232642, #121424);
@@ -263,7 +264,7 @@ html[data-cp-prism] #root [data-user-message-bubble] [data-markdown-text-tone=us
  color:var(--app-color-text-foreground)!important;
 }
 html[data-cp-prism] #root [data-local-conversation-final-assistant] .min-w-0.truncate.flex-1 {color:var(--app-color-text-foreground)}
-html[data-cp-prism] #root [data-markdown-text-style=assistant-message] a {color:light-dark(#1d5398,#9dceff)}
+html[data-cp-prism] #root [data-markdown-text-style=assistant-message] a {color:var(--cp-reply-link)}
 html[data-cp-prism] #cp-world[data-source=media] #cp-shade {background:light-dark(rgba(245,248,255,.69),rgba(12,12,18,.58))}
 
 /* Project card stays in the native popover top layer. */

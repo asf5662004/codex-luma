@@ -74,9 +74,9 @@ function install(name,token,state){
     form.renderAccount({...form.current,...profile,matched})
     if(profile.signedIn){
       find('account-pill').textContent=matched?'页面身份已就绪':'待同步'
-      find('account-hint').textContent=!matched?'已登录，正在等待桌面身份同步。若尚未重启，请保存任务后通过 Luma 重启。':form.current.pending?'已保存的模式或配置与当前会话不同，请重启客户端同步。':form.current.runningMode==='proxy'?'主对话配置为第三方 API。账号用于身份和可用的官方功能。':form.current.runningMode==='chatgpt'?'主对话配置为 ChatGPT 账号。':'当前沿用客户端原有设置。'
+      if(!matched)find('account-hint').textContent='已登录，正在等待桌面身份同步。若尚未重启，请保存任务后通过 Luma 重启。'
     }
-    if(profile.error){find('provider-account').disabled=true;find('account-title').textContent='无法确认当前账号';find('account-hint').textContent='请检查官方客户端，或从托盘重新查询。'}
+    if(profile.error){find('account-hint').hidden=false;find('provider-account').disabled=true;find('account-title').textContent='无法确认当前账号';find('account-hint').textContent='请检查官方客户端，或从托盘重新查询。'}
   }
   form.connect(state,payload=>send('provider',payload))
   writing.connectAssistant(payload=>send('assistant',payload))
@@ -98,10 +98,13 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
   if(!c.panelName){await c.send('Runtime.addBinding',{name});c.panelName=name}
   c.stopPanel?.()
   const token=randomUUID(),jobs=new Map()
-  const decorate=state=>({...state,pending:official?state.mainMode!=='chatgpt':activeId!==state.version,runningMode:official?'chatgpt':activeId?'proxy':'native',
+  const decorate=state=>({...state,...running,pending:official?state.mainMode!=='chatgpt':activeId!==state.version,runningMode:official?'chatgpt':activeId?'proxy':'native',
     issue:state.mainMode==='chatgpt'?'第三方 API 仅用于 AI 助手，主对话使用 ChatGPT。':'主对话修改下次启动生效。'})
   const initial=await request({kind:'state'})
   if(!initial.state)throw Error('无法读取设置')
+  const running=activeId&&activeId===initial.state.version&&!official?{
+    runningModel:initial.state.model,runningHost:URL.canParse(initial.state.url)?new URL(initial.state.url).host:''
+  }:{}
   let profileRevision=0
   c.stopPanel=()=>{c.refreshProfile=null;c.onBinding=null;for(const job of jobs.values())job.abort();jobs.clear()}
   c.onBinding=async event=>{

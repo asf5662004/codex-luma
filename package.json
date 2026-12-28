@@ -10,7 +10,10 @@
   },
   "scripts": {
     "build": "node theme/rebuild.mjs",
-    "test": "node theme/rebuild.mjs && node --check theme/visual.js && node vendor-test.mjs && node --test tests/*.test.mjs",
+    "test:mdss": "node mdss/verify.mjs",
+    "test:visual": "node mdss/visual.mjs",
+    "capture:mdss": "node mdss/visual.mjs --capture",
+    "test": "npm run test:mdss && node theme/rebuild.mjs && node --check theme/visual.js && node vendor-test.mjs && node --test tests/*.test.mjs && node mdss/visual.mjs --if-supported",
     "build:app": "zsh scripts/build-app.zsh",
     "build:standalone": "zsh scripts/standalone.zsh",
     "build:dmg": "zsh scripts/package.zsh test",

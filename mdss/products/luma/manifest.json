@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "luma",
+  "name": "Codex Luma",
+  "summary": "Codex Luma 桌面增强面板及阅读主题",
+  "category": "ai-tool",
+  "status": "verified",
+  "defaultLocale": "zh-CN",
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "updatedAt": "2026-12-28",
+  "sources": [
+    {
+      "type": "repo",
+      "trustLevel": "official",
+      "label": "Codex Luma v0.7.0 面板、主题和渲染源码",
+      "path": "theme/"
+    },
+    {
+      "type": "human",
+      "trustLevel": "human",
+      "label": "用户认可新版 DEV 设置面板，并同意作为界面基准"
+    },
+    {
+      "type": "screenshot",
+      "trustLevel": "measured",
+      "label": "macOS 27.2.1 Chrome 159.0.8154.113，简体中文，模拟账号和用量",
+      "path": "source/snapshots/index.json",
+      "capturedAt": "2026-12-28"
+    }
+  ],
+  "files": {
+    "tokens": "tokens.json",
+    "domain": "domain.md",
+    "rules": "rules.md",
+    "snapshots": "source/snapshots/index.json"
+  },
+  "version": "1.0.1",
+  "provenance": {
+    "layout": "human",
+    "tokens": "official",
+    "snapshots": "measured"
+  },
+  "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.0.1",
+      "summary": "确认新版设置抽屉，补齐深浅色、矮窗口和双语版外观基准，启用日常检查。"
+    }
+  ]
+}
