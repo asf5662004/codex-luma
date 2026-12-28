@@ -301,8 +301,10 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
       const data=sanitize(payload)
       const connectionName=displayName(config.displayName)||(config.selectedId&&displayName(config.imports?.find(item=>item.id===config.selectedId)?.name))
       for(const account of data.accounts){
+        // A local note may only fill in an anonymous label, never override upstream identity.
+        if(!/^账号\s*(?:\d+|[A-F0-9]{6})$/.test(account.name))continue
         account.aliasId=hash([...scope,account.id])
-        if(connectionName&&target===defaultEndpoint&&/^账号\s*(?:\d+|[A-F0-9]{6})$/.test(account.name)){
+        if(connectionName&&target===defaultEndpoint){
           account.name=connectionName+' · '+account.name.replace(/^账号\s*/,'')
         }
       }

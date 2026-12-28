@@ -119,15 +119,16 @@ test('使用第三方展示名，匿名账号按连接区分备注，拒绝邮�
   const request=createQuotaService({root,proxy:async()=>({...config,version,displayName,selectedId:'a',imports:[{id:'a',name:'云端'}]}),
     send:async url=>json(url.endsWith('/health')?health:{...sample,accounts:[{...sample.accounts[0],id,name}]})})
   const account=async()=> (await request(load)).data.accounts[0]
-  const first=await account();assert.equal(first.name,'设计组')
-  name='账号 13DA2A';assert.equal((await account()).name,'云端 · 13DA2A')
+  const named=await account();assert.equal(named.name,'设计组');assert.equal(named.aliasId,undefined)
+  name='账号 13DA2A';const first=await account();assert.equal(first.name,'云端 · 13DA2A');assert.ok(first.aliasId)
   displayName='工作连接';assert.equal((await account()).name,'工作连接 · 13DA2A');displayName=''
   assert.equal((await account()).aliasId,first.aliasId)
   id='two';assert.notEqual((await account()).aliasId,first.aliasId)
   id='one';version='b';assert.notEqual((await account()).aliasId,first.aliasId)
   for(name of ['private@example.org','sk-demo-secret','<img src=x>','https://example.org'])assert.equal((await account()).name,'云端 · 01')
   const byEmail=createQuotaService({root,proxy,send:async url=>json(url.endsWith('/health')?health:{...sample,accounts:[{...sample.accounts[0],email:'team@example.org',name:'账号 13DA2A'}]})})
-  assert.equal((await byEmail(load)).data.accounts[0].name,'team@example.org')
+  const identified=(await byEmail(load)).data.accounts[0]
+  assert.equal(identified.name,'team@example.org');assert.equal(identified.aliasId,undefined)
   name=config.key;assert.equal((await request(load)).code,'unsupported')
 })
 
