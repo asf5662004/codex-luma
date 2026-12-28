@@ -45,3 +45,7 @@ Codex 已运行时，Luma 主窗口和托盘菜单的「打开 Codex」仅显示
 在项目根目录使用 .NET 10 SDK、Node.js 24 和 curl 执行 `node windows/build.mjs`。Windows 使用系统 tar 创建 ZIP，macOS 使用 zip。产物在 `dist/`。GitHub Actions 的 Windows 任务会在解压后的目录执行 `CodexLuma.exe --self-test`，只检查引擎加载，不操作真实账号和麦克风。
 
 桌面验收还需检查中文路径、重复打开、托盘恢复、退出后保留文字会话、模型修改后重新启动、提示词优化与「显示预测消息」。工作流不会上传到公开发布页。
+
+## 界面语言和布局
+
+在外观中选择跟随系统、简体中文或 English。启动器与设置面板共用本机语言偏好。构建前执行 `npm run test:mdss`、`npm run test:layout` 和 `node --test tests/language.test.mjs tests/windows*.test.mjs`。布局检查需要 Chrome，可设置 `CHROME_BIN`。Windows 原生启动器、托盘和对话框仍需在 Windows 上检查两种语言及系统缩放。

@@ -1,3 +1,4 @@
+#import "localization.h"
 #import <Cocoa/Cocoa.h>
 #ifdef STANDALONE
 #import "update.h"
@@ -24,7 +25,7 @@ int main(int argc,const char **argv){
   BOOL preflight=argc==2 && !strcmp(argv[1],"--preflight");
   if(!preflight && [NSBundle.mainBundle.bundlePath hasPrefix:@"/Volumes/"]){
     NSAlert *alert=[NSAlert new];
-    alert.messageText=@"请先将 Codex Luma 拖入「应用程序」，再从那里打开。";
+    alert.messageText=LumaText(@"请先将 Codex Luma 拖入「应用程序」，再从那里打开。");
     [alert runModal];return 1;
   }
   if(argc==2 && !strcmp(argv[1],"--settings"))return showStartupSettings();
@@ -45,8 +46,8 @@ retryLaunch:
   NSString *node=@"/Applications/ChatGPT.app/Contents/Resources/node";
   NSString *message=nil;
   NSFileManager *fm=NSFileManager.defaultManager;
-  if (![fm isExecutableFileAtPath:node])message=@"未找到 ChatGPT 自带的 Node.js，请检查应用程序目录中的 ChatGPT。";
-  else if (![fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"trial.mjs"]])message=[@"未找到Codex Luma，请检查 " stringByAppendingString:dir];
+  if (![fm isExecutableFileAtPath:node])message=LumaText(@"未找到 ChatGPT 自带的 Node.js，请检查应用程序目录中的 ChatGPT。");
+  else if (![fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"trial.mjs"]])message=[LumaText(@"未找到Codex Luma，请检查") stringByAppendingString:dir];
   else {
    NSTask *p=[NSTask new];
    p.executableURL=[NSURL fileURLWithPath:node];
@@ -60,7 +61,7 @@ retryLaunch:
     [p waitUntilExit];
     NSString *log=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if(preflight){fputs(log.UTF8String,stdout);return p.terminationStatus;}
-    if (p.terminationStatus!=0)message=log.length?log:@"请查看Codex Luma的实机验证记录。";
+    if (p.terminationStatus!=0)message=log.length?log:LumaText(@"请查看Codex Luma的实机验证记录。");
     else {
      // Only the launcher which created the monitor owns its local-network permission.
      int clientPID=0,workerPID=0;
@@ -92,18 +93,18 @@ retryLaunch:
   if(preflight){fprintf(stderr,"%s\n",message.UTF8String);return 1;}
   [NSApp activateIgnoringOtherApps:YES];
   NSDictionary *state=accountRequest(dir,@{@"action":@"state"});
-  NSMutableArray *buttons=[@[@"重试",@"账号与模型"] mutableCopy];
+  NSMutableArray *buttons=[@[LumaText(@"重试"),LumaText(@"账号与模型")] mutableCopy];
   BOOL undoMode=[state[@"previousMode"] isKindOfClass:NSString.class];
-  if(undoMode)[buttons addObject:[state[@"previousMode"] isEqual:@"chatgpt"]?@"恢复 ChatGPT 账号模式":@"恢复第三方 API 模式"];
-  else if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:@"恢复上次可用配置"];
-  [buttons addObject:@"关闭"];
-  NSModalResponse choice=[dialog(@"Codex Luma 未能启动",message,buttons) runModal];
+  if(undoMode)[buttons addObject:[state[@"previousMode"] isEqual:@"chatgpt"]?LumaText(@"恢复 ChatGPT 账号模式"):LumaText(@"恢复第三方 API 模式")];
+  else if([state[@"good"] isKindOfClass:NSString.class])[buttons addObject:LumaText(@"恢复上次可用配置")];
+  [buttons addObject:LumaText(@"关闭")];
+  NSModalResponse choice=[dialog(LumaText(@"Codex Luma 未能启动"),message,buttons) runModal];
   if(choice==NSAlertFirstButtonReturn)goto retryLaunch;
   if(choice==NSAlertSecondButtonReturn&&accountFlow(dir,@"--provider"))goto retryLaunch;
   if(choice==NSAlertThirdButtonReturn&&buttons.count==4){
       NSDictionary *result=accountRequest(dir,@{@"action":undoMode?state[@"previousMode"]:@"restore",@"version":state[@"version"]});
       if([result[@"saved"] boolValue])goto retryLaunch;
-      [dialog(@"恢复未完成",result[@"error"],@[@"关闭"]) runModal];
+      [dialog(LumaText(@"恢复未完成"),result[@"error"],@[LumaText(@"关闭")]) runModal];
   }
   return 1;
  }

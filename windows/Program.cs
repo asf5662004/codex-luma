@@ -18,7 +18,7 @@ internal static class Program
             return test.WaitForExit(15000) ? test.ExitCode : 1;
         }
         using var guard = new Mutex(true, @"Local\CodexLuma.Windows", out bool first);
-        if (!first) { MessageBox.Show("Codex Luma 已在系统托盘运行。", "Codex Luma"); return 0; }
+        if (!first) { MessageBox.Show(Localization.TextFor("Codex Luma 已在系统托盘运行。"), "Codex Luma"); return 0; }
         ApplicationConfiguration.Initialize();
         ImportPreviousConnection();
         var launcher = new Launcher(args is ["--tray"]);
@@ -33,9 +33,9 @@ internal static class Program
         var previous=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Codex Luma Preview06","connection.dat");
         var destination=Path.Combine(Provider.Folder,"connection.dat");
         if(File.Exists(destination)||!File.Exists(previous))return;
-        if(!Account.Confirm("检测到 preview06 的连接。将加密副本导入当前版本？原连接不会修改。选否可单独配置。"))return;
+        if(!Account.Confirm(Localization.TextFor("检测到 preview06 的连接。将加密副本导入当前版本？原连接不会修改。选否可单独配置。")))return;
         try{Directory.CreateDirectory(Provider.Folder);File.Copy(previous,destination,false);}
-        catch{MessageBox.Show("导入失败，未覆盖已有连接。请检查目录权限。");}
+        catch{MessageBox.Show(Localization.TextFor("导入失败，未覆盖已有连接。请检查目录权限。"));}
     }
 }
 
@@ -59,7 +59,8 @@ sealed partial class Launcher : Form
         info.ArgumentList.Add(argument);
         info.Environment.Remove("NODE_OPTIONS");
         info.Environment.Remove("NODE_PATH");
-        return Process.Start(info) ?? throw new InvalidOperationException("无法启动增强引擎");
+        info.Environment["LUMA_UI_LANGUAGE"]=Localization.SystemLanguage;
+        return Process.Start(info) ?? throw new InvalidOperationException(Localization.TextFor("无法启动增强引擎"));
     }
 
     public Launcher(bool background)
@@ -73,9 +74,9 @@ sealed partial class Launcher : Form
         BuildDashboard();
         ResumeLayout(true);
         var menu = new ContextMenuStrip();
-        menu.Items.Add("打开 Luma", null, (_,_) => Reveal());
+        AddMenu(menu,"打开 Luma", (_,_) => Reveal());
         SetupHelper(menu);
-        menu.Items.Add("退出 Luma", null, (_,_) => Quit());
+        AddMenu(menu,"退出 Luma", (_,_) => Quit());
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_,_) => Reveal();
         tray.Visible = true;
@@ -86,7 +87,7 @@ sealed partial class Launcher : Form
             if(!CanAct)return;
             Configure(false);
         };
-        Activated+=(_,_)=>{if(CanAct)RenderState();};
+        Activated+=(_,_)=>{RefreshLanguage();if(CanAct)RenderState();};
         Shown += async (_,_) => {
             if(background)Hide();
             _ = ScheduleUpdates();
@@ -99,7 +100,7 @@ sealed partial class Launcher : Form
                 if(line=="ui:profile"){RenderState();_ = LoadAccount();continue;}
                 if(line=="ui:restart"){_ = RestartDesktop();continue;}
                 if (line.StartsWith("progress:", StringComparison.Ordinal)) {
-                    status.Text = line[9..];
+                    status.Text = Localization.TextFor(line[9..]);
                     continue;
                 }
                 var parts=line.Split(':',2);
@@ -110,8 +111,8 @@ sealed partial class Launcher : Form
             }
             await worker.WaitForExitAsync();
             if (!quitting) {
-                heading.Text="增强引擎已停止";start.Text="请重新打开 Luma";
-                status.Text = "增强引擎已停止，请退出并重新打开 Luma。";
+                heading.Text=Localization.TextFor("增强引擎已停止");start.Text=Localization.TextFor("请重新打开 Luma");
+                status.Text = Localization.TextFor("增强引擎已停止，请退出并重新打开 Luma。");
                 start.Enabled = provider.Enabled = false;
             } else Close();
         };
@@ -128,7 +129,7 @@ sealed partial class Launcher : Form
             Provider? saved=null;bool replaceUnreadable=false;
             try {saved=Provider.Load();}
             catch {
-                if(MessageBox.Show(this,"无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？","账号与模型",MessageBoxButtons.YesNo)!=DialogResult.Yes)return DialogResult.Cancel;
+                if(MessageBox.Show(this,Localization.TextFor("无法解密已保存的连接。是否覆盖无法读取的连接并重新配置？"),Localization.TextFor("账号与模型"),MessageBoxButtons.YesNo)!=DialogResult.Yes)return DialogResult.Cancel;
                 replaceUnreadable=true;
             }
             using var form=new ProviderForm(saved,starting,replaceUnreadable:replaceUnreadable);
@@ -159,13 +160,13 @@ sealed partial class Launcher : Form
                     if(connection.Official)action="start-chatgpt:"+connection.Id;
                     else action="start:"+connection.Id;
                 }
-            } catch {status.Text="无法读取第三方连接，请在「账号与模型」中重新配置。";return;}
+            } catch {status.Text=Localization.TextFor("无法读取第三方连接，请在「账号与模型」中重新配置。");return;}
         }
         start.Enabled = provider.Enabled = false;
-        heading.Text=start.Text=action=="restore"?"正在恢复…":"正在启动…";
-        status.Text = action.StartsWith("start-chatgpt:",StringComparison.Ordinal)?"正在使用 ChatGPT 账号启动…":action.StartsWith("start:",StringComparison.Ordinal)?"正在通过第三方 API 启动 Codex…":
-            action=="start-native"?"正在使用原有配置启动，未加载第三方 API。":"正在处理…";
-        try { worker.StandardInput.WriteLine(action); } catch (IOException) { status.Text = "增强引擎已断开"; }
+        heading.Text=start.Text=action=="restore"?Localization.TextFor("正在恢复…"):Localization.TextFor("正在启动…");
+        status.Text = action.StartsWith("start-chatgpt:",StringComparison.Ordinal)?Localization.TextFor("正在使用 ChatGPT 账号启动…"):action.StartsWith("start:",StringComparison.Ordinal)?Localization.TextFor("正在通过第三方 API 启动 Codex…"):
+            action=="start-native"?Localization.TextFor("正在使用原有配置启动，未加载第三方 API。"):Localization.TextFor("正在处理…");
+        try { worker.StandardInput.WriteLine(action); } catch (IOException) { status.Text = Localization.TextFor("增强引擎已断开"); }
     }
     void Quit()
     {

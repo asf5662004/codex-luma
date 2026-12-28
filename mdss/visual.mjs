@@ -1,5 +1,7 @@
+import {languageScript} from '../locales/catalog.mjs'
+import {checkLayout} from './layout.mjs'
 import {execFileSync} from 'node:child_process'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -8,18 +10,18 @@ import {showPanel} from './fixture.mjs'
 const root=resolve(import.meta.dirname,'..'),base=join(import.meta.dirname,'products/luma/source/snapshots')
 const read=file=>readFileSync(file,'utf8'),source=file=>read(join(root,'theme',file))
 const spec=JSON.parse(read(join(base,'index.json')))
-const chrome=process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const chrome=process.env.CHROME_BIN||(process.platform==='win32'?join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'):'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+const layout=process.argv.includes('--layout')
 const capture=process.argv[2]==='--capture'
-if(process.platform!==spec.platform||!existsSync(chrome)){
-  if(process.argv[2]!=='--if-supported')throw Error('截图基准需要 macOS 和 Chrome，可通过 CHROME_BIN 指定路径')
-  console.warn('MDSS 未执行像素比对，当前环境缺少 macOS 或 Chrome')
+if((!layout&&process.platform!==spec.platform)||!existsSync(chrome)){
+  if(!process.argv.includes('--if-supported'))throw Error(layout?'布局检查需要 Chrome，可通过 CHROME_BIN 指定路径':'截图基准需要 macOS 和 Chrome，可通过 CHROME_BIN 指定路径')
+  console.warn(layout?'未执行布局检查，缺少 Chrome':'MDSS 未执行像素比对，当前环境缺少 macOS 或 Chrome')
   process.exit(0)
 }
 const work=mkdtempSync(join(tmpdir(),'luma-mdss-'))
 const output=mkdtempSync(join(tmpdir(),'luma-screens-'))
-const bilingual=existsSync(join(root,'theme/i18n.js'))
 const helpers=['thread-width','panel-help','quota-view','reset-calendar','composer','predictions','prompt-optimize','metrics']
-const language=bilingual?`const lumaStrings=${read(join(root,'locales/en.json'))},lumaLanguage={mode:'zh-CN',system:'zh-CN'};\n${source('i18n.js')}`:''
+const language=`const lumaLanguage={mode:'zh-CN',system:'zh-CN'};\n${languageScript()}`
 const defaults=source('render.js').match(/const defaults=\{[\s\S]*?\n  (?=const systemDark)/)?.[0]
 if(!defaults)throw Error('请核对 theme/render.js 中的面板默认设置')
 const script=`${language}\n${helpers.map(name=>source(name+'.js')).join('\n')}
@@ -27,13 +29,16 @@ const source={blur:7},currentPrism={aura:'balanced',spectrum:'neon',glow:true,ri
 ${defaults}
 const mount=${source('panel.js')};
 const css=${JSON.stringify(source('panel.css'))};
-(${showPanel})(scene,defaults,css,mount).catch(e=>document.title=e.message)`
+(${showPanel})(scene,defaults,css,mount).then(async root=>{
+  if(scene.layout)await (${checkLayout})(root,scene)
+  document.title='ready'
+}).catch(e=>document.title=e.message)`
 writeFileSync(join(work,'panel.js'),script)
 function browser(html,args=[]){
   const file=join(work,'index.html')
   writeFileSync(file,'<!doctype html><meta charset="utf-8"><body style="background:#ddd">'+html)
   return execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--disable-extensions',
-    '--force-device-scale-factor=1','--force-color-profile=srgb','--user-data-dir='+join(work,'profile'),
+    ...(layout?[]:['--force-device-scale-factor=1']),'--force-color-profile=srgb','--user-data-dir='+join(work,'profile'),
     '--virtual-time-budget=700','--dump-dom',...args,pathToFileURL(file).href],
     {encoding:'utf8',timeout:25000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']})
 }
@@ -69,21 +74,31 @@ function difference(expected,actual,file){
 }
 let count=0,failures=0
 try{
-  for(const item of spec.scenes)for(const theme of spec.themes){
-    const scene={drawerWidth:spec.drawerWidth,...item,theme}
-    const id=`${item.id}-${theme}`,name=id+'.png',actual=join(output,name)
+  if(layout){
+    for(const scale of [1,1.25,1.5,2])for(const theme of spec.themes){
+      const scene={layout:true,scale,drawerWidth:406,theme,page:'calendar',early:true,pending:true,locale:'zh-CN'}
+      const html=browser(`<script>const scene=${JSON.stringify(scene)}</script><script src="panel.js"></script>`,
+        ['--window-size=700,900','--force-device-scale-factor='+scale])
+      const title=html.match(/<title>(.*?)<\/title>/s)?.[1]
+      if(title!=='ready')throw Error(`${theme} ${scale} ${title||'布局检查未就绪'}`)
+      count++
+    }
+    console.log(`Luma 布局 · ${count} 组主题和缩放 · 3 种文案 × 5 个宽度 × 5 个页签`)
+  }else for(const locale of spec.locales)for(const item of spec.scenes)for(const theme of spec.themes){
+    const scene={drawerWidth:spec.drawerWidth,...item,theme,locale}
+    const name=`${item.id}-${theme}.png`,id=`${locale}-${item.id}-${theme}`,actual=join(output,id+'.png')
     const html=browser(`<script>const scene=${JSON.stringify(scene)}</script><script src="panel.js"></script>`,
       ['--window-size='+(item.viewport||spec.viewport).join(','),'--screenshot='+actual])
     const title=html.match(/<title>(.*?)<\/title>/s)?.[1]
     if(title!=='ready')throw Error(`${id} ${title||'面板未就绪'}`)
     count++
     if(capture)continue
-    const expected=join(base,bilingual&&item.languageVariant?'language':'',name)
+    const expected=join(base,locale==='en'?'en':item.languageVariant?'language':'',name)
     const pixels=difference(readFileSync(expected),readFileSync(actual),join(output,id+'-comparison.png'))
     if(pixels>80){failures++;console.error(`${id} 有 ${pixels} 个差异像素`)}
   }
   if(!count)throw Error('没有截图场景')
-  console.log(`MDSS ${bilingual?'双语版':'中文版'} · ${count} 张${capture?'候选截图':`截图 · ${failures} 项超限`}`)
+  if(!layout)console.log(`MDSS 中英文 · ${count} 张${capture?'候选截图':`截图 · ${failures} 项超限`}`)
   if(failures)process.exitCode=1
   if(!capture&&!failures)rmSync(output,{recursive:true,force:true})
 }finally{

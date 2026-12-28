@@ -69,3 +69,7 @@ npm run verify:release -- test
 执行 `dotnet run --project tests/windows-update` 检查版本选择、安装器匹配、损坏文件和取消下载。正式发布时核对 GitHub 最新正式版的 Windows 安装器文件名、`size` 和 `digest`。缺少 SHA-256 时客户端将拒绝安装。
 
 在隔离 Windows 环境用支持自动检查的较低版本验证前台和托盘启动、稍后提醒、手动重查、断网重试、取消下载。确认更新后检查旧托盘退出、安装向导启动、完成后仅打开一个新版 Luma、账号模式和配置保持。普通安装不应触发更新专用重启。
+
+## 双语界面发布检查
+
+`npm test` 检查翻译资源和原生界面文案，在具备 Chrome 时执行布局检测，macOS 另做截图比对。正式构建前必须通过 `npm run test:mdss`、`npm run test:layout`、`npm run test:visual`。Windows 工作流另跑布局及语言测试。缺少 Chrome 时通过 `CHROME_BIN` 指定可执行文件。禁止用跳过结果替代成功，原生窗口仍需两端验收。

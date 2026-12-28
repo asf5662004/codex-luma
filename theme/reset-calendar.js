@@ -103,12 +103,14 @@ function mountResetCalendar(page,signal){
     const author=r.author==='thsottiaux'?'Tibo':r.author
     body.append(node('small',[author,r.scope,'公告 '+display(r.posted)].filter(Boolean).join(' · ')))
     if(!r.pending&&r.basis!=='公告')body.append(node('small',r.basis+'时间 '+display(r.at)))
-    const quote=node('div',r.zh||r.en)
+    let english=page.closest('[lang]')?.lang==='en'
+    const quote=node('div',english&&r.en?r.en:r.zh||r.en)
+    quote.translate=false
     body.append(quote)
     if(r.zh&&r.en&&r.en!==r.zh){
-      const toggle=node('button','查看英文','link')
+      const toggle=node('button',english?'查看中文':'查看英文','link')
       toggle.onclick=()=>{
-        const english=toggle.textContent==='查看英文'
+        english=!english
         quote.textContent=english?r.en:r.zh
         toggle.textContent=english?'查看中文':'查看英文'
       }
@@ -241,7 +243,8 @@ function mountResetCalendar(page,signal){
     if(!message&&data?.warning)message=data.warning
     el.classList.toggle('rc-wait',error||!!data?.warning)
     const time=$('#rc-time')
-    time.textContent=data&&!message?display(data.synced).slice(-5)+' 同步':''
+    if(data&&!message)setMessage(time,'usage.synced',{clock:display(data.synced).slice(-5)})
+    else time.textContent=''
     time.title=data?display(data.synced):''
     el.textContent=[message,data&&message&&(error?'缓存于 ':'同步于 ')+display(data.synced)].filter(Boolean).join(' · ')
     el.title=[data?.updated&&'时间线更新于 '+display(data.updated),data?.feedAt&&'帖子采集于 '+display(data.feedAt)].filter(Boolean).join(' · ')

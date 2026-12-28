@@ -1,3 +1,4 @@
+#import "localization.h"
 #import "assistant.h"
 #import <sys/stat.h>
 #import <unistd.h>
@@ -94,21 +95,21 @@ static NSArray<NSRunningApplication *> *clients(void){
 - (void)menuNeedsUpdate:(NSMenu *)menu{
     [menu removeAllItems];
     BOOL enabled=[preferences() boolForKey:@"enabled"];
-    NSString *status=self.pending?@"正在切换…":!enabled?@"已暂停":([preferences() boolForKey:@"ask"]?@"B · 切换前询问":@"A · 自动加载");
+    NSString *status=self.pending?LumaText(@"正在切换…"):!enabled?LumaText(@"已暂停"):([preferences() boolForKey:@"ask"]?LumaText(@"B · 切换前询问"):LumaText(@"A · 自动加载"));
     [menu addItemWithTitle:[@"Codex Luma · " stringByAppendingString:status] action:nil keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
-    [menu addItemWithTitle:@"打开 Codex" action:@selector(start:) keyEquivalent:@""].target=self;
-    [menu addItemWithTitle:@"登录账号…" action:@selector(account:) keyEquivalent:@""].target=self;
-    [menu addItemWithTitle:@"账号与模型…" action:@selector(provider:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:LumaText(@"打开 Codex") action:@selector(start:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:LumaText(@"登录账号…") action:@selector(account:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:LumaText(@"账号与模型…") action:@selector(provider:) keyEquivalent:@""].target=self;
     [menu addItem:NSMenuItem.separatorItem];
-    [menu addItemWithTitle:enabled?@"暂停自动加载":@"恢复自动加载" action:@selector(toggle:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:enabled?LumaText(@"暂停自动加载"):LumaText(@"恢复自动加载") action:@selector(toggle:) keyEquivalent:@""].target=self;
 #ifdef LUMA_DEV
-    [menu addItemWithTitle:[preferences() boolForKey:@"ask"]?@"从助手直接加载开发版":@"从助手启动也询问" action:@selector(toggleAsk:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:[preferences() boolForKey:@"ask"]?LumaText(@"从助手直接加载开发版"):LumaText(@"从助手启动也询问") action:@selector(toggleAsk:) keyEquivalent:@""].target=self;
 #else
-    [menu addItemWithTitle:@"启动设置…" action:@selector(settings:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:LumaText(@"启动设置…") action:@selector(settings:) keyEquivalent:@""].target=self;
 #endif
     [menu addItem:NSMenuItem.separatorItem];
-    [menu addItemWithTitle:@"退出助手" action:@selector(terminate:) keyEquivalent:@""].target=NSApp;
+    [menu addItemWithTitle:LumaText(@"退出助手") action:@selector(terminate:) keyEquivalent:@""].target=NSApp;
 }
 #ifdef LUMA_DEV
 - (void)toggleAsk:(id)sender{[preferences() setBool:![preferences() boolForKey:@"ask"] forKey:@"ask"];}
@@ -165,13 +166,13 @@ static NSArray<NSRunningApplication *> *clients(void){
     NSAlert *alert=[NSAlert new];
     alert.icon=[NSImage imageNamed:@"Enhanced"];
 #ifdef LUMA_DEV
-    alert.messageText=@"重启 Codex 并加载 Luma 开发版？";
+    alert.messageText=LumaText(@"重启 Codex 并加载 Luma 开发版？");
 #else
-    alert.messageText=@"重启 Codex 并加载 Luma？";
+    alert.messageText=LumaText(@"重启 Codex 并加载 Luma？");
 #endif
-    alert.informativeText=@"请先保存工作。此次打开的文件、链接或未发送的内容可能无法恢复。";
-    [alert addButtonWithTitle:@"保持原版"];
-    [alert addButtonWithTitle:@"重启并加载"];
+    alert.informativeText=LumaText(@"请先保存工作。此次打开的文件、链接或未发送的内容可能无法恢复。");
+    [alert addButtonWithTitle:LumaText(@"保持原版")];
+    [alert addButtonWithTitle:LumaText(@"重启并加载")];
     self.prompt=alert;
     NSDate *limit=[NSDate dateWithTimeIntervalSinceNow:90];
     NSTimer *timer=[NSTimer timerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t){

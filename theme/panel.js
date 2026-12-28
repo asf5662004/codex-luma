@@ -25,6 +25,8 @@
       <nav>${Object.entries(tabs).map(([id,label])=>`<button data-tab="${id}">${label}</button>`).join('')}</nav>
       <div id="content">
         <article hidden data-page="appearance">
+          <label id="language-row" translate="no">界面语言 / Language<select id="language"><option value="system">跟随系统 / System</option><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
+          <p id="language-error" class="provider-error" role="alert" hidden></p>
           ${sw('enabled','启用 Luma 外观')}${sw('followSystem','跟随系统外观')}
           <p id="appearance-hint"></p>${heading('主题与配色','theme-note','跟随系统时，浅色使用日光水晶，深色使用黑曜石。手动选色会关闭跟随并启用外观。')}
           <div id="palette">${Object.entries({obsidian:'黑曜石',warm:'暖炭灰',crystal:'日光水晶',alabaster:'雪花石膏'}).map(([id,name])=>`<button data-theme="${id}"><i aria-hidden="true"></i>${name}</button>`).join('')}</div>
@@ -60,7 +62,7 @@
           </details>
         </article>
         <article hidden data-page="workspace">
-          <details data-group="layout-help" open><summary>布局与交互${panelHelp('layout-help','布局与交互','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}</summary>
+          <details data-group="layout-help" open><summary><span>布局与交互</span>${panelHelp('layout-help','布局与交互','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}</summary>
             <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
               <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
             </div></div>
@@ -78,7 +80,7 @@
             ${sw('readLead','自动结论框')}
             ${sw('readTable','表格状态高亮')}
           </details>
-          <details data-group="titles-note"><summary>会话标题${panelHelp('titles-note','会话标题','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}</summary>
+          <details data-group="titles-note"><summary><span>会话标题</span>${panelHelp('titles-note','会话标题','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}</summary>
             ${sw('dynamicTitles','跟随话题自动更新标题')}
             <p id="title-status" role="status"></p>
             <details id="title-checks" hidden><summary>最近评估记录</summary><div id="title-entries"></div></details>
@@ -244,16 +246,17 @@
     function describe(mode,model,host){
       if(mode==='proxy'){
         const detail=[host,model].filter(Boolean).join(' · ')
-        return '第三方 API · 服务商计费'+(detail?'\n'+detail:'')
+        return translateLuma('第三方 API · 服务商计费')+(detail?'\n'+detail:'')
       }
-      if(mode==='chatgpt')return 'ChatGPT 账号'+(data.signedIn?' · 账号额度':' · 需登录')
-      return mode==='native'?'Codex 原有配置':'尚未确认'
+      if(mode==='chatgpt')return translateLuma('ChatGPT 账号')+' · '+translateLuma(data.signedIn?'账号额度':'需登录')
+      return translateLuma(mode==='native'?'Codex 原有配置':'尚未确认')
     }
     const savedHost=data.savedHost||(URL.canParse(initial?.url)?new URL(initial.url).host:'')
     $('#route-summary').hidden=!data.runningMode
-    $('#running-route').textContent='当前使用 · '+describe(data.runningMode,pending?data.runningModel:data.runningModel||data.model,data.runningHost||(!pending&&savedHost))
+    setMessage($('#running-route'),'route.current',()=>({route:describe(data.runningMode,pending?data.runningModel:data.runningModel||data.model,data.runningHost||(!pending&&savedHost))}))
     $('#next-route').hidden=!pending
-    $('#next-route').textContent=pending?'重启后使用 · '+describe(data.mainMode,data.model,savedHost):''
+    if(pending)setMessage($('#next-route'),'route.next',()=>({route:describe(data.mainMode,data.model,savedHost)}))
+    else $('#next-route').textContent=''
     host.toggleAttribute('data-hide-dot',data.signedIn===true)
     account.disabled=busy||!!dirty()
     const email=typeof data.email==='string'?data.email.trim():''
@@ -261,6 +264,7 @@
     if(!data.signedIn){
       accountAvatar.classList.add('muted')
       accountInitial.textContent=''
+      accountTitle.translate=true
       accountTitle.textContent='未登录 ChatGPT 账号'
       accountSub.hidden=true
       accountPill.className='account-pill'
@@ -276,7 +280,9 @@
     }
     accountAvatar.classList.remove('muted')
     const firstLetter=[...(name||email)][0]||'?'
+    accountInitial.translate=false
     accountInitial.textContent=firstLetter.toUpperCase()
+    accountTitle.translate=!email
     accountTitle.textContent=email||'已登录 ChatGPT 账号'
     const raw=typeof data.plan==='string'?data.plan.trim():''
     const plan=raw?(planNames[raw.toLowerCase()]?planNames[raw.toLowerCase()]+' 订阅':raw):''
@@ -284,7 +290,9 @@
     accountSub.hidden=false
     accountPill.className=data.matched?'account-pill':'account-pill warn'
     accountPill.textContent=data.matched?'已匹配':'待同步'
-    accountMeta.textContent=meta
+    accountMeta.textContent=''
+    if(name){const identity=document.createElement('span');identity.translate=false;identity.textContent=name;accountMeta.append(identity)}
+    if(plan)accountMeta.append((name?' · ':'')+plan)
     accountMeta.hidden=!meta
     account.dataset.action='logout'
     account.textContent='退出登录'
@@ -317,7 +325,7 @@
   }
   $('#diagnostic-refresh').onclick=e=>{if(e.isTrusted)request('diagnose')}
   testRoute.onclick=e=>{
-    if(e.isTrusted&&!testRoute.disabled&&confirm('向当前第三方 API 发送固定测试文本，可能产生费用。继续吗？'))request('diagnoseTest')
+    if(e.isTrusted&&!testRoute.disabled&&lumaConfirm('向当前第三方 API 发送固定测试文本，可能产生费用。继续吗？'))request('diagnoseTest')
   }
   copyReport.onclick=async e=>{
     const data=lastDiagnostic
@@ -441,7 +449,7 @@
   form.probeState=(failure,recovered)=>{
     if(form.failedProbe!==failure)completed.clear()
     form.failedProbe=failure
-    if(recovered&&notice.classList.contains('provider-error')&&notice.textContent===recovered){
+    if(recovered&&notice.classList.contains('provider-error')&&notice.textContent===(typeof translateLuma==='function'?translateLuma(recovered):recovered)){
       notice.className=''
       notice.textContent='主对话已成功回复，连接已恢复。'
     }
@@ -520,9 +528,9 @@
     e.target.value=''
     if(!e.isTrusted||!route||busy||dirty())return
     const impact=initial.mainMode==='chatgpt'?'主对话继续使用 ChatGPT。':'主对话重启后使用此服务，由第三方计费。'
-    if(confirm('使用 '+route.url+' 的 '+route.model+' 替换当前第三方 API 设置？'+impact))request('adopt',route.id)
+    if(lumaConfirm('使用 '+route.url+' 的 '+route.model+' 替换当前第三方 API 设置？'+impact))request('adopt',route.id)
   }
-  $('#provider-adopt').onclick=e=>{if(e.isTrusted&&(initial.mainMode!=='native'||confirm('导入后主对话将使用第三方 API，由服务商计费。继续吗？')))request('adopt')}
+  $('#provider-adopt').onclick=e=>{if(e.isTrusted&&(initial.mainMode!=='native'||lumaConfirm('导入后主对话将使用第三方 API，由服务商计费。继续吗？')))request('adopt')}
   url.oninput=e=>{
     if(!e.isTrusted)return
     dismiss();clearNotice();resetKey()
@@ -563,7 +571,7 @@
   let afterSave=null
   function saveProvider(resume=null){
     if(submit.disabled)return
-    if(initial.mainMode==='native'&&!confirm('保存后主对话将切换至该第三方 API，由服务商计费。继续吗？'))return
+    if(initial.mainMode==='native'&&!lumaConfirm('保存后主对话将切换至该第三方 API，由服务商计费。继续吗？'))return
     afterSave=resume
     request('save')
   }
@@ -719,7 +727,7 @@
     if(b.id==='pick')$('#file').click()
     if(b.id==='original')await choose(null)
     if(b.id==='reset'){
-      if(!confirm('恢复外观、壁纸和工作区默认设置？自选壁纸将移除，账号、模型和 AI 助手设置保留。'))return
+      if(!lumaConfirm('恢复外观、壁纸和工作区默认设置？自选壁纸将移除，账号、模型和 AI 助手设置保留。'))return
       if(opt.custom)await choose(null)
       for(const [k,v] of Object.entries(defaults))if(opt[k]!==v)apply(k,v)
       for(const group of groups)group.open=['layout-help','reading'].includes(group.dataset.group)
@@ -775,6 +783,7 @@
     fallback.append('登录与第三方 API')
     fallback.setAttribute('aria-label','Luma 登录与第三方 API')
   }
+  if(typeof mountLanguage==='function')mountLanguage(host,root,inline,signal)
   tab(setup?'account':'appearance')
   placeEntry()
   return {close:()=>open(false),paletteCSS:css.split('/* Panel layout */')[0],writing:$('#writing'),assistantBar:$('#assistant-bar'),showWriting(){if(!tab('assistant'))return false;open(true);return true},reflect,place(){width.place();placeEntry()}}

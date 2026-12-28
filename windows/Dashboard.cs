@@ -19,6 +19,20 @@ sealed partial class Launcher
         b.ForeColor=SystemInformation.HighContrast?SystemColors.HighlightText:Color.White;
         b.FlatAppearance.MouseOverBackColor=Ink(0x414cc4);
     }
+    readonly List<Action> languageBindings=new();
+    bool english=Localization.English;
+    void BindText(string source,Action<string> set){
+        void Update()=>set(Localization.TextFor(source));
+        languageBindings.Add(Update);Update();
+    }
+    void RefreshLanguage(){
+        var next=Localization.English;
+        if(english==next)return;
+        english=next;
+        foreach(var update in languageBindings)update();
+        if(CanAct)RenderState();
+        _=LoadAccount();
+    }
     void BuildDashboard(){
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
         Font=new Font("Microsoft YaHei UI",9f);ClientSize=new Size(440,466);
@@ -41,33 +55,34 @@ sealed partial class Launcher
         Put(this,new PictureBox{Image=Brand.App.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},24,24,40,40);
         Caption(this,new(),"Codex Luma",75,17,240,32,15,true);
         Caption(this,new(),"v"+typeof(Launcher).Assembly.GetName().Version!.ToString(3),77,48,160,20,9,false,true);
-        Link(more,"•••",370,25,46);more.AccessibleName="更多操作";
+        Link(more,"•••",370,25,46);BindText("更多操作",text=>more.AccessibleName=text);
         card.BackColor=high?BackColor:Ink(dark?0x252832:0xffffff);
         Put(this,card,24,87,392,192);
         Caption(card,dot,"●",17,11,20,32,11);
-        Caption(card,heading,"正在检查 Codex…",39,11,338,32,12,true);
+        Caption(card,heading,Localization.TextFor("正在检查 Codex…"),39,11,338,32,12,true);
         Caption(card,status,"",19,44,355,43,9,false,true);
         Put(card,new Label{BackColor=Ink(dark?0x404452:0xe6e9f0)},20,92,352,1);
         void Row(int y,string name,Label value){
-            Caption(card,new(),name,19,y,98,26,9,false,true);
-            Caption(card,value,"正在读取…",120,y,253,26,9);
-            value.TextAlign=ContentAlignment.MiddleRight;value.AccessibleName=name;
+            var caption=new Label();Caption(card,caption,"",19,y,98,26,9,false,true);
+            BindText(name,text=>caption.Text=value.AccessibleName=text);
+            Caption(card,value,Localization.TextFor("正在读取…"),120,y,253,26,9);
+            value.TextAlign=ContentAlignment.MiddleRight;
         }
         Row(100,"主对话",modeLabel);Row(128,"默认模型",modelLabel);Row(156,"官方账号",accountLabel);
-        start.Text="正在检查…";start.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
+        start.Text=Localization.TextFor("正在检查…");start.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
         PrimaryStyle(start);Put(this,start,24,300,392,50);
-        Caption(this,hint,"启动时自动加载 Luma 增强功能",12,355,416,24,9,false,true);hint.TextAlign=ContentAlignment.MiddleCenter;
-        Link(provider,"账号与模型",78,384,138);Link(settings,"启动设置",226,384,136);
-        var foot=new Label();Caption(this,foot,"关闭窗口后，Luma 将在系统托盘继续运行。",10,432,420,24,8.5f,false,true);foot.TextAlign=ContentAlignment.MiddleCenter;
+        Caption(this,hint,Localization.TextFor("启动时自动加载 Luma 增强功能"),12,355,416,24,9,false,true);hint.TextAlign=ContentAlignment.MiddleCenter;
+        Link(provider,"",78,384,138);BindText("账号与模型",text=>provider.Text=text);Link(settings,"",226,384,136);BindText("启动设置",text=>settings.Text=text);
+        var foot=new Label();BindText("关闭窗口后，Luma 将在系统托盘继续运行。",text=>foot.Text=text);Caption(this,foot,foot.Text,10,432,420,24,8.5f,false,true);foot.TextAlign=ContentAlignment.MiddleCenter;
         AcceptButton=start;start.TabIndex=0;provider.TabIndex=1;settings.TabIndex=2;more.TabIndex=3;
         settings.Click+=(_,_)=>Settings();
-        optionsMenu.Items.Add("运行诊断",null,async (_,_)=>await Diagnostics());
-        var restore=optionsMenu.Items.Add("恢复原界面",null,(_,_)=>Send("restore"));
+        AddMenu(optionsMenu,"运行诊断",async (_,_)=>await Diagnostics());
+        var restore=AddMenu(optionsMenu,"恢复原界面",(_,_)=>Send("restore"));
         optionsMenu.Opening+=(_,_)=>restore.Enabled=CanRestore;
         optionsMenu.Items.Add(new ToolStripSeparator());
-        optionsMenu.Items.Add("检查更新",null,async (_,_)=>await CheckUpdates());
-        optionsMenu.Items.Add("关于与许可",null,(_,_)=>MessageBox.Show(this,$"{Text}\nGPL-3.0-only · 许可全文见程序目录中的 LICENSE。","关于 Codex Luma"));
-        optionsMenu.Items.Add(new ToolStripSeparator());optionsMenu.Items.Add("退出 Luma",null,(_,_)=>Quit());
+        AddMenu(optionsMenu,"检查更新",async (_,_)=>await CheckUpdates());
+        AddMenu(optionsMenu,"关于与许可",(_,_)=>MessageBox.Show(this,string.Format(Localization.TextFor("{0}\nGPL-3.0-only · 许可全文见程序目录中的 LICENSE。"),Text),Localization.TextFor("关于 Codex Luma")));
+        optionsMenu.Items.Add(new ToolStripSeparator());AddMenu(optionsMenu,"退出 Luma",(_,_)=>Quit());
         more.Click+=(_,_)=>optionsMenu.Show(more,new Point(more.Width,more.Height),ToolStripDropDownDirection.BelowLeft);
         FormClosed+=(_,_)=>optionsMenu.Dispose();
     }
@@ -75,7 +90,7 @@ sealed partial class Launcher
     async Task LoadAccount(){
         int request=++profileRequest;
         var profile=await Account.Read();
-        if(request==profileRequest&&!IsDisposed&&!quitting)accountLabel.Text=profile.error?"暂时无法确认":profile.signedIn?("已登录 · "+profile.plan).TrimEnd(' ','·'):"未登录";
+        if(request==profileRequest&&!IsDisposed&&!quitting)accountLabel.Text=profile.error?Localization.TextFor("暂时无法确认"):profile.signedIn?(Localization.TextFor("已登录 · ")+profile.plan).TrimEnd(' ','·'):Localization.TextFor("未登录");
     }
     void RenderState(){
         if(quitting||IsDisposed)return;
@@ -83,21 +98,21 @@ sealed partial class Launcher
             var saved=Provider.Load();var active=managed?Provider.Load(true):null;
             savedRevision=saved?.Id??"";configured=saved?.Official==true||saved?.Ready==true;
             pending=managed&&savedRevision!=(active?.Id??"");
-            modeLabel.Text=saved?.Official==true?"ChatGPT 账号":configured?"第三方 API":"未配置";
-            modelLabel.Text=saved?.Official==true?"由 Codex 管理":saved?.Model is {Length:>0} model?model:"—";
-        }catch{configured=false;pending=false;modeLabel.Text="配置无法读取";modelLabel.Text="—";}
+            modeLabel.Text=saved?.Official==true?Localization.TextFor("ChatGPT 账号"):configured?Localization.TextFor("第三方 API"):Localization.TextFor("未配置");
+            modelLabel.Text=saved?.Official==true?Localization.TextFor("由 Codex 管理"):saved?.Model is {Length:>0} model?model:"—";
+        }catch{configured=false;pending=false;modeLabel.Text=Localization.TextFor("配置无法读取");modelLabel.Text="—";}
         var state=LauncherState.Resolve(phase,configured,managed,pending);
-        primaryAction=state.Action;heading.Text=state.Title;start.Text=state.Button;
+        primaryAction=state.Action;heading.Text=Localization.TextFor(state.Title);start.Text=Localization.TextFor(state.Button);
         dot.ForeColor=SystemInformation.HighContrast?ForeColor:Ink(state.Action switch{LaunchAction.Restart or LaunchAction.Configure=>0xc27d16,LaunchAction.Retry=>0xd94350,_=>0x15966b});
         hint.Text=state.Action switch{
-            LaunchAction.Inspect=>"退出客户端后可重新启动",
-            LaunchAction.Open=>"请从系统托盘的 Codex 图标返回原工作区",LaunchAction.Restart=>"请先保存工作，确认后才会重启",
-            LaunchAction.Configure=>"第三方 API 无需登录 ChatGPT",_=>"启动时自动加载 Luma 增强功能"};
-        status.Text=pending?"下方为已保存的设置，重启后生效。":phase=="ready"&&!configured?"选择第三方 API 或 ChatGPT 账号后启动。":detail;
+            LaunchAction.Inspect=>Localization.TextFor("退出客户端后可重新启动"),
+            LaunchAction.Open=>Localization.TextFor("请从系统托盘的 Codex 图标返回原工作区"),LaunchAction.Restart=>Localization.TextFor("请先保存工作，确认后才会重启"),
+            LaunchAction.Configure=>Localization.TextFor("第三方 API 无需登录 ChatGPT"),_=>Localization.TextFor("启动时自动加载 Luma 增强功能")};
+        status.Text=pending?Localization.TextFor("下方为已保存的设置，重启后生效。"):phase=="ready"&&!configured?Localization.TextFor("选择第三方 API 或 ChatGPT 账号后启动。"):Localization.TextFor(detail);
     }
     void SendInspection(){
         if(worker.HasExited||quitting)return;
-        try{worker.StandardInput.WriteLine("inspect");}catch(IOException){status.Text="增强引擎已断开。";}
+        try{worker.StandardInput.WriteLine("inspect");}catch(IOException){status.Text=Localization.TextFor("增强引擎已断开。");}
     }
     async Task Primary(){
         if(!CanAct)return;
@@ -105,8 +120,8 @@ sealed partial class Launcher
         if(primaryAction==LaunchAction.Inspect){SendInspection();return;}
         if(primaryAction==LaunchAction.Open){
             // Store activation can open a separate ChatGPT sign-in window.
-            MessageBox.Show(this,"请在 Windows 任务栏右下角点击 Codex 客户端图标，返回原工作区。\n\n若未看到图标，请先点击向上箭头（∧）展开系统托盘。请勿选择 Luma 图标。\n\n如果窗口只是最小化，请直接点击任务栏上的 Codex 图标。",
-                "请从系统托盘打开 Codex",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            MessageBox.Show(this,Localization.TextFor("请在 Windows 任务栏右下角点击 Codex 客户端图标，返回原工作区。\n\n若未看到图标，请先点击向上箭头（∧）展开系统托盘。请勿选择 Luma 图标。\n\n如果窗口只是最小化，请直接点击任务栏上的 Codex 图标。"),
+                Localization.TextFor("请从系统托盘打开 Codex"),MessageBoxButtons.OK,MessageBoxIcon.Information);
             return;
         }
         if(primaryAction==LaunchAction.Restart){await RestartDesktop();return;}
@@ -117,7 +132,12 @@ sealed partial class Launcher
             var state=await InspectRunning();RenderState();
             var window=state==null?"查询失败":state.pids.Length==0?"未检测到客户端窗口":state.hidden?"仅检测到隐藏窗口":"检测到可见窗口";
             var count=state==null?"未知":state.windowless.ToString();
-            MessageBox.Show(this,$"桌面入口　{(state==null?"未找到":"已检测到")}\n窗口状态　{window}\n无窗口进程　{count}\n增强引擎　{(worker.HasExited?"已停止":"运行中")}\n保存模式　{modeLabel.Text}\n配置状态　{(pending?"待重启":heading.Text)}\n\n{status.Text}\n\n详细连接检查请在工作区「账号与模型」中运行诊断。","运行诊断");
-        }catch{status.Text="无法检查客户端，请确认商店版已安装。";}
+            string Row(string name,string value)=>Localization.TextFor(name)+"　"+value;
+            MessageBox.Show(this,string.Join("\n",
+                Row("桌面入口",Localization.TextFor(state==null?"未找到":"已检测到")),
+                Row("窗口状态",Localization.TextFor(window)),Row("无窗口进程",Localization.TextFor(count)),Row("增强引擎",Localization.TextFor(worker.HasExited?"已停止":"运行中")),
+                Row("保存模式",modeLabel.Text),Row("配置状态",pending?Localization.TextFor("待重启"):heading.Text),
+                "",status.Text,"",Localization.TextFor("详细连接检查请在工作区「账号与模型」中运行诊断。")),Localization.TextFor("运行诊断"));
+        }catch{status.Text=Localization.TextFor("无法检查客户端，请确认商店版已安装。");}
     }
 }

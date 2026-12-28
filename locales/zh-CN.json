@@ -1,0 +1,21 @@
+{
+  "usage.poolEarly": "按周期均速，预计提前 {time} 耗尽",
+  "usage.early": "预计提前 {time} 耗尽",
+  "usage.poolRemaining": "按周期均速，重置时预计剩余 {percent}",
+  "usage.remaining": "重置时预计剩余 {percent}",
+  "usage.poolShort": "按周期均速，预计在重置前耗尽",
+  "usage.short": "预计在重置前耗尽",
+  "usage.poolEnough": "按周期均速，预计可用到重置",
+  "usage.enough": "预计可用到重置",
+  "usage.empty": "预计已耗尽，请刷新确认",
+  "usage.reset": "{date} 重置",
+  "usage.left": "还剩 {time}",
+  "usage.updated": "{clock} 更新",
+  "usage.synced": "{clock} 同步",
+  "review.history": "查看草稿和{count} 轮上文 · {model}",
+  "review.instructions": "查看草稿和优化指令 · {model}",
+  "route.current": "当前使用 · {route}",
+  "route.next": "重启后使用 · {route}",
+  "assistant.testOptimization": "测试优化模型 {model}，可能计费",
+  "assistant.testSuggestions": "测试建议模型 {model}，可能计费"
+}

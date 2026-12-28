@@ -43,6 +43,8 @@ internal static class LauncherChecks
                 }
             }
             """);
+        Directory.CreateDirectory(Provider.Folder);
+        File.WriteAllText(Path.Combine(Provider.Folder,"language"),"zh-CN");
         using var ui=new Launcher(false);
         try{return ui.VerifyDashboard();}
         finally{if(Directory.Exists(Provider.Folder))Directory.Delete(Provider.Folder,true);}
@@ -70,6 +72,11 @@ sealed partial class Launcher
                 Check(Activation.Arguments("41234")=="--remote-debugging-address=127.0.0.1 --remote-debugging-port=41234","cold launch keeps loopback port");
                 Check(Activation.Arguments("")==null&&Activation.Arguments("codex://threads/new")==null,"no empty or arbitrary activation");
                 await Until(()=>CanAct&&accountLabel.Text.Contains("Pro"));
+                var languagePath=Path.Combine(Provider.Folder,"language");
+                File.WriteAllText(languagePath,"en");RefreshLanguage();
+                Check(start.Text=="Set up and start"&&settings.Text=="Startup settings","English dashboard");
+                Check(tray.ContextMenuStrip!.Items[0].Text=="Open Luma","English tray");
+                File.WriteAllText(languagePath,"zh-CN");RefreshLanguage();
                 Check(start.Text=="配置并启动"&&AcceptButton==start,"first run");
                 var fixture=new Provider(Guid.NewGuid().ToString("N"),"https://example.invalid/v1","dummy","demo-model");
                 Check(fixture.TrySave(""),"saved connection");RenderState();

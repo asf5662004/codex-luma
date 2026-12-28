@@ -2,6 +2,7 @@
 function attachThreadWidth(opt,save,signal){
   const root=document.documentElement
   const button=document.createElement('button')
+  if(typeof watchLanguage==='function')watchLanguage(button,signal)
   button.type='button'
   button.id='cp-thread-width'
   button.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5v14M22 5v14"/><path/></svg>'

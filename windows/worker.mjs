@@ -262,6 +262,14 @@ try{
   inspectDesktop()
   for await(const command of commands){
     if(closing)break
+    if(/^language:[a-zA-Z0-9-]+$/.test(command)){
+      process.env.LUMA_UI_LANGUAGE=command.slice(9)
+      if(session&&!session.closed){
+        const {languageRequest}=await import('./theme/language.mjs')
+        await languageRequest(session,'refresh')
+      }
+      continue
+    }
     if(command==='inspect'){if(!child)inspectDesktop();continue}
     if(command==='refresh-account'){void session?.refreshProfile?.();continue}
     const request=/^start:([a-f0-9]{32})$/.exec(command)

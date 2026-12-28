@@ -9,6 +9,7 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" dist/Enhanced.ico
 clang -fobjc-arc -framework Cocoa launcher/main.m -o "$bundle/Contents/MacOS/CodexLuma"
 clang -fobjc-arc -framework Cocoa launcher/icon.m -o dist/icon
 (cd dist && ./icon && iconutil -c icns Enhanced.iconset -o "$bundle/Contents/Resources/Enhanced.icns")
+cp locales/en.json "$bundle/Contents/Resources/"
 cp launcher/Info.plist "$bundle/Contents/Info.plist"
 plutil -insert LumaSourcePath -string "$root" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$("$node_bin" -p 'require("./package.json").version')" "$bundle/Contents/Info.plist"

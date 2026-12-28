@@ -23,10 +23,10 @@ internal static class Panel
         try {
             using var json=JsonDocument.Parse(input.ReadLine()??"");
             result=Handle(json.RootElement).GetAwaiter().GetResult();
-        } catch(HttpRequestException ex){result=new {error=ex.StatusCode is {} code?$"第三方服务请求失败（HTTP {(int)code}）。":"网络或证书错误，请检查服务地址。"};}
-        catch(TaskCanceledException){result=new {error="第三方服务请求超时。"};}
-        catch(FormatException){result=new {error="请检查 HTTPS 地址和密钥，更换地址后须重新输入密钥。"};}
-        catch{result=new {error="无法读取连接或服务响应，请检查配置与 Responses 接口。"};}
+        } catch(HttpRequestException ex){result=new {error=ex.StatusCode is {} code?string.Format(Localization.TextFor("第三方服务请求失败（HTTP {0}）。"),(int)code):Localization.TextFor("网络或证书错误，请检查服务地址。")};}
+        catch(TaskCanceledException){result=new {error=Localization.TextFor("第三方服务请求超时。")};}
+        catch(FormatException){result=new {error=Localization.TextFor("请检查 HTTPS 地址和密钥，更换地址后须重新输入密钥。")};}
+        catch{result=new {error=Localization.TextFor("无法读取连接或服务响应，请检查配置与 Responses 接口。")};}
         output.WriteLine(JsonSerializer.Serialize(result));return 0;
     }
     internal static async Task<object> Handle(JsonElement request)
@@ -56,7 +56,7 @@ internal static class Panel
                 var grant=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(saved.Id+"\n"+target.AbsoluteUri)));
                 if(!File.Exists(file)||File.ReadAllText(file)!=grant){
                     if(!request.TryGetProperty("confirm",out var allow)||allow.ValueKind!=JsonValueKind.True)return new {code="confirm"};
-                    if(!Account.Confirm($"允许将 {origin} 的 API Key 用于以下额度服务？\n{target.AbsoluteUri}\n仅在你信任该服务时允许。"))return new {code="cancelled"};
+                    if(!Account.Confirm(string.Format(Localization.TextFor("允许将 {0} 的 API Key 用于以下额度服务？\n{1}\n仅在你信任该服务时允许。"),origin,target.AbsoluteUri)))return new {code="cancelled"};
                     File.WriteAllText(file,grant);
                 }
             }
@@ -76,30 +76,30 @@ internal static class Panel
             using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());
             return new {data=body.RootElement.Clone()};
         }
-        if(Field("version")!=saved.Id)return new {error="配置已变化，请恢复原界面并重新启用增强后重试。"};
+        if(Field("version")!=saved.Id)return new {error=Localization.TextFor("配置已变化，请恢复原界面并重新启用增强后重试。")};
         if(kind is "copy" or "reveal"){
             var secret=Field("key");
             if(secret==""&&saved.Ready&&Provider.Endpoint(Field("url"))==saved.Url)secret=saved.Key;
-            if(secret==""||!Account.Confirm(kind=="copy"?"将密钥复制到 Windows 剪贴板？请注意剪贴板历史和同步。":"在当前面板显示密钥？请确认无人旁观或录屏。"))return new {notice="已取消。"};
-            if(kind=="copy"){Clipboard.SetText(secret);return new {notice="已复制密钥。"};}
+            if(secret==""||!Account.Confirm(kind=="copy"?Localization.TextFor("将密钥复制到 Windows 剪贴板？请注意剪贴板历史和同步。"):Localization.TextFor("在当前面板显示密钥？请确认无人旁观或录屏。")))return new {notice=Localization.TextFor("已取消。")};
+            if(kind=="copy"){Clipboard.SetText(secret);return new {notice=Localization.TextFor("已复制密钥。")};}
             return new {revealed=secret};
         }
         if(kind is "login" or "logout"){
-            if(!Account.Confirm(kind=="login"?"在这台电脑上发起官方设备码登录？不会更改第三方 API。":"退出本机 Codex 的 ChatGPT 账号？第三方 API 会保留。"))return new {notice="已取消。"};
+            if(!Account.Confirm(kind=="login"?Localization.TextFor("在这台电脑上发起官方设备码登录？不会更改第三方 API。"):Localization.TextFor("退出本机 Codex 的 ChatGPT 账号？第三方 API 会保留。")))return new {notice=Localization.TextFor("已取消。")};
             var profile=kind=="login"?Account.Login():await Account.Read("logout").ConfigureAwait(false);
-            if(profile.error||profile.signedIn!=(kind=="login"))return new {error="授权已取消或未完成，请检查官方客户端。"};
-            return new {state=State(saved),profile,restart=kind=="login"&&AskRestart,notice=kind=="login"?"已登录，主对话模式保持不变。重启客户端可同步账号。":"已退出登录。模式未更改，请选择第三方 API 或重新登录后启动。"};
+            if(profile.error||profile.signedIn!=(kind=="login"))return new {error=Localization.TextFor("授权已取消或未完成，请检查官方客户端。")};
+            return new {state=State(saved),profile,restart=kind=="login"&&AskRestart,notice=kind=="login"?Localization.TextFor("已登录，主对话模式保持不变。重启客户端可同步账号。"):Localization.TextFor("已退出登录。模式未更改，请选择第三方 API 或重新登录后启动。")};
         }
         if(kind is "chatgpt" or "proxy"){
-            if(kind=="chatgpt"&&!(await Account.Read()).signedIn)return new {error="请先完成 ChatGPT 设备码登录。"};
-            if(kind=="proxy"&&!saved.Ready)return new {error="请先保存第三方 API。"};
+            if(kind=="chatgpt"&&!(await Account.Read()).signedIn)return new {error=Localization.TextFor("请先完成 ChatGPT 设备码登录。")};
+            if(kind=="proxy"&&!saved.Ready)return new {error=Localization.TextFor("请先保存第三方 API。")};
             var next=saved with {Id=Guid.NewGuid().ToString("N"),Official=kind=="chatgpt"};
-            if(!next.TrySave(saved.Id))return new {error="配置已变化，未覆盖。"};
-            return new {state=State(next),restart=true,notice="已保存主对话模式，重启桌面客户端后生效。"};
+            if(!next.TrySave(saved.Id))return new {error=Localization.TextFor("配置已变化，未覆盖。")};
+            return new {state=State(next),restart=true,notice=Localization.TextFor("已保存主对话模式，重启桌面客户端后生效。")};
         }
         var model=Field("model");
         if(kind=="diagnoseTest"){
-            if(!saved.Ready||saved.Official)return new {error="主对话未使用第三方 API。"};
+            if(!saved.Ready||saved.Official)return new {error=Localization.TextFor("主对话未使用第三方 API。")};
             kind="test";model=saved.Model;
         }
         var url=saved.Url;var key=saved.Key;
@@ -107,30 +107,30 @@ internal static class Panel
             url=Provider.Endpoint(Field("url"));key=Field("key");
             if(key==""&&url==saved.Url)key=saved.Key;
             if(kind=="save"&&saved.Ready&&url==saved.Url&&key==saved.Key&&model==saved.Model)
-                return new {state=State(saved),saved=true,unchanged=true,restart=false,notice="配置未变化，无需重启。"};
+                return new {state=State(saved),saved=true,unchanged=true,restart=false,notice=Localization.TextFor("配置未变化，无需重启。")};
             var ids=await Provider.Models(url,key);
-            if(ids.Length==0)return new {error="服务没有返回可用模型。"};
+            if(ids.Length==0)return new {error=Localization.TextFor("服务没有返回可用模型。")};
             if(kind=="list")return new {ids};
-            if(!ids.Contains(model))return new {error="请刷新列表并重新选择模型。"};
+            if(!ids.Contains(model))return new {error=Localization.TextFor("请刷新列表并重新选择模型。")};
             if(kind=="save"){
                 var next=new Provider(Guid.NewGuid().ToString("N"),url,key,model,ids,saved.Official);
-                if(!next.TrySave(saved.Id))return new {error="配置已变化，未覆盖新设置。请重新启用增强。"};
-                return new {state=State(next),saved=true,restart=!saved.Official,notice=saved.Official?"已保存辅助服务。主对话继续使用 ChatGPT。":"已保存。AI 助手已更新，主对话请完全退出桌面应用后通过 Luma 重新启动。"};
+                if(!next.TrySave(saved.Id))return new {error=Localization.TextFor("配置已变化，未覆盖新设置。请重新启用增强。")};
+                return new {state=State(next),saved=true,restart=!saved.Official,notice=saved.Official?Localization.TextFor("已保存辅助服务。主对话继续使用 ChatGPT。"):Localization.TextFor("已保存。AI 助手已更新，主对话请完全退出桌面应用后通过 Luma 重新启动。")};
             }
         } else if(kind is not ("test" or "optimize")||saved.Id==""||!saved.ModelsAvailable.Contains(model)){
-            return new {error="请先保存第三方 API 并选择有效模型。"};
+            return new {error=Localization.TextFor("请先保存第三方 API 并选择有效模型。")};
         }
         var test=kind is "probe" or "test";
         var input=test?"OK":Field("text");
         var instructions=test?"Reply OK.":Field("template");
-        if(string.IsNullOrWhiteSpace(input)||input.Length>32000||string.IsNullOrWhiteSpace(instructions)||instructions.Length>8000)return new {error="请检查输入或模板长度。"};
+        if(string.IsNullOrWhiteSpace(input)||input.Length>32000||string.IsNullOrWhiteSpace(instructions)||instructions.Length>8000)return new {error=Localization.TextFor("请检查输入或模板长度。")};
         using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(42),MaxResponseContentBufferSize=4194304};
         http.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",key);
         using var response=await http.PostAsJsonAsync(Provider.Endpoint(url)+"/responses",new {model,input,instructions,store=false});
         response.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
         var text=Output(doc.RootElement);
-        if(kind=="probe")return new {notice="连接测试通过。"};
+        if(kind=="probe")return new {notice=Localization.TextFor("连接测试通过。")};
         if(test)return new {tested=true};
         return new {text};
     }

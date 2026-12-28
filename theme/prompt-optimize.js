@@ -206,8 +206,10 @@ function mountWriting(panel,parentSignal){
     <div id="optimization-settings"><label>优化方式<select id="optimizer"><option value="enhance" title="Prompt Enhancement">增强优化</option><option value="legacy">Luma 原有模板</option></select></label>
     <label>优化模型<select id="model" disabled><option>等待读取模型</option></select></label>
     <p id="model-source"></p>
-    <div id="context-setting"><label>附带上下文<select id="context-turns" aria-describedby="context-note"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select></label>
-      ${panelHelp('context-note','附带上下文','最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。')}</div>
+    <div id="context-setting" class="help-select">
+      <div class="context-caption"><label for="context-turns">附带上下文</label>${panelHelp('context-note','附带上下文','最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。')}</div>
+      <select id="context-turns" aria-describedby="context-note"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select>
+    </div>
     <div class="help-switch"><label for="quick">快捷替换</label>${panelHelp('quick-note','快捷替换','跳过常规预览，直接替换草稿。关键限制变化时仍需预览。')}<input type="checkbox" role="switch" id="quick" aria-describedby="quick-note"></div>
     <div id="legacy-templates"><div class="title"><h3 id="templates">优化模板</h3><button class="link" id="reset-mode">重置模板</button><button class="link" id="remove-mode">删除模板</button></div>
     <label>优化模式<select id="modes"></select></label>
@@ -238,7 +240,7 @@ function mountWriting(panel,parentSignal){
       '当前由 ChatGPT 提供官方预测。旧会话可能仍使用第三方 API，请在新会话中测试。'
     const regular=proxy?mainMode!=='chatgpt':runningMode==='chatgpt'&&signedIn&&!error
     state.hidden=regular
-    if(state.textContent!==message){state.textContent=message;$('#prediction-mode-note').textContent=regular?message:''}
+    if(state.textContent!==(typeof translateLuma==='function'?translateLuma(message):message)){state.textContent=message;$('#prediction-mode-note').textContent=regular?message:''}
   }
   $('#prediction-account').onclick=()=>{
     const root=page.getRootNode()
@@ -276,6 +278,7 @@ function mountWriting(panel,parentSignal){
   const entry=document.createElement('span')
   entry.id='luma-optimize'
   const icon=entry.attachShadow({mode:'open'})
+  if(typeof watchLanguage==='function'){watchLanguage(root,signal);watchLanguage(icon,signal)}
   icon.innerHTML=`<style>
     ${panel.paletteCSS||''}
     :host{display:inline-flex;flex:none;align-items:center;margin-inline:2px;color:inherit;pointer-events:auto;-webkit-app-region:no-drag}
@@ -394,7 +397,7 @@ function mountWriting(panel,parentSignal){
       const details=document.createElement('details'),summary=document.createElement('summary')
       summary.textContent=title;details.append(summary,content);body.append(details);return summary
     }
-    input.id='review-project';input.setAttribute('aria-label','项目背景');input.rows=6;input.maxLength=2400;input.value=project
+    input.id='review-project';input.setAttribute('aria-label','项目背景');input.rows=6;input.maxLength=2400;input.value=project.replace(/^(项目名：已隐藏$|项目名：|项目说明：|技术栈：|Git 独立工作树|Git 工作区|AGENTS\.md 规则摘录：)/gm,label=>translateLuma(label))
     const caption=section('项目背景',input)
     const include=document.createElement('input'),toggle=document.createElement('label')
     include.type='checkbox';include.checked=!!project;toggle.append(include,'附带项目背景')
@@ -452,11 +455,12 @@ function mountWriting(panel,parentSignal){
   let dispatch
   document.addEventListener('visibilitychange',refresh,{signal})
   page.connectAssistant=send=>{const first=!dispatch;dispatch=send;if(first)refresh()}
+  window.addEventListener('luma-language',testState,{signal})
   function testState(){
     testButton.textContent=pending?.kind==='test'?'测试中…':'测试连接'
     const target=testTarget()
     testButton.disabled=!!pending||!target
-    testButton.title=target?'测试'+(target.model===models.value?'优化':'建议')+'模型 '+target.model+'，可能计费':'请先选择模型'
+    testButton.title=target?formatMessage(target.model===models.value?'assistant.testOptimization':'assistant.testSuggestions',{model:target.model}):'请先选择模型'
   }
   function cancel(){
     if(!pending)return
@@ -644,7 +648,7 @@ function mountWriting(panel,parentSignal){
     for(const el of [$('#remove-mode'),$('#reset-mode')])el.hidden=el.disabled
   }
   modes.onchange=()=>{
-    if(modified()&&!confirm('切换模式将放弃未保存的模板修改。继续吗？')){modes.selectedIndex=mode;return}
+    if(modified()&&!lumaConfirm('切换模式将放弃未保存的模板修改。继续吗？')){modes.selectedIndex=mode;return}
     mode=modes.selectedIndex;showMode();changed()
   }
   for(const action of ['reset-mode','edit-mode','new-mode','remove-mode'])$('#'+action).onclick=()=>{
@@ -655,10 +659,10 @@ function mountWriting(panel,parentSignal){
     const next=structuredClone(prefs)
     let selected=mode
     if(action==='reset-mode'){
-      if(!confirm('恢复这个模式的默认模板？'))return
+      if(!lumaConfirm('恢复这个模式的默认模板？'))return
       next.modes[mode]=[...writingModes[mode]]
     }else if(action==='remove-mode'){
-      if(!confirm('删除模板「'+prefs.modes[mode][0]+'」及其修改？'))return
+      if(!lumaConfirm('删除模板「'+prefs.modes[mode][0]+'」及其修改？'))return
       next.modes.splice(mode,1);selected=0
       if(next.mode===mode)next.mode=0;else if(next.mode>mode)next.mode--
     }else if(!text)return $('#template').focus()
@@ -698,7 +702,7 @@ function mountWriting(panel,parentSignal){
     positionIcon(box)
     run.setAttribute('aria-disabled',String(composing||(!pending?.draft&&!editor.textContent.trim())))
     const label=pending?.draft?'取消优化':undo?'还原原文':'优化提示词'
-    if(run.getAttribute('aria-label')!==label){
+    if(run.getAttribute('aria-label')!==(typeof translateLuma==='function'?translateLuma(label):label)){
       run.setAttribute('aria-label',label)
       run.title=label+' · 右键打开优化设置'
       run.querySelector('path').setAttribute('d',symbols[label])

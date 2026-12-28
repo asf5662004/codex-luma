@@ -1,4 +1,5 @@
 // Codex Luma integration, 2026-12-15. GPL-3.0-only.
+import {languageRequest,preference,systemLanguage} from './language.mjs'
 import {sendCalendar} from './reset-calendar.mjs'
 import {installed} from '../paths.mjs'
 import {readFileSync} from 'node:fs'
@@ -26,6 +27,7 @@ export async function ensureVisual(connection){
     window[pending]=true
     try {
       ${removeVisual};
+      const lumaLanguage=${JSON.stringify({mode:preference(),system:await systemLanguage()})}
       const lumaDevelopment=${!installed}
       await (${payload});
       const result=${status}
@@ -62,6 +64,7 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
   const assistant=assistantService()
   connection.onBinding=event=>{
     if(event.name!==name)return
+    if(typeof event.payload==='string'&&event.payload.startsWith(token+'/language/'))return languageRequest(connection,event.payload.slice(token.length+10))
     if(typeof event.payload==='string'&&event.payload.length<8192&&event.payload.startsWith(token+'/quota/')){
       try{return sendQuota(connection,JSON.parse(event.payload.slice(token.length+7)))}catch{return}
     }
@@ -126,6 +129,7 @@ export function showUpgrade(connection,message,busy,update=null){
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
     if(typeof request==='function')root.querySelector('#reset-calendar')?.connectQuota?.(form=>request(token+'/quota/'+JSON.stringify(form)))
     if(typeof request==='function')root.querySelector('#reset-calendar')?.connect?.(id=>request(token+'/calendar/'+id))
+    if(typeof request==='function')root.host?.connectLanguage?.(value=>request(token+'/language/'+value))
     const writing=root.querySelector('#writing')
     if(typeof request==='function')writing?.connectAssistant?.(form=>request(token+'/assistant/'+JSON.stringify(form)))
     const checkBtn=root.querySelector('#check-update')

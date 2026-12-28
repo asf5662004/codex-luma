@@ -22,7 +22,7 @@ mkdir -p "$contents"/{MacOS,Frameworks} "$engine/theme" dist/standalone/Enhanced
 node theme/rebuild.mjs
 cp trial.mjs session.mjs paths.mjs control.mjs connection.mjs runtime.mjs reader.js verify.js package.json LICENSE "$engine/"
 cp launcher/installed-upgrade.mjs "$engine/upgrade.mjs"
-cp theme/{visual.js,bridge.mjs,reset-calendar.mjs,quota-service.mjs,usage.mjs,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md} "$engine/theme/"
+cp theme/{visual.js,bridge.mjs,language.mjs,reset-calendar.mjs,quota-service.mjs,usage.mjs,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md} "$engine/theme/"
 mkdir -p "$engine/scripts"
 cp scripts/{assistant-model.mjs,project-context.mjs,activity.mjs,launcher-account.mjs,dev-route.mjs,diagnostics.mjs,quota-guard.mjs,update-check.mjs,model-sort.mjs,providers.mjs,route-migration.mjs,route-profiles.mjs,provider-settings.mjs,skydive.mjs,voice-relay.mjs,managed-codex,dev-login.command,dev-logout.command} "$engine/scripts/"
 cp -R scripts/toml "$engine/scripts/"
@@ -33,7 +33,9 @@ clang -fobjc-arc -framework Cocoa launcher/icon.m -o dist/standalone/icon
 (cd dist/standalone && ./icon && iconutil -c icns Enhanced.iconset -o 'Codex Luma.app/Contents/Resources/Enhanced.icns')
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -DSTANDALONE -fobjc-arc -framework Cocoa -Fdist/sparkle -framework Sparkle -Wl,-rpath,@executable_path/../Frameworks -framework ServiceManagement launcher/{main,update,settings}.m -o "$contents/MacOS/CodexLuma"
 helper="$contents/Library/LoginItems/Luma Helper.app"
-mkdir -p "$helper/Contents/MacOS"
+mkdir -p "$helper/Contents/MacOS" "$helper/Contents/Resources"
+cp locales/en.json "$contents/Resources/"
+cp locales/en.json "$helper/Contents/Resources/"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -framework Cocoa launcher/helper.m -o "$helper/Contents/MacOS/LumaHelper"
 hp="$helper/Contents/Info.plist"
 cp launcher/Info.plist "$hp"

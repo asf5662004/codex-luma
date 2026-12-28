@@ -11,13 +11,14 @@
   "scripts": {
     "build": "node theme/rebuild.mjs",
     "test:mdss": "node mdss/verify.mjs",
+    "test:layout": "node mdss/visual.mjs --layout",
     "test:visual": "node mdss/visual.mjs",
     "capture:mdss": "node mdss/visual.mjs --capture",
-    "test": "npm run test:mdss && node theme/rebuild.mjs && node --check theme/visual.js && node vendor-test.mjs && node --test tests/*.test.mjs && node mdss/visual.mjs --if-supported",
+    "test": "npm run test:mdss && node theme/rebuild.mjs && node --check theme/visual.js && node vendor-test.mjs && node --test tests/*.test.mjs && node mdss/visual.mjs --layout --if-supported && node mdss/visual.mjs --if-supported",
     "build:app": "zsh scripts/build-app.zsh",
     "build:standalone": "zsh scripts/standalone.zsh",
     "build:dmg": "zsh scripts/package.zsh test",
-    "build:release": "zsh scripts/package.zsh release",
+    "build:release": "npm run test:mdss && npm run test:layout && npm run test:visual && zsh scripts/package.zsh release",
     "verify:release": "zsh scripts/verify.zsh"
   }
 }

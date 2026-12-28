@@ -20,13 +20,13 @@ input:is([type=url],[type=password],[type=text]),select,textarea{width:100%;curs
 select{cursor:pointer;text-overflow:ellipsis}
 /* Share the select's grid cell so the chevron follows its center even with stacked labels. */
 @media(forced-colors:none){
-  label>select{appearance:none;padding-inline:12px 36px}
-  label>select,label:has(>select)::after{grid-area:1/2}
-  label:has(>select)::after{
+  :is(label,.help-select)>select{appearance:none;padding-inline:12px 36px}
+  :is(label,.help-select)>select,:is(label,.help-select):has(>select)::after{grid-area:1/2}
+  :is(label,.help-select):has(>select)::after{
     content:"";pointer-events:none;place-self:center end;margin-right:12px;width:10px;height:6px;
     background:var(--muted);mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.9 5 5.1 9.2.9' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat
   }
-  @container(max-width:377px){label>select,label:has(>select)::after{grid-area:2/1}}
+  @container(max-width:377px){:is(label,.help-select)>select,:is(label,.help-select):has(>select)::after{grid-area:2/1}}
 }
 textarea{display:block;min-height:98px;padding-block:8px;resize:vertical}
 ::placeholder{color:var(--muted)}
@@ -85,7 +85,7 @@ p,#provider-info,footer,#upgrade-status{color:var(--muted);font-size:12px;line-h
 .note,#mode-confirm{padding:10px 12px;background:var(--subtle);border-radius:8px;margin-top:8px}
 label,.width-row,.provider-row{min-height:40px}
 label:has([role=switch])+label:has([role=switch]){border-top:1px solid var(--line)}
-label:has(select),#provider-fields>label,#key-row{display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center;gap:12px;min-height:34px;margin:8px 0}
+:is(label,.help-select):has(select),#provider-fields>label,#key-row{display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center;gap:12px;min-height:34px;margin:8px 0}
 #key-row label{min-height:0}
 input[type=checkbox]{appearance:none;flex:none;width:32px;height:20px;background:var(--control);border-radius:20px;position:relative;transition:background .14s;margin:0}
 input[type=checkbox]::before{content:"";position:absolute;width:16px;height:16px;border-radius:50%;top:2px;left:2px;background:var(--surface);transition:transform .14s}
@@ -128,7 +128,7 @@ a{color:var(--accent)}
   header,footer,#content,#credits{padding-inline:16px}
   header{gap:4px}
   nav{margin-inline:16px}
-  label:has(select),#provider-fields>label,#key-row{grid-template-columns:1fr;gap:4px}
+  :is(label,.help-select):has(select),#provider-fields>label,#key-row{grid-template-columns:1fr;gap:4px}
   #palette{display:grid;grid-template-columns:1fr 1fr}
   #main-modes button,.actions button{padding-inline:4px}
 }
@@ -273,9 +273,10 @@ a{color:var(--accent)}
 .help-heading h3{margin:0}
 .help-switch>label{cursor:pointer}
 .help-switch>input,#prediction-account{margin-left:auto}
-#context-setting{position:relative}
-#context-setting .panel-info{position:absolute;left:5em;top:5px}
-@container(max-width:377px){#context-setting .panel-info{top:-2px}}
+/* Keep the icon in the caption flow. The select and chevron share the usual grid. */
+.context-caption{display:flex;align-items:center;width:max-content}
+.context-caption label{min-height:0}
+.context-caption .panel-info{margin-block:-2px}
 .panel-info{display:grid;place-items:center;flex:none;padding:0;width:24px;min-height:24px;border:0;border-radius:50%;color:var(--muted);background:none}
 .panel-info:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--accent);background:var(--subtle)}
 .panel-tip:not(:popover-open){display:none!important}
@@ -308,4 +309,29 @@ footer #reset{color:var(--danger)}
   footer a{display:none}
   .config-bar{padding-block:6px}
   article>:is(h3,.title,.section):not(:first-child){padding-top:10px;margin-top:10px}
+}
+/* Keep the language picker discoverable in either language. */
+#language-row{grid-template-columns:max-content minmax(0,1fr);margin:0 0 8px}
+#drawer[lang=en] nav{flex-wrap:wrap;row-gap:3px}
+#drawer[lang=en] #route-badge{white-space:normal;line-height:15px}
+#drawer[lang=en] .config-actions button{white-space:normal;line-height:17px}
+#drawer[lang=en] :is(.title,.credits-head,.rc-row,.provider-row){flex-wrap:wrap}
+#drawer[lang=en] #writing .title:has(#prediction-account){row-gap:6px}
+#drawer[lang=en] #palette{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#drawer[lang=en] :is(label,button,h3,summary){overflow-wrap:anywhere}
+#drawer[lang=en] :is(label,.help-select):has(select):not(#language-row){grid-template-columns:110px minmax(0,1fr)}
+@container(min-width:441px){
+  #drawer[lang=en] .help-select:has(select):not(#language-row){grid-template-columns:minmax(118px,max-content) minmax(0,1fr);column-gap:4px}
+}
+@container(max-width:440px){
+  #drawer[lang=en] :is(label,.help-select):has(select):not(#language-row){grid-template-columns:1fr;gap:4px}
+  #drawer[lang=en] :is(label,.help-select):not(#language-row)>select,#drawer[lang=en] :is(label,.help-select):not(#language-row):has(>select)::after{grid-area:2/1}
+  #drawer[lang=en] .config-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #drawer[lang=en] .config-actions button:first-child{grid-column:1/-1}
+  #drawer[lang=en] footer{flex-wrap:wrap}
+}
+@container(max-width:377px){
+  #language-row{grid-template-columns:1fr;gap:4px}
+  #drawer[lang=en] nav button{padding-inline:5px}
+  #drawer[lang=en] #main-modes{grid-template-columns:1fr}
 }

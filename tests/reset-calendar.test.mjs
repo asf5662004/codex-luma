@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
@@ -76,6 +77,7 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
     const read=f=>readFileSync('theme/'+f,'utf8')
     writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
       ${read('panel-help.js')}
+    ${languageScript()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
       const root=document.querySelector('#dock').attachShadow({mode:'open'})
@@ -141,6 +143,7 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
     const file=join(dir,'quota.html'),read=f=>readFileSync('theme/'+f,'utf8')
     writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
       ${read('panel-help.js')}
+    ${languageScript()}
     ${read('quota-view.js')}
       ${read('reset-calendar.js')}
       const root=document.querySelector('#dock').attachShadow({mode:'open'})

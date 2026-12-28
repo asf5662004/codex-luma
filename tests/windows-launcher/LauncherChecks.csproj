@@ -11,4 +11,5 @@
     <Compile Include="../../windows/*.cs" />
     <EmbeddedResource Include="../../windows/*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../../locales/en.json" LogicalName="Luma.en.json" /></ItemGroup>
 </Project>

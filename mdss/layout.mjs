@@ -1,0 +1,70 @@
+// Serialized into the isolated panel fixture. Measure rendered boxes after each language change.
+export async function checkLayout(root,scene){
+  const q=s=>root.querySelector(s),drawer=q('#drawer'),errors=new Set()
+  const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'
+  const name=el=>el.id||el.className||el.innerText?.slice(0,20)||el.tagName
+  for(const mode of ['zh-CN','en','expanded']){
+    if(mode==='expanded'){
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      if(!q('.q-outlook').textContent.includes('按周期均速，预计提前 5 天 7 小时 耗尽'))throw Error('切回中文后预测错误')
+      // Expand the resources before rendering so live messages and rerenders are stressed too.
+      for(const dictionary of [lumaStrings,englishTabs])for(const [key,value] of Object.entries(dictionary)){
+        dictionary[key]=value.replace(/\{[^}]+\}|[a-z]+/gi,w=>w.startsWith('{')?w:w+w.slice(0,Math.round(w.length*.4)))
+      }
+    }
+    root.host.applyLanguage({mode:mode==='zh-CN'?mode:'en',system:'zh-CN'})
+    await Promise.resolve()
+    if(mode==='en'){
+      const page=q('#reset-calendar')
+      let pending
+      page.connectQuota(({id})=>{pending=id})
+      q('#quota-refresh').click();await Promise.resolve()
+      if(!pending||!q('#quota-refresh').disabled||/[一-鿿]/.test(q('#quota-status').textContent))throw Error('查询中状态异常')
+      page.receiveQuota(pending,{error:'查询超时，请重试。',code:'timeout'});await Promise.resolve()
+      if(q('#quota-refresh').disabled||!q('#quota-status').textContent.includes('timed out')||/[一-鿿]/.test(q('#quota-status').textContent))throw Error('重试状态 '+q('#quota-status').textContent)
+      page.connectQuota(scene.quotaReply)
+      q('#quota-refresh').click();await Promise.resolve()
+      if(!q('.q-outlook')||q('#quota-status').textContent)throw Error('重试后预测未恢复')
+      // Include collapsed sections, help text and accessibility labels in this synthetic fixture.
+      for(const el of drawer.querySelectorAll('*')){
+        if(el.closest('pre,[translate=no]'))continue
+        const values=[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.data)
+        for(const attr of languageAttributes)values.push(el.getAttribute(attr))
+        for(const value of values)if(/[一-鿿]/.test(value))errors.add((el.id||el.tagName)+' '+value.trim().slice(0,85))
+      }
+    }
+    for(const width of [320,360,380,406,560]){
+      drawer.style.width=width+'px'
+      for(const tab of root.querySelectorAll('nav button')){
+        tab.click();await Promise.resolve()
+        const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
+        if(tab.dataset.tab==='calendar')q('.q-details').open=true
+        if(mode==='expanded'&&tab.dataset.tab==='calendar'&&q('.q-outlook').textContent.includes('before reset'))fail('未加长预测文案')
+        if(drawer.offsetWidth!==width)fail('width '+width)
+        if(mode==='en'){
+          const text=drawer.innerText.replace('界面语言 / Language','').replaceAll('简体中文','')
+          const leak=text.match(/.{0,12}[一-鿿].{0,18}/)
+          if(leak)fail('漏译 '+leak[0])
+          if(tab.dataset.tab==='calendar'&&!q('.q-outlook').textContent.includes('5d 7h before reset'))fail(q('.q-outlook').textContent)
+        }
+        for(const el of drawer.querySelectorAll('header,nav,footer,#content,button,label,summary,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
+          if(!visible(el)||!el.clientWidth)continue
+          if(el.matches('select')&&el.selectedOptions.length){
+            const ctx=document.createElement('canvas').getContext('2d'),style=getComputedStyle(el)
+            ctx.font=style.font
+            if(ctx.measureText(el.selectedOptions[0].text).width>el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)+1)fail('下拉框裁切 '+name(el))
+          }
+          if(el.scrollWidth>el.clientWidth+1)fail('横向溢出 '+name(el))
+          if(getComputedStyle(el).overflowY!=='visible'&&getComputedStyle(el).overflowY!=='auto'&&el.scrollHeight>el.clientHeight+1)fail('纵向溢出 '+name(el))
+          const children=[...el.children].filter(c=>visible(c)&&getComputedStyle(c).position!=='absolute')
+          for(const [i,a] of children.entries())for(const b of children.slice(i+1)){
+            const x=a.getBoundingClientRect(),y=b.getBoundingClientRect()
+            if(Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)fail('重叠 '+name(a)+' / '+name(b))
+          }
+        }
+      }
+    }
+  }
+  if(Math.abs(devicePixelRatio-scene.scale)>.01)throw Error('设备缩放未生效 '+devicePixelRatio)
+  if(errors.size)throw Error([...errors].join(' | ').replace(/\s+/g,' '))
+}

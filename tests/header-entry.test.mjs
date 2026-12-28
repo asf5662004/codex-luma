@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
@@ -25,6 +26,8 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     ${['composer','predictions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
+    const lumaLanguage={mode:'zh-CN',system:'zh-CN'}
+    ${languageScript()}
     const mount=${read('panel.js')}
     ;(async()=>{
       const $=s=>document.querySelector(s),check=(v,name)=>{if(!v)throw Error(name)}
@@ -97,6 +100,79 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(prediction.textContent.includes('旧会话')&&!prediction.textContent.includes('已开启'),'账号模式不承诺官方预测可用')
       accountForm.renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
       Object.assign(drawer.style,{top:'0',bottom:'auto',height:'820px'})
+      el('#startup-group').hidden=false
+      function checkHelp(page){
+        const bounds=page.getBoundingClientRect()
+        for(const button of page.querySelectorAll('.panel-info')){
+          if(!button.getClientRects().length)continue
+          const id=button.getAttribute('aria-describedby'),name=[drawer.lang,theme,drawer.offsetWidth,id].join(' ')
+          check(button.clientWidth===24&&button.clientHeight===24,name+' 保留完整点击区域')
+          const label=button.previousElementSibling,icon=button.querySelector('svg').getBoundingClientRect()
+          const hit=button.getBoundingClientRect(),caption=label.getBoundingClientRect()
+          const range=document.createRange();range.selectNodeContents(label.firstChild)
+          const text=range.getBoundingClientRect()
+          check(hit.left>=text.right-0.5&&hit.left-caption.right<=6.5,name+' 图标应紧跟文字且不重叠')
+          check(Math.abs(icon.top+icon.height/2-text.top-text.height/2)<=1,name+' 图标与文字垂直居中')
+          check(hit.left>=bounds.left&&hit.right<=bounds.right+0.5&&icon.width===15&&icon.height===15,name+' 图标未裁切')
+          const row=button.closest('#context-setting,.help-switch,.title,.rc-row,.help-heading,summary')
+          for(const control of row.querySelectorAll('select,input,button.link,small')){
+            if(!control.clientWidth)continue
+            const r=control.getBoundingClientRect()
+            check(hit.right<=r.left||r.right<=hit.left||hit.bottom<=r.top||r.bottom<=hit.top,name+' 不覆盖邻近控件 '+control.id)
+          }
+          if(id==='context-note'){
+            const field=el('#context-turns'),value=field.value
+            check(field.labels[0]===label,name+' 关联下拉框')
+            button.click();check(el('#context-note').matches(':popover-open')&&field.value===value,name+' 点击只展开帮助')
+            button.click()
+          }
+        }
+      }
+      const picker=el('#language'),host=$('#cp-dock')
+      check(picker.closest('article')===appearance&&picker.disabled,'外观页语言入口')
+      let requested
+      host.connectLanguage(mode=>requested=mode)
+      const change=async mode=>{
+        picker.value=mode;picker.dispatchEvent(new Event('change',{bubbles:true}));await Promise.resolve()
+        check(requested===mode,'请求保存语言')
+      }
+      el('#title-search').value='草稿 · Save'
+      await change('en')
+      check(el('#content').scrollTop===scroll&&folds.every(d=>d.open),'语言切换保留滚动和展开')
+      check(el('#title-search').value==='草稿 · Save'&&el('#title-search').placeholder.startsWith('Search'),'草稿保留')
+      check(el('nav').innerText.replace(/\\s+/g,' ')==='Theme Workspace Accounts AI Tools Usage','英文标签 '+el('nav').innerText)
+      for(theme of ['obsidian','crystal']){
+        panel.reflect();await Promise.resolve()
+        for(const w of [320,360,380,406,560]){
+          drawer.style.width=w+'px'
+          for(const tab of root.querySelectorAll('nav button')){
+            tab.click();await Promise.resolve()
+            const name=tab.textContent+' '+w
+            for(const item of root.querySelectorAll('nav,header,footer,#content,.config-bar,button')){
+              if(item.clientWidth)check(item.scrollWidth<=item.clientWidth+1,name+' overflow '+(item.id||item.tagName)+' '+item.scrollWidth+'/'+item.clientWidth)
+            }
+            const article=el('article:not([hidden])')
+            checkHelp(article)
+            for(const field of article.querySelectorAll('select')){
+              if(!field.clientWidth)continue
+              check(getComputedStyle(field).gridArea===getComputedStyle(field.parentElement,'::after').gridArea,'arrow '+field.id)
+              if(['provider-model','model','imported-route'].includes(field.id))continue
+              const ctx=document.createElement('canvas').getContext('2d');ctx.font=getComputedStyle(field).font
+              for(const option of field.options)check(ctx.measureText(option.text).width<=field.clientWidth-48,name+' clipped '+option.text+' '+field.clientWidth)
+            }
+            const text=article.innerText.replace('界面语言 / Language','').replaceAll('简体中文','')
+            check(!/[一-鿿]/.test(text),name+' untranslated '+text.match(/.{0,12}[一-鿿].{0,30}/)?.[0])
+          }
+        }
+      }
+      host.applyLanguage({mode:'system',system:'en'})
+      check(drawer.lang==='en'&&picker.value==='system','跟随英文')
+      host.applyLanguage({mode:'system',system:'zh-CN'})
+      check(drawer.lang==='zh-CN'&&el('nav button').textContent==='外观','自动变更')
+      await change('en');host.applyLanguage({mode:'zh-CN',system:'en',ok:false})
+      check(!el('#language-error').hidden&&drawer.lang==='zh-CN','写入失败回退')
+      host.applyLanguage({mode:'zh-CN',system:'en'})
+      el('[data-tab=appearance]').click();el('#title-search').value=''
       for(theme of ['crystal','alabaster','warm','obsidian','crystal']){
         panel.reflect()
         const light=['crystal','alabaster'].includes(theme)
@@ -111,6 +187,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
             const content=el('#content')
             check(!root.querySelectorAll('article')[i].hidden&&content.scrollWidth<=content.clientWidth,theme+w+' '+tab.textContent+' 溢出')
             const article=root.querySelectorAll('article')[i],tips=article.querySelectorAll('.panel-info')
+            checkHelp(article)
             check(tips.length>0&&[...tips].every(b=>b.nextElementSibling.id===b.getAttribute('aria-describedby')&&!b.nextElementSibling.offsetHeight),tab.dataset.tab+' 说明默认隐藏并关联控件')
             const first=tips[0],height=article.offsetHeight
             first.click()
@@ -348,7 +425,8 @@ test('登录页独立挂载登录与第三方 API入口，进入主界面后重�
       check(result==='登录前设置'&&status()===result,'仅挂载一次')
       const root=document.querySelector('#cp-dock').shadowRoot
       const button=root.querySelector('#prism')
-      check(button.offsetWidth&&button.textContent.includes('登录与第三方 API')&&!document.querySelector('#cp-world'),'入口可见，未注入工作区主题')
+      const entryLabel=root.host.lang==='en'?'Sign-in and third-party API':'登录与第三方 API'
+      check(button.offsetWidth&&button.textContent.includes(entryLabel)&&!document.querySelector('#cp-world'),'入口可见，未注入工作区主题')
       button.click()
       const form=root.querySelector('#provider-form')
       let action
@@ -388,6 +466,8 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
     ${read('panel-help.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
+    const lumaLanguage={mode:'zh-CN',system:'zh-CN'}
+    ${languageScript()}
     const mount=${read('panel.js')}
     ;(async()=>{
       const check=(ok,msg)=>{if(!ok)throw Error(msg)}

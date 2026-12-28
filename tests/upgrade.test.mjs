@@ -25,7 +25,7 @@ test('隔离仓库升级、保护本地改动、构建失败与重新检查',{sk
     git('commit','-m',version)
   }
   git('init','-b','main')
-  for(const dir of ['.gitignore','theme','scripts','launcher'])cpSync(new URL('../'+dir,import.meta.url),join(remote,dir),{recursive:true})
+  for(const dir of ['.gitignore','theme','scripts','launcher','locales'])cpSync(new URL('../'+dir,import.meta.url),join(remote,dir),{recursive:true})
   commit('0.1.0')
   git('clone',remote,root)
   mkdirSync(join(root,'dist'))

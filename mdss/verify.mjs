@@ -17,11 +17,13 @@ for(const key of ['domain','rules'])assert.ok(readFileSync(resolve(pack,manifest
 const pages=new Set(index.scenes.map(scene=>scene.page))
 for(const page of ['appearance','workspace','account','assistant','calendar'])assert.ok(pages.has(page),`缺少场景 ${page}`)
 assert.ok(index.scenes.some(scene=>scene.viewport?.[1]<=680),'缺少矮窗口场景')
+assert.deepEqual(index.locales,['zh-CN','en'])
+assert.ok(index.scenes.some(scene=>scene.page==='calendar'&&scene.early))
 for(const themeName of ['crystal','obsidian']){
   assert.ok(index.themes.includes(themeName))
   for(const scene of index.scenes){
     const [w,h]=scene.viewport||index.viewport
-    for(const folder of scene.languageVariant?['','language']:['']){
+    for(const folder of scene.languageVariant?['','language','en']:['','en']){
       const path=resolve(pack,'source/snapshots',folder,`${scene.id}-${themeName}.png`)
       const png=readFileSync(path)
       assert.ok(png.readUInt32BE(0)===0x89504e47&&png.readUInt32BE(16)===w&&png.readUInt32BE(20)===h,`无效基准图 ${path}`)

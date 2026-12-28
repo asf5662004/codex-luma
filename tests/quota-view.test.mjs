@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -13,6 +14,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
   const read=f=>readFileSync('theme/'+f,'utf8')
   writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
     ${read('panel-help.js')}
+    ${languageScript()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const root=document.querySelector('#dock').attachShadow({mode:'open'})

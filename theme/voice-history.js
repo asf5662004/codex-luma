@@ -57,13 +57,11 @@ function attachVoiceHistory(signal){
     clear(row)
     const card=document.createElement('section')
     card.className='cp-voice-history'
-    card.setAttribute('aria-label','语音对话')
     for(const part of parts){
       if(!part)continue
       const line=document.createElement('div')
       line.className='cp-voice-'+(part.role||'document')
       if(!part.nodeType){
-        line.setAttribute('aria-label',part.role==='user'?'你说':'助手回复')
         line.textContent=part.text.trim()
       }else{
         rich(part,line)
@@ -71,9 +69,16 @@ function attachVoiceHistory(signal){
       card.append(line)
     }
     originals.forEach(n=>n.setAttribute('data-cp-voice-original',''))
+    labels(card)
     box.prepend(card)
     cards.set(row,{card,stamp,turn,items,closed})
   }
+  function labels(card){
+    const label=text=>typeof translateLuma==='function'?translateLuma(text):text
+    card.setAttribute('aria-label',label('语音对话'))
+    for(const line of card.querySelectorAll(':scope > .cp-voice-user,:scope > .cp-voice-assistant'))line.setAttribute('aria-label',label(line.classList.contains('cp-voice-user')?'你说':'助手回复'))
+  }
+  window.addEventListener('luma-language',()=>{for(const {card} of cards.values())labels(card)},{signal})
   window[key]={
     request(){
       for(const [row,entry] of cards)if(!row.isConnected||row.dataset.contentSearchTurnKey!==entry.turn)clear(row)

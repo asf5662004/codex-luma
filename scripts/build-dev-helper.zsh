@@ -12,6 +12,7 @@ fi
 version=$(node -p 'require("./package.json").version')
 for target in "$bundle" "$helper"; do
   mkdir -p "$target/Contents/"{MacOS,Resources}
+  cp locales/en.json "$target/Contents/Resources/"
   plist="$target/Contents/Info.plist"
   cp launcher/Info.plist "$plist"
   cp "dist/Codex Luma.app/Contents/Resources/Enhanced.icns" "$target/Contents/Resources/"

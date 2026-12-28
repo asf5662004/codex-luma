@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
@@ -28,6 +29,8 @@ test('对话区宽度：双入口、侧栏、滚动、恢复及清理',{skip:!ex
     ${read('panel-help.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
+    const lumaLanguage={mode:'zh-CN',system:'zh-CN'}
+    ${languageScript()}
     const mount=${read('panel.js')}
     ;(async()=>{
       const $=s=>document.querySelector(s),check=(v,name)=>{if(!v)throw Error(name)}

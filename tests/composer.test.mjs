@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
@@ -6,7 +7,7 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {execFileSync} from 'node:child_process'
 const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const source=['panel-help','composer','predictions','prompt-optimize','metrics'].map(name=>readFileSync(new URL('../theme/'+name+'.js',import.meta.url),'utf8')).join('\n')
+const source=languageScript()+'\n'+['panel-help','composer','predictions','prompt-optimize','metrics'].map(name=>readFileSync(new URL('../theme/'+name+'.js',import.meta.url),'utf8')).join('\n')
 test('输入增强：官方预测兼容、预览、还原、切换与卸载',{skip:!existsSync(chrome)},t=>{
   const dir=mkdtempSync(join(tmpdir(),'luma-composer-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

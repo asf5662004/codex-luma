@@ -45,6 +45,7 @@ function attachMetrics(opt,signal){
   window.addEventListener('resize',hide,{signal})
   document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()},{signal})
   function put(parent,label,details){
+    if(typeof translateLuma==='function'){label=translateLuma(label);details=translateLuma(details)}
     let el=parent.querySelector(':scope > .cp-usage')
     if(!label){el?.remove();return}
     if(!el){
@@ -98,6 +99,7 @@ function attachMetrics(opt,signal){
     for(const el of document.querySelectorAll('.cp-usage'))if(!keep.has(el))el.remove()
     if(owner&&(!owner.isConnected||!opt.statDetails))hide()
   }
+  window.addEventListener('luma-language',render,{signal})
   window[key]={
     request(){
       if(!enabled()||document.hidden)return null
@@ -144,6 +146,7 @@ function attachLiveSpeed(opt,signal){
   const badge=document.createElement('span')
   badge.className='cp-live-speed'
   badge.dataset.markdownCopy='exclude'
+  if(typeof watchLanguage==='function')watchLanguage(badge,signal)
   badge.title='按最近 3 秒新增的可见正文估算，完成后以正文统计为准'
   let scope,turn,rate,painted,item,phase,phaseAt
   function reset(){

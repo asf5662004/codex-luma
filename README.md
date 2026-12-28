@@ -18,6 +18,14 @@
 
 第三方预测在本机按账号、模型来源、会话和轮次保存最近 100 个会话的预测文本及请求状态，有效期最多 24 小时。关闭第三方预测并保存可清除缓存。清除或淘汰记录后，重新打开近期会话可能再次计费。ChatGPT 模式继续使用客户端官方预测。
 
+## 界面语言 / Language
+
+打开 Luma 设置，在「外观 → 界面语言 / Language」选择跟随系统、简体中文或 English。英文入口为 **Theme → 界面语言 / Language**。macOS 快捷键为 `⌥⇧P`，Windows 为 `Alt+Shift+P`。
+
+Open **Theme → 界面语言 / Language** and choose **System**, **简体中文** or **English**. System mode uses Simplified Chinese for Chinese system languages and English otherwise.
+
+首次使用和升级默认跟随系统。手动选择会保存在本机，恢复默认外观时保留。语言切换只影响 Luma 界面，不改变 Codex 客户端语言、对话、模型或提示词。系统更改需要重新登录时，以系统实际生效时间为准。
+
 ## 功能截图
 
 下面用一段示例回复展示阅读增强效果。结论框突出摘要，颜色区分已完成、待确认和未通过等状态。

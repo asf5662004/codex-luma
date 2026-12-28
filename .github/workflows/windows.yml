@@ -21,6 +21,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: npm run test:mdss
+      - run: npm run test:layout
+      - run: node --test tests/language.test.mjs
       - run: dotnet run --project tests/windows-update
       - run: node --test --test-force-exit tests/windows.test.mjs tests/windows-account.test.mjs tests/windows-panel.test.mjs
         timeout-minutes: 3

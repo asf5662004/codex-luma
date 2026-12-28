@@ -24,7 +24,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const status=$('#quota-status'),results=$('#quota-results'),settings=$('#quota-settings'),input=$('#quota-endpoint'),picker=$('#quota-source')
   function report(message,warn=false,updated=0){
     const time=$('#quota-time')
-    time.textContent=updated?display(updated).slice(-5)+' 更新':''
+    if(updated)setMessage(time,'usage.updated',{clock:display(updated).slice(-5)})
+    else time.textContent=''
     time.title=updated?display(updated):''
     status.textContent=message;status.classList.toggle('rc-wait',warn)
     $('#quota-refresh').disabled=!!job||!send;$('#quota-apply').disabled=!!job||!send
@@ -65,7 +66,9 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const early=exhaust&&exhaust<reset
     box.dataset.risk=risk
     const heading=node('div',null,'rc-row q-heading')
-    heading.append(node('span',caption||typeLabel(w.type)+'额度'),node('span',outdated?'数据已过期，暂停预测':labels[risk],'q-verdict'))
+    const title=node('span',caption||typeLabel(w.type)+'额度')
+    if(caption)title.translate=false
+    heading.append(title,node('span',outdated?'数据已过期，暂停预测':labels[risk],'q-verdict'))
     const metric=node('div',null,'q-metric')
     metric.append(node('span',(caption?typeLabel(w.type):'')+'剩余 '),node('strong',pct(remaining)))
     box.append(heading,metric)
@@ -97,18 +100,24 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       box.append(bar,scale)
       if(legend.childElementCount)box.append(legend)
     }
-    const basis=source==='proxy'?'按周期均速，':''
-    if(early){
-      box.append(node('div',exhaust<=now()?'预计已耗尽，请刷新确认':basis+'预计提前 '+compactDuration(reset-exhaust)+' 耗尽','q-outlook'))
-    }else if(predict){
-      const text=Number.isFinite(projected)&&projected<=100?'重置时预计剩余 '+pct(100-projected):
-        (projected>100||risk==='fast'||risk==='insufficient')?'预计在重置前耗尽':'预计可用到重置'
-      box.append(node('div',basis+text,'q-outlook'))
+    const pool=source==='proxy'
+    const interval=ms=>()=>({time:translateLuma(compactDuration(ms))})
+    if(early||predict){
+      const message=node('div',null,'q-outlook')
+      if(early&&exhaust<=now())setMessage(message,'usage.empty')
+      else if(early)setMessage(message,pool?'usage.poolEarly':'usage.early',interval(reset-exhaust))
+      else if(Number.isFinite(projected)&&projected<=100)setMessage(message,pool?'usage.poolRemaining':'usage.remaining',{percent:pct(100-projected)})
+      else if(projected>100||risk==='fast'||risk==='insufficient')setMessage(message,pool?'usage.poolShort':'usage.short')
+      else setMessage(message,pool?'usage.poolEnough':'usage.enough')
+      box.append(message)
     }
     if(reset){
       const date=new Date(reset)
       const when=left>31*24*hour||left<0?display(reset):`${date.getMonth()+1} 月 ${date.getDate()} 日 ${display(reset).slice(-5)}`
-      box.append(row(when+' 重置',left>0?'还剩 '+compactDuration(left):'待更新','q-reset'))
+      const resetRow=row('',left>0?'':'待更新','q-reset')
+      setMessage(resetRow.firstChild,'usage.reset',()=>({date:translateLuma(when)}))
+      if(left>0)setMessage(resetRow.lastChild,'usage.left',interval(left))
+      box.append(resetRow)
     }
     const details=node('details',null,'q-details')
     details.dataset.key=account.id+':'+w.type;details.open=open.has(details.dataset.key)
@@ -156,7 +165,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       }else{
         const item=node('details'),head=node('summary')
         item.dataset.key=a.id;item.open=first?i===0:open.has(a.id)
-        head.append(node('span',caption),node('span',state,state==='可用'?'':'rc-wait'))
+        const title=node('span',caption);title.translate=false
+        head.append(title,node('span',state,state==='可用'?'':'rc-wait'))
         item.append(head,...windows.map(w=>drawWindow(a,w,'',open)))
         if(!windows.length)item.append(node('p','暂无可用的周期额度数据。'))
         line.append(item)

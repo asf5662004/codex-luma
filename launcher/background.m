@@ -1,3 +1,4 @@
+#import "localization.h"
 #import <Cocoa/Cocoa.h>
 int main(void) {
     @autoreleasepool {
@@ -11,7 +12,7 @@ int main(void) {
             [text drawAtPoint:NSMakePoint((560-[text sizeWithAttributes:style].width)/2,y) withAttributes:style];
         };
         line(@"Codex Luma",258,27,NSFontWeightSemibold);
-        line(@"将左侧应用拖入右侧「应用程序」文件夹",36,14,NSFontWeightRegular);
+        line(LumaText(@"将左侧应用拖入右侧「应用程序」文件夹"),36,14,NSFontWeightRegular);
         NSBezierPath *arrow=[NSBezierPath bezierPath];
         [arrow moveToPoint:NSMakePoint(246,175)];[arrow lineToPoint:NSMakePoint(314,175)];
         [arrow moveToPoint:NSMakePoint(301,188)];[arrow lineToPoint:NSMakePoint(314,175)];[arrow lineToPoint:NSMakePoint(301,162)];

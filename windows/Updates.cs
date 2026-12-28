@@ -39,11 +39,11 @@ sealed partial class Launcher
             if (quitting || IsDisposed) return;
             if (release == null) {
                 nextCheck = DateTime.UtcNow.AddHours(6);
-                if (manualCheck) MessageBox.Show("当前已是最新正式版。", "Codex Luma");
+                if (manualCheck) MessageBox.Show(Localization.TextFor("当前已是最新正式版。"), "Codex Luma");
                 return;
             }
             if (switching || managing || !start.Enabled || !Enabled) {
-                if (manualCheck) MessageBox.Show("请等待当前启动或账号操作完成后再检查更新。", "Codex Luma");
+                if (manualCheck) MessageBox.Show(Localization.TextFor("请等待当前启动或账号操作完成后再检查更新。"), "Codex Luma");
                 return;
             }
             nextCheck = DateTime.UtcNow.AddHours(6);
@@ -51,8 +51,8 @@ sealed partial class Launcher
         } catch (Exception ex) {
             if (manualCheck && !quitting && !IsDisposed) {
                 var reason = ex is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests }
-                    ? "GitHub 暂时拒绝请求或已限流。" : "无法连接 GitHub 或未找到可校验的 Windows 安装包。";
-                MessageBox.Show(reason + "请稍后重试。", "Codex Luma");
+                    ? Localization.TextFor("GitHub 暂时拒绝请求或已限流。") : Localization.TextFor("无法连接 GitHub 或未找到可校验的 Windows 安装包。");
+                MessageBox.Show(reason + Localization.TextFor("请稍后重试。"), "Codex Luma");
             }
             return;
         } finally { updating = false; }
@@ -60,7 +60,7 @@ sealed partial class Launcher
 
     static bool OfferUpdate(WindowsRelease release)
     {
-        using var dialog = new Form { Text = "Codex Luma · 发现新版本", Icon = Brand.App,
+        using var dialog = new Form { Text = Localization.TextFor("Codex Luma · 发现新版本"), Icon = Brand.App,
             StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(500, 332),
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
         var title = new Label { Text = $"Windows v{CurrentVersion.ToString(3)} → {release.Tag}　（{release.Size / 1048576.0:F1} MB）" };
@@ -68,11 +68,11 @@ sealed partial class Launcher
         var notes = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
             Text = release.Notes.ReplaceLineEndings(), TabStop = false };
         notes.SetBounds(20, 48, 460, 146);
-        var info = new Label { Text = "请先保存工作。下载并校验成功后将退出 Luma，打开未签名的 Windows 安装向导。安装完成后自动打开 Luma，Codex 保持运行。" };
+        var info = new Label { Text = Localization.TextFor("请先保存工作。下载并校验成功后将退出 Luma，打开未签名的 Windows 安装向导。安装完成后自动打开 Luma，Codex 保持运行。") };
         info.SetBounds(20, 208, 460, 66);
-        var later = new Button { Text = "稍后提醒", DialogResult = DialogResult.Cancel };
+        var later = new Button { Text = Localization.TextFor("稍后提醒"), DialogResult = DialogResult.Cancel };
         later.SetBounds(230, 280, 115, 36);
-        var install = new Button { Text = "立即更新", DialogResult = DialogResult.OK };
+        var install = new Button { Text = Localization.TextFor("立即更新"), DialogResult = DialogResult.OK };
         install.SetBounds(355, 280, 125, 36);
         dialog.Controls.AddRange([title, notes, info, later, install]);
         dialog.CancelButton = later;
@@ -82,11 +82,11 @@ sealed partial class Launcher
     void DownloadUpdate(WindowsRelease release)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
-        using var dialog = new Form { Text = $"正在下载并校验 {release.Tag}", Icon = Brand.App,
+        using var dialog = new Form { Text = string.Format(Localization.TextFor("正在下载并校验 {0}"),release.Tag), Icon = Brand.App,
             StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(400, 110),
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
         var bar = new ProgressBar(); bar.SetBounds(20, 18, 360, 24);
-        var stop = new Button { Text = "取消下载" }; stop.SetBounds(270, 58, 110, 34);
+        var stop = new Button { Text = Localization.TextFor("取消下载") }; stop.SetBounds(270, 58, 110, 34);
         dialog.Controls.AddRange([bar, stop]);
         stop.Click += (_, _) => cancel.Cancel();
         bool finished = false;
@@ -109,7 +109,7 @@ sealed partial class Launcher
                 pendingInstaller = (path, release.Hash);
             } catch {
                 if (folder != null) try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                if (!cancel.IsCancellationRequested) MessageBox.Show(dialog, "下载或校验失败，未运行安装程序。请重新检查更新。", "Codex Luma");
+                if (!cancel.IsCancellationRequested) MessageBox.Show(dialog, Localization.TextFor("下载或校验失败，未运行安装程序。请重新检查更新。"), "Codex Luma");
             } finally { finished = true; dialog.Close(); }
         };
         dialog.ShowDialog();
@@ -126,6 +126,6 @@ sealed partial class Launcher
                 throw new InvalidDataException();
             using var setup = Process.Start(new ProcessStartInfo(installer.Path, "/LUMAUPDATE=1 /NORESTART") { UseShellExecute = true });
             if (setup == null) throw new InvalidOperationException();
-        } catch { MessageBox.Show("安装向导未启动。请重新打开原版 Luma 后检查更新。", "Codex Luma"); }
+        } catch { MessageBox.Show(Localization.TextFor("安装向导未启动。请重新打开原版 Luma 后检查更新。"), "Codex Luma"); }
     }
 }

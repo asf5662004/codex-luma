@@ -55,3 +55,10 @@ description: Codex Luma 的 macOS 与 Windows 同步开发、统一版本、安�
 - 修改设置面板、主题、用量、账号或助手界面前，先读 `mdss/products/luma/rules.md` 和 `domain.md`，按 `source/snapshots/index.json` 找到对应场景。颜色和尺寸参照同目录 `tokens.json`，新增变量要先核对定义及来源。
 - `npm test` 自动运行 MDSS 静态检查及受支持环境中的截图比对。macOS 界面交付前另用 `npm run test:visual` 确认未跳过视觉检查。Windows 运行 `npm run test:mdss` 和 `node --test tests/windows*.test.mjs`，原生界面仍需单独验收。
 - 发现差异先审阅输出目录中的 `*-comparison.png`，从左到右为基准、实测和差异。意外变化修复后复测。设计有意调整时用 `npm run capture:mdss` 生成候选图，确认新设计后才替换对应基准并记录档案版本。禁止用真实账号、密钥和对话生成基准。
+
+## 七、国际化和布局验收
+
+- 新增界面文案同时提供简体中文和英文。面板新文案用稳定的 `模块.名称` 标识，写入 `locales/zh-CN.json` 和 `locales/en.json`。动态消息用 `setMessage` 或 `formatMessage` 和具名参数表达整句，禁止依赖拆词替换。两端原生控件使用 `LumaText`、`Localization.TextFor` 和共享英文资源。缺少译文、参数不一致或英文界面残留产品中文均须修复。
+- 保留账号名、项目名、模型名、草稿和原文等用户内容。语言入口允许双语。不得宽泛排除整页或通过隐藏控件规避检查。
+- 按钮和标签优先使用短译文，说明和风险提示允许自然换行并撑高容器。禁止为了适配英文而遮挡、裁切、擅自省略文字或破坏中文布局。新增状态补充隔离测试，覆盖刷新、语言切回、错误和恢复。
+- 运行 `npm test` 和 `npm run test:layout`，macOS 另跑 `npm run test:visual`。新增基准场景同步登记中英文、深浅主题。发布前必须通过词典、布局和双语截图检查，跳过或失败均不得发布。Windows 和 macOS 原生界面分别复核系统缩放、键盘焦点和按钮可达性。

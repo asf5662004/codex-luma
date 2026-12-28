@@ -1,6 +1,6 @@
 {
   "platform": "darwin",
-  "locale": "zh-CN",
+  "locales": ["zh-CN", "en"],
   "themes": ["crystal", "obsidian"],
   "viewport": [600, 900],
   "drawerWidth": 406,
@@ -10,6 +10,7 @@
     {"id":"account-pending", "page":"account", "pending":true},
     {"id":"assistant", "page":"assistant"},
     {"id":"calendar", "page":"calendar"},
+    {"id":"calendar-early", "page":"calendar", "early":true},
     {"id":"account-compact", "page":"account", "viewport":[600,600], "drawerWidth":380}
   ]
 }

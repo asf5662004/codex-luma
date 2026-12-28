@@ -1,3 +1,4 @@
+#import "localization.h"
 #import <Cocoa/Cocoa.h>
 #import <Sparkle/Sparkle.h>
 #import "update.h"
@@ -60,22 +61,22 @@
 }
 - (NSAlert *)restartAlert:(NSString *)version {
     NSAlert *alert=[NSAlert new];
-    alert.messageText=[NSString stringWithFormat:@"Codex Luma %@ 已准备好安装",version];
-    alert.informativeText=@"请先保存工作。重启会退出 Codex，未发送的内容可能丢失。安装完成后，Luma 会自动打开 Codex 并加载新版。\n\n也可稍后按 ⌘Q 退出 Codex，届时会继续安装并重新打开。";
-    [alert addButtonWithTitle:@"重启 Codex 并加载新版"].keyEquivalent=@"";
-    [alert addButtonWithTitle:@"稍后手动退出"].keyEquivalent=@"\e";
+    alert.messageText=[NSString stringWithFormat:LumaText(@"Codex Luma %@ 已准备好安装"),version];
+    alert.informativeText=LumaText(@"请先保存工作。重启会退出 Codex，未发送的内容可能丢失。安装完成后，Luma 会自动打开 Codex 并加载新版。\n\n也可稍后按 ⌘Q 退出 Codex，届时会继续安装并重新打开。");
+    [alert addButtonWithTitle:LumaText(@"重启 Codex 并加载新版")].keyEquivalent=@"";
+    [alert addButtonWithTitle:LumaText(@"稍后手动退出")].keyEquivalent=@"\e";
     return alert;
 }
 - (void)notifyManualExit:(NSString *)message {
     NSAlert *alert=[NSAlert new];
     alert.messageText=message;
-    alert.informativeText=@"没有强制关闭任何应用。请保存工作，按 ⌘Q 退出 Codex。安装完成后，Luma 会自动打开 Codex 并加载新版。";
-    [alert addButtonWithTitle:@"知道了"];
+    alert.informativeText=LumaText(@"没有强制关闭任何应用。请保存工作，按 ⌘Q 退出 Codex。安装完成后，Luma 会自动打开 Codex 并加载新版。");
+    [alert addButtonWithTitle:LumaText(@"知道了")];
     [alert runModal];
 }
 - (BOOL)requestQuit:(NSRunningApplication *)client {
     if(![self canQuit:client] || ![client terminate]){
-        if(self.clients.count)[self notifyManualExit:@"无法自动退出当前 Codex"];
+        if(self.clients.count)[self notifyManualExit:LumaText(@"无法自动退出当前 Codex")];
         return NO;
     }
     return YES;
@@ -104,7 +105,7 @@
             if(running.count){
                 if(waitingForQuit && (now>=deadline || ![running containsObject:client])){
                     waitingForQuit=NO;
-                    [self notifyManualExit:@"Codex 仍在运行，更新正在等待退出"];
+                    [self notifyManualExit:LumaText(@"Codex 仍在运行，更新正在等待退出")];
                 }
                 return;
             }
@@ -117,8 +118,8 @@
                 if(now>=deadline){
                     deadline=INFINITY;
                     NSAlert *warning=[NSAlert new];
-                    warning.messageText=@"正在等待 Luma 后台进程退出";
-                    warning.informativeText=@"若菜单栏仍显示星光图标，请选择「退出助手」。如仍无法继续，请退出更新窗口后重新检查更新。";
+                    warning.messageText=LumaText(@"正在等待 Luma 后台进程退出");
+                    warning.informativeText=LumaText(@"若菜单栏仍显示星光图标，请选择「退出助手」。如仍无法继续，请退出更新窗口后重新检查更新。");
                     [warning runModal];
                 }
                 return;
