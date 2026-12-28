@@ -74,6 +74,10 @@ internal static class Panel
             using var resp=await client.GetAsync(target);
             if(!resp.IsSuccessStatusCode)return new {code=(int)resp.StatusCode switch {401 or 403=>"auth",429=>"limited",404=>"unsupported",_=>"unavailable"}};
             using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());
+            if(body.RootElement.TryGetProperty("accounts",out var accounts)&&accounts.ValueKind==JsonValueKind.Array){
+                foreach(var account in accounts.EnumerateArray())
+                    if(account.TryGetProperty("name",out var label)&&label.ValueKind==JsonValueKind.String&&label.GetString()!.Contains(saved.Key))return new {code="unsupported"};
+            }
             return new {data=body.RootElement.Clone()};
         }
         if(Field("version")!=saved.Id)return new {error=Localization.TextFor("配置已变化，请恢复原界面并重新启用增强后重试。")};

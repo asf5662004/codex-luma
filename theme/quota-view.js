@@ -1,4 +1,4 @@
-// The page only receives anonymized subscription data. Keys stay in the local helper.
+// Only display fields reach the panel. Keys stay in the local helper.
 function mountQuota(page,signal,{node,display,duration,onChange}){
   const $=s=>page.querySelector(s),region=$('#quota-view')
   const storage='luma-quota-source'
@@ -21,6 +21,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   region.innerHTML=`<div class="q-sources" role="group" aria-label="额度来源"><button data-source="proxy"></button><button data-source="official">ChatGPT</button></div>
     <div class="rc-row" id="q-meta"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden>
+    <div id="q-alias" hidden><label for="q-alias-input"></label><div><input id="q-alias-input" type="text" maxlength="32" autocomplete="off" spellcheck="false"><button type="button"></button></div><small role="status"></small></div>
     <div id="quota-proxy"><label for="quota-endpoint">独立查询地址（可选）</label><input id="quota-endpoint" type="url" placeholder="留空使用当前第三方连接" autocomplete="off" spellcheck="false">
     <p>独立地址会收到已保存的 API Key，请只填写可信地址。</p></div>
     <button id="quota-apply">连接并保存</button></div>
@@ -29,6 +30,34 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const empty=$('#q-empty'),sources=[...region.querySelectorAll('[data-source]')]
   setMessage(sources[0],'usage.api')
   setMessage($('#quota-help'),'usage.help')
+  const alias=$('#q-alias'),aliasInput=$('#q-alias-input'),aliasStatus=alias.querySelector('small')
+  setMessage(alias.querySelector('label'),'usage.alias')
+  setMessage(alias.querySelector('button'),'usage.saveAlias')
+  const aliasKey=a=>a?.aliasId?storage+'-alias-'+a.aliasId:''
+  function accountName(a){
+    if(source==='official')return a.name||'ChatGPT'
+    return (aliasKey(a)&&read(aliasKey(a)))||a.name.replace(/^账号\s*(?=(?:\d+|[A-F0-9]{6})$)/,'')
+  }
+  function aliasAccount(){
+    const accounts=state.current?.accounts||[]
+    return source==='proxy'&&(accounts.length===1?accounts[0]:accounts.find(a=>a.id===state.selected))
+  }
+  let editingKey=''
+  function syncAlias(){
+    const key=settings.hidden?'':aliasKey(aliasAccount())
+    alias.hidden=!key
+    if(key===editingKey)return
+    editingKey=key;aliasInput.value=key?read(key):'';aliasStatus.textContent=''
+  }
+  aliasInput.oninput=()=>{aliasStatus.textContent=''}
+  alias.querySelector('button').onclick=()=>{
+    if(!editingKey||editingKey!==aliasKey(aliasAccount()))return
+    const value=aliasInput.value.trim()
+    if(/^(sk[-_]|bearer |eyJ)|[A-Za-z0-9_-]{24,}/i.test(value)){setMessage(aliasStatus,'usage.aliasInvalid');return}
+    remember(editingKey,value)
+    if(read(editingKey)!==value){setMessage(aliasStatus,'usage.aliasFailed');return}
+    aliasInput.value=value;render();setMessage(aliasStatus,value?'usage.aliasSaved':'usage.aliasCleared')
+  }
   function saveView(){
     state.scroll=page.scrollTop
     state.historyOpen=history.open
@@ -75,6 +104,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   }
   function viewSettings(open){
     settings.hidden=!open;$('#quota-config').setAttribute('aria-expanded',String(open))
+    syncAlias()
     if(open){input.value=state.endpoint;input.focus()}
   }
   $('#quota-config').onclick=()=>source==='official'?page.openAccount?.(false):viewSettings(settings.hidden)
@@ -86,7 +116,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const list=history.lastChild;list.replaceChildren()
     for(const a of accounts){
       if(selected&&a.id!==selected||!a.history?.length)continue
-      if(accounts.length>1)list.append(node('strong',a.name))
+      if(accounts.length>1){const name=node('strong',accountName(a));name.translate=false;list.append(name)}
       for(const r of a.history){
         const item=row(display(r.at).slice(5),'')
         setMessage(item.lastChild,'usage.snapshot',()=>({period:translateLuma(typeLabel(r.type)),percent:pct(r.used)}))
@@ -215,14 +245,14 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
 
     const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
     title()
-    if(!current){page.updateRing?.(null);renderHistory([]);results.replaceChildren();onChange();return}
+    if(!current){syncAlias();page.updateRing?.(null);renderHistory([]);results.replaceChildren();onChange();return}
     const accounts=current.accounts,p=current.pool
     const nextReset=Math.min(...accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt))).filter(at=>at>now()))
     if(nextReset-now()<=hour)resetTimer=setTimeout(tick,nextReset-now())
     const open=results.childElementCount?openKeys():state.open||new Set()
     if(!accounts.some(a=>a.id===state.selected))state.selected=''
     const {selected}=state
-    renderHistory(accounts)
+    syncAlias();renderHistory(accounts)
     const first=!results.querySelector('.q-account>[data-fold]')&&!state.open
     const readings=accounts.filter(a=>!selected||a.id===selected).flatMap(a=>(a.windows||[])
       .filter(w=>!outlook(a,w).outdated&&Number.isFinite(w.remainingPercent))
@@ -246,8 +276,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     for(const [i,a] of accounts.entries()){
       if(selected&&a.id!==selected)continue
       const windows=[...a.windows].sort((x,y)=>(x.durationSeconds||Infinity)-(y.durationSeconds||Infinity)),line=node('div',null,'q-account')
-      const name=source==='official'?'ChatGPT':a.name.replace(/^账号\s*/,'')
-      const caption=[a.plan,name].filter(Boolean).join(' · ')
+      const caption=[a.plan!=='Unknown'&&a.plan,accountName(a)].filter(Boolean).join(' · ')
       const state=stale||current.stale||a.stale?'缓存':accountLabels[a.status]||'状态未知'
       if((accounts.length===1||selected)&&windows.length){
         if(state!=='可用'&&state!=='缓存'&&!(state==='额度耗尽'&&windows.some(w=>w.remainingPercent===0)))line.append(node('div','账号'+state,'rc-wait'))
@@ -350,7 +379,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   function visible(value){
     active=value
     if(!active){
-      clearTimeout(resetTimer);saveView();viewSettings(false);results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
+      clearTimeout(resetTimer);saveView();viewSettings(false);title();results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
     }
     const preferred=read(storage)
     activate(['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy')
@@ -387,7 +416,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const events=[]
     for(const a of current.accounts){
       if(selected&&selected!==a.id)continue
-      const name=source==='proxy'?a.name:'我的订阅'
+      const name=accountName(a)
       for(const w of a.windows){
         const at=Date.parse(w.resetAt)
         if(w.durationSeconds>=86400&&at>now()&&!w.stale&&!a.stale&&!stale)events.push({at,name,subscription:true,period:typeLabel(w.type),future:true})
@@ -403,7 +432,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const {current,selected}=state
     const accounts=current?.accounts||[]
     select.parentElement.hidden=accounts.length<2
-    select.replaceChildren(new Option('全部账号',''),...accounts.map(a=>new Option(a.name,a.id)))
+    select.replaceChildren(new Option('全部账号',''),...accounts.map(a=>new Option(accountName(a),a.id)))
     select.value=selected;select.onchange=()=>{state.selected=select.value;page.sourceChanged?.();render()}
   }}
 }

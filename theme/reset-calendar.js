@@ -104,7 +104,8 @@ function mountResetCalendar(page,signal){
       body.append(node('small','个人订阅额度是否恢复，以上方账号为准。'))
     }else summary.append(node('span',r.pending?'公告详情':display(r.at)),node('span',label,r.banked?'':r.pending?'rc-plan':'rc-done'))
     for(const e of r.recoveries||[]){
-      body.append(node('div',e.name+' · '+e.period+' · '+display(e.at)+' 检测到额度回升'))
+      const recovery=node('div',' · '+e.period+' · '+display(e.at)+' 检测到额度回升')
+      const name=node('span',e.name);name.translate=false;recovery.prepend(name);body.append(recovery)
       body.append(node('small','新周期开始时间 '+display(e.cycleStart)+'，与全局重置时间接近，可能相关。'))
     }
     const author=r.author==='thsottiaux'?'Tibo':r.author
@@ -208,7 +209,7 @@ function mountResetCalendar(page,signal){
       else if(r.pending&&deadline(r)&&until>0)setMessage(note,'usage.pending',()=>({time:time()}))
       else if(r.pending)setMessage(note,waiting(r)?'usage.wait':'usage.notice')
       else if(!r.banked)setMessage(note,'usage.confirmed')
-      if(r.subscription&&r.name&&r.name!=='我的订阅'){
+      if(r.subscription&&r.name){
         const name=node('span',r.name+' · ');name.translate=false;note.prepend(name)
       }
       card.append(head,note);target.append(card)
@@ -233,7 +234,9 @@ function mountResetCalendar(page,signal){
     list.replaceChildren(...rows.map(r=>{
       if(!r.subscription)return detail(r)
       const item=node('div',null,'rc-sub-event')
-      item.append(node('span','◆ '+r.name+' · '+r.period,'rc-sub'),node('div',display(r.at)+(r.future?' 预计周期重置':r.reason==='cycle'?' 检测到周期更新':r.reason==='recovery'?' 检测到额度回升':' 订阅变动，原因待确认')))
+      const caption=node('span',' · '+r.period,'rc-sub'),name=node('span','◆ '+r.name)
+      name.translate=false;caption.prepend(name)
+      item.append(caption,node('div',display(r.at)+(r.future?' 预计周期重置':r.reason==='cycle'?' 检测到周期更新':r.reason==='recovery'?' 检测到额度回升':' 订阅变动，原因待确认')))
       return item
     }))
     if(!rows.length)list.append(node('p','该条件下暂无记录'))

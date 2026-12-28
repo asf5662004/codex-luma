@@ -1,4 +1,10 @@
 {
+  "usage.alias": "账号备注（仅本机）",
+  "usage.saveAlias": "保存备注",
+  "usage.aliasInvalid": "请勿填写密钥或令牌",
+  "usage.aliasFailed": "备注保存失败",
+  "usage.aliasSaved": "已保存，清空后保存可恢复原名",
+  "usage.aliasCleared": "已恢复原名",
   "usage.more": "查看详情",
   "usage.help": "切换来源不改变主对话模式。实色表示已用额度，竖线表示周期进度。共享池用量包含所有成员，平均剩余按同套餐、同周期计算。",
   "usage.account": "账号与模型",

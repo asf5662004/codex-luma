@@ -23,7 +23,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
     const now=+new Date(2026,11,27,22,32),at=h=>new Date(now+h*3600000).toISOString()
     Date.now=()=>now
     const weekly={type:'weekly',durationSeconds:604800,usedPercent:3,remainingPercent:97,elapsedPercent:8.64,resetAt:at(153.55),forecast:{status:'ample',projectedUsedPercent:34.87,hourlyPercent:.2075,recommendedDailyPercent:15.16}}
-    const account={id:'acct',name:'账号 13DA2A',plan:'Pro-20x',status:'available',windows:[weekly]}
+    const account={id:'acct',aliasId:'scope-a',name:'账号 13DA2A',plan:'Pro-20x',status:'available',windows:[weekly]}
     const data={accounts:[account],updatedAt:at(0),pool:{total:1,available:1,exhausted:0,abnormal:0}}
     const refresh=()=>$('#quota-refresh').click(),check=(v,k)=>{if(!v)throw Error(k)}
     try{
@@ -42,7 +42,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       visible(false)
       let plans=[]
       page.connect(id=>page.receive(id,{history:[],plans}))
-      page.connectQuota(f=>page.receiveQuota(f.id,{identity:'pool',data}));visible(true)
+      page.connectQuota(f=>page.receiveQuota(f.id,{identity:f.source,data:f.source==='official'?{...data,accounts:[{...account,name:'林可'}]}:data}));visible(true)
       check(!$('.q-overview')&&$('#quota-time').textContent==='22:32 更新','单账号精简标题')
       check($('.q-metric strong').textContent==='97%'&&$('.q-track').getAttribute('aria-valuenow')==='3'&&$('.q-track div').style.width==='3%'&&$('.q-track i').style.left==='8.64%','剩余额度与用量时间对比')
       check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
@@ -51,10 +51,20 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       const summary=()=>[$('.q-window').textContent,$('.q-track').getAttribute('aria-valuetext'),$('.q-window').dataset.risk].join('|')
       const baseline=summary()
       $('[data-source=official]').click()
-      check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · ChatGPT','切换来源保留同一组进度、摘要、预测明细与单位')
+      check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · 林可','切换来源保留同一组进度、摘要、预测明细与单位')
       check($('.q-details').textContent.includes('近期每天消耗')&&$('.q-details').textContent.includes('建议每天不超过'),'两来源展示相同预测字段')
       $('[data-source=proxy]').click()
       check(summary()===baseline&&$('#quota-title').textContent==='Pro-20x · 13DA2A','第三方与 ChatGPT 使用相同套餐和账号标题格式')
+      $('#quota-config').click()
+      const rename=value=>{$('#q-alias-input').value=value;$('#q-alias button').click()}
+      rename('设计组')
+      check($('#quota-title').textContent==='Pro-20x · 设计组'&&$('#rc-list').textContent.includes('设计组'),'备注同步显示到标题和订阅记录')
+      $('[data-source=official]').click();check($('#quota-title').textContent==='Pro-20x · 林可'&&$('#q-alias').hidden,'官方身份与本地备注隔离')
+      $('[data-source=proxy]').click();$('#quota-config').click()
+      check($('#q-alias-input').value==='设计组','切回恢复备注')
+      rename('sk-test-secret');check($('#quota-title').textContent.endsWith('设计组'),'密钥样式文本不能作为备注保存')
+      rename('');check($('#quota-title').textContent.endsWith('13DA2A'),'清空备注恢复原名')
+      $('#quota-config').click()
       // Only one account has enough recent activity for an earlier depletion warning.
       const cardGeometry=()=>[$('.q-window').offsetHeight,$('#rc-calendar').getBoundingClientRect().top].join('/')
       const poolWindow={...weekly,usedPercent:20,remainingPercent:80,elapsedPercent:2.7,resetAt:at(163.464),forecast:{status:'insufficient',estimatedHoursLeft:17.8}}
@@ -116,7 +126,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       const next={...weekly,resetAt:new Date(start+168*3600000).toISOString(),forecast:{status:'unknown'}}
       const refreshed={...data,accounts:[{...account,windows:[next]}],resets:[recovery],pool:{total:1}}
       let loads=0
-      page.connectQuota(f=>{loads++;page.receiveQuota(f.id,{identity:'pool',data:refreshed})})
+      page.connectQuota(f=>{loads++;page.receiveQuota(f.id,{identity:f.source,data:refreshed})})
       page.connect(id=>page.receive(id,{history:[{at:globalAt,id:'g',posted:globalAt,basis:'公告',zh:'全局记录'}],plans:[]}))
       $('#rc-refresh').click()
       const day=()=>$('#rc-grid button[aria-current]')

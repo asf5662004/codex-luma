@@ -49,6 +49,9 @@ export async function checkLayout(root,scene){
           if(geometry()!==before)fail('切换至无近期预警的账号后卡片或日历移位')
           q('[data-source=proxy]').click();await Promise.resolve()
           if(geometry()!==before)fail('切回有近期预警的账号后卡片或日历移位')
+          q('#quota-config').click();await Promise.resolve()
+          if(!visible(q('#q-alias-input'))||q('#q-alias').scrollWidth>q('#q-alias').clientWidth+1)fail('账号备注输入框不可用或溢出')
+          q('#quota-config').click()
           q('.q-details').open=true
           const body=q('#reset-calendar'),switcher=q('.q-sources'),top=switcher.getBoundingClientRect().top
           body.scrollTop=body.scrollHeight

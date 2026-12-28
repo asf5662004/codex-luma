@@ -346,7 +346,11 @@ footer #reset{color:var(--danger)}
 #q-empty{text-align:center;padding:18px 0}
 #q-empty p{color:var(--muted);margin:4px 0 12px}
 #q-empty button{display:block;margin:10px auto 0}
-#q-meta strong{font-weight:500;font-size:13px;color:var(--muted)}
+#q-alias{margin-bottom:12px}
+#q-alias>div{display:flex;gap:6px;margin-top:4px}
+#q-alias button{flex:none}
+#q-alias small{color:var(--muted)}
+#q-meta strong{min-width:0;overflow-wrap:anywhere;font-weight:500;font-size:13px;color:var(--muted)}
 #q-meta #quota-time{margin-left:auto;margin-right:0}
 #usage-popup #quota-refresh{display:none}
 #quota-view{padding-bottom:0;margin-bottom:10px}

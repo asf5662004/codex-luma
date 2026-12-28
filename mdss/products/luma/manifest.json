@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.2",
+  "version": "1.2.3",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.2.3",
+      "summary": "用量标题和订阅重置详情展示各自账号名，使用模拟账号更新中英文深浅色截图。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.2.2",

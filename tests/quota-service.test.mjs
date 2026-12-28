@@ -112,3 +112,29 @@ test('历史用量仅保留近七天每日最新读数，连接隔离且忽略�
   now+=86400000;used=9;assert.deepEqual(await read(),[9,7]);version='v2';assert.deepEqual(await read(),[9])
   version='v1';stale=true;used=10;assert.deepEqual(await read(),[9,7]);now+=6*86400000;assert.deepEqual(await read(),[9])
 })
+
+test('使用第三方展示名，匿名账号按连接区分备注，拒绝邮箱、密钥和标记',async t=>{
+  const root=temporary(t)
+  let version='a',displayName='',name='设计组',id='one'
+  const request=createQuotaService({root,proxy:async()=>({...config,version,displayName,selectedId:'a',imports:[{id:'a',name:'云端'}]}),
+    send:async url=>json(url.endsWith('/health')?health:{...sample,accounts:[{...sample.accounts[0],id,name}]})})
+  const account=async()=> (await request(load)).data.accounts[0]
+  const first=await account();assert.equal(first.name,'设计组')
+  name='账号 13DA2A';assert.equal((await account()).name,'云端 · 13DA2A')
+  displayName='工作连接';assert.equal((await account()).name,'工作连接 · 13DA2A');displayName=''
+  assert.equal((await account()).aliasId,first.aliasId)
+  id='two';assert.notEqual((await account()).aliasId,first.aliasId)
+  id='one';version='b';assert.notEqual((await account()).aliasId,first.aliasId)
+  for(name of ['private@example.org','sk-demo-secret','<img src=x>','https://example.org'])assert.equal((await account()).name,'云端 · 01')
+  name=config.key;assert.equal((await request(load)).code,'unsupported')
+})
+
+test('ChatGPT 用量返回当前显示名，不转发原始账号资料',async t=>{
+  const root=temporary(t),now=Date.now()
+  let name='林可',email='private@example.org'
+  const request=createQuotaService({root,official:async()=>({identity:'demo',name,email,limits:{rateLimits:{primary:{usedPercent:15,windowDurationMins:300,resetsAt:now/1000+600}}}})})
+  const reply=await request({kind:'load',source:'official'})
+  assert.equal(reply.data.accounts[0].name,'林可');assert.doesNotMatch(JSON.stringify(reply),/private/)
+  name='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'private')
+  email='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'ChatGPT')
+})

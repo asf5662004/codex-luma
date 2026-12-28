@@ -25,7 +25,7 @@ export async function showPanel(scene,defaults,css,mount){
   const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
     resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
   const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
-    accounts:[{id:'demo',name:scene.locale==='en'||scene.layout?'Demo account':'演示账号',plan:'Pro',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
+    accounts:[{id:'demo',aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?(scene.locale==='en'?'Lin Ke':'林可'):(scene.locale==='en'?'Design team':'设计组'),plan:'Pro',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
   if(scene.page==='calendar'){

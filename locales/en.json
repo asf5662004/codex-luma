@@ -1,4 +1,10 @@
 {
+  "usage.alias": "Account nickname (local only)",
+  "usage.saveAlias": "Save nickname",
+  "usage.aliasInvalid": "Do not enter keys or tokens",
+  "usage.aliasFailed": "Could not save nickname",
+  "usage.aliasSaved": "Saved. Clear and save to restore the original name.",
+  "usage.aliasCleared": "Original name restored",
   "usage.more": "View details",
   "usage.help": "Switching sources leaves the main chat unchanged. The fill shows usage and the line shows elapsed time. Pool usage includes all members. Averages group matching plans and periods.",
   "usage.account": "Accounts & models",

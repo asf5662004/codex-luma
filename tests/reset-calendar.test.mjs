@@ -165,7 +165,7 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
         page.connect(id=>page.receive(id,last?{history:[{id:String(last),at:last,posted:last,banked:false}],plans:[]}:null))
         page.connectQuota(f=>{
           if(f.kind==='load')loads++
-          const accounts=f.source==='proxy'?[account('a'),account('b')]:[account('c')]
+          const accounts=f.source==='proxy'?[account('a'),account('b')]:[{...account('c'),name:'林可'}]
           page.receiveQuota(f.id,error?{error,code:error}:{identity:f.source,data:{accounts,updatedAt:at(0),stale,pool:{total:accounts.length,available:1,abnormal:0,exhausted:1}}})
         })
         check(!loads,'页面关闭');visible(true)
@@ -186,7 +186,7 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
         error='auth';$('#quota-refresh').click();const previous=loads;now+=400000;tick()
         check(!$('#quota-results').children.length&&loads===previous,'鉴权失败清空并暂停')
         error='';stale=false; $('[data-source=official]').click()
-        check($('#quota-title').textContent.includes('ChatGPT')&&!$('.q-overview')&&$('#rc-account').parentElement.hidden,'切换来源')
+        check($('#quota-title').textContent.includes('林可')&&!$('.q-overview')&&$('#rc-account').parentElement.hidden,'切换来源')
         visible(false);check(!$('#quota-results').children.length,'离开清理');controller.abort();document.querySelector('output').textContent='pass'
       }catch(e){document.querySelector('output').textContent=e.message}
     </script>`)
