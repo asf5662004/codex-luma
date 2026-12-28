@@ -50,10 +50,9 @@ function install(name,token,state){
   form.updateRoute=data=>{
     form.current=data
     const label=data.runningMode==='chatgpt'?'ChatGPT 账号':data.runningMode==='proxy'?'第三方 API':'原有配置'
-    find('route-badge').dataset.mode=data.pending?'waiting':data.runningMode
-    find('route-badge').textContent=data.pending?'待重启':label
-    find('dev-route').textContent=data.pending?'当前使用'+label+'，下次启动切换至'+(data.mainMode==='chatgpt'?'ChatGPT 账号':data.mainMode==='proxy'?'已保存的第三方 API':'原有配置')+'。':label+(data.runningMode==='proxy'?' · '+data.model:'')
+    const detail=data.pending?'当前使用'+label+'，下次启动切换至'+(data.mainMode==='chatgpt'?'ChatGPT 账号':data.mainMode==='proxy'?'已保存的第三方 API':'原有配置')+'。':label+(data.runningMode==='proxy'?' · '+data.model:'')
     if(form.profile)form.updateAccount(form.profile)
+    form.showRoute(data.pending?'waiting':data.runningMode,data.pending?'待重启':label,detail,data)
   }
   let workspace,workspaceRevision=0
   form.updateAccount=(profile,refresh=false)=>{
@@ -107,7 +106,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
   const initial=await request({kind:'state'})
   if(!initial.state)throw Error('无法读取设置')
   const running=activeId&&activeId===initial.state.version&&!official?{
-    runningModel:initial.state.model,runningHost:URL.canParse(initial.state.url)?new URL(initial.state.url).host:''
+    runningDisplayName:initial.state.displayName,runningModel:initial.state.model,runningHost:URL.canParse(initial.state.url)?new URL(initial.state.url).host:''
   }:{}
   let profileRevision=0
   c.stopPanel=()=>{c.refreshProfile=null;c.onBinding=null;for(const job of jobs.values())job.abort();jobs.clear()}
@@ -156,7 +155,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
             const {saved,active}=await request({kind:'diagnose'},controller.signal)
             if(!saved)throw Error('state')
             const valid=activeId&&active?.version===activeId&&verified()&&active.mainMode===(official?'chatgpt':'proxy')
-            return {saved:{...saved,selectedId:saved.version},running:valid?{id:official?'chatgpt':activeId,url:active.url,model:active.model}:null}
+            return {saved:{...saved,selectedId:saved.version},running:valid?{id:official?'chatgpt':activeId,displayName:active.displayName,url:active.url,model:active.model}:null}
           }
           result=await runDiagnostic(data,process.env.CODEX_HOME||join(homedir(),'.codex'),snapshot,async()=>{
             const reply=await request({kind:'diagnoseTest',version:data.version},controller.signal)
@@ -166,7 +165,10 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
       }catch{result={error:'本地服务未响应，请检查连接后重试。'}}
       if(controller.signal.aborted||c.closed)return
       if(result.profile)profileRevision++
-      if(result.state)result.state=decorate(result.state)
+      if(result.state){
+        if(activeId===result.state.version&&!official)running.runningDisplayName=result.state.displayName
+        result.state=decorate(result.state)
+      }
       await c.evaluate(`(()=>{const root=${root},form=root?.getElementById('provider-form');
         if(form?.binding!==${JSON.stringify(name)})return 'closed'
         const reply=${JSON.stringify(result)}

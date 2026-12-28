@@ -50,7 +50,9 @@ export function diagnose(saved,running,root){
     '运行模式 '+labels[current],'保存模式 '+(Object.hasOwn(labels,mode)?labels[mode]:labels.unknown),
     '配置版本 '+consistency,'config.toml '+global]
   if(comparable&&current==='proxy'&&mode==='proxy')report.push('地址 '+(address(running.url)===target?'一致':'不同'),'默认模型 '+(running.model===saved.model?'一致':'不同'))
+  const runningName=current==='proxy'?(running.id===saved.selectedId?saved.displayName:saved.runningDisplayName||running.displayName):''
   return {running:describe(current,running),saved:describe(mode,saved),global,consistency,
+    runningName:runningName||'',savedName:mode==='proxy'?saved.displayName||'':'',
     canTest:!!same&&current==='proxy',report:report.join('\n')}
 }
 

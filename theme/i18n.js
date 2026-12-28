@@ -59,7 +59,7 @@ function watchLanguage(root,signal){
     if(element.matches('#title-results button')&&attribute)return
     if(element.matches('#modes option')&&Number(element.value)>=8)return
     if(element.matches('option[value]')&&element.value&&element.closest('#provider-model,#imported-route,#rc-account,#model'))return
-    if(attribute==='title'&&element.matches('#provider-model,#model'))return
+    if(attribute==='title'&&element.matches('#provider-model,#model,#provider'))return
     if(!attribute&&lumaMessages.has(node)){
       const next=lumaMessages.get(node)()
       if(node.data!==next)node.data=next

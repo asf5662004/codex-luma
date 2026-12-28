@@ -38,7 +38,7 @@ function state(){
   return {...form,signed}
 }
 
-async function request({action,url,key,model,pid,version}){
+async function request({action,url,key,displayName,model,pid,version}){
   if(action==='activity'&&Number.isSafeInteger(pid)&&pid>1){
     const {taskStatus}=await import('./activity.mjs')
     return {status:await taskStatus(pid)}
@@ -62,7 +62,7 @@ async function request({action,url,key,model,pid,version}){
     return result
   }
   if(['probe','list','save','restore','adopt','detach','native','chatgpt','proxy'].includes(action))
-    return configure(action,{mode:'proxy',url,key,model,version})
+    return configure(action,{mode:'proxy',url,key,displayName,model,version})
   throw Error('未知操作')
 }
 try{

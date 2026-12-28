@@ -24,6 +24,7 @@ function database(root,create=false){
   db.exec('PRAGMA busy_timeout=4000')
   if(create)db.exec(`
     CREATE TABLE IF NOT EXISTS selection (slot INTEGER PRIMARY KEY CHECK(slot=1), chosen TEXT, basis TEXT, good TEXT, previous TEXT);
+    CREATE TABLE IF NOT EXISTS route_names (id TEXT PRIMARY KEY, display_name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS imports (name TEXT PRIMARY KEY, id TEXT NOT NULL);
     INSERT OR IGNORE INTO selection(slot) VALUES(1);
   `)
@@ -63,12 +64,18 @@ function imported(db){
   if(!db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='imports'").get())return []
   return db.prepare('SELECT name,id FROM imports ORDER BY name').all()
 }
-function importedRoutes(root){
+function routeLabels(root,selectedId,runningId){
   const db=database(root)
-  try{return imported(db).map(({name,id})=>{
-    const {url,model}=revision(id,root)
-    return {name,id,url,model}
-  })}finally{db?.close()}
+  try{
+    const names=db?.prepare("SELECT 1 FROM sqlite_master WHERE name='route_names'").get()&&
+      db.prepare('SELECT display_name FROM route_names WHERE id=?')
+    const label=id=>id&&names?.get(id)?.display_name||''
+    const imports=imported(db).map(({name,id})=>{
+      const {url,model}=revision(id,root)
+      return {name:label(id)||name,id,url,model}
+    })
+    return {displayName:label(selectedId),runningDisplayName:label(runningId),imports}
+  }finally{db?.close()}
 }
 // Commit the private copies before replacing TOML. On interruption a retry reuses verified copies.
 export function migrateRoutes(root=home){
@@ -209,7 +216,7 @@ function inspect(root){
   return {row,active,version:digest([row.chosen,row.main_mode]),input:{provider,exclude,legacy:{}}}
 }
 function authState(root){
-  try{return JSON.parse(read(join(root,'auth.json')))}catch{return null}
+  try{return JSON.parse(readFileSync(join(root,'auth.json'),'utf8'))}catch(error){return error.code==='ENOENT'?undefined:null}
 }
 function chatGPTAuthed(auth){
   return !!auth&&auth.auth_mode==='chatgpt'&&typeof auth.tokens?.access_token==='string'&&!!auth.tokens.access_token.trim()
@@ -220,6 +227,7 @@ const claimText=(value,limit)=>{
 }
 export function chatGPTProfile(root=home,observeWorkspace){
   const auth=authState(root)
+  if(auth===null)return {signedIn:false,error:true,email:'',name:'',plan:''}
   if(!chatGPTAuthed(auth))return {signedIn:false,email:'',name:'',plan:''}
   let claims={}
   try{
@@ -236,7 +244,7 @@ export function chatGPTProfile(root=home,observeWorkspace){
 export function chatGPTAccount(root=home){
   return chatGPTAuthed(authState(root))
 }
-export function routeForm(root=home){
+export function routeForm(root=home,runningId){
   try{
     const {input,row,version,active}=inspect(root)
     const native=!row.chosen&&(row.main_mode==='chatgpt'||row.basis==='detached'||row.basis===input.basis)
@@ -246,7 +254,7 @@ export function routeForm(root=home){
     const candidate=saved??input.external
     const fallback=input.legacy
     const mainMode=row.main_mode||(managed||saved?'proxy':'native')
-    return {version,native,managed,imports:importedRoutes(root),mainMode,previousMode:row.previous_mode,chatGPT:chatGPTAccount(root),ready:!!saved,mode:managed||saved?'proxy':fallback.mode,external:!managed&&!saved&&!!(input.external||input.old),
+    return {version,native,managed,...routeLabels(root,active?.id,runningId),mainMode,previousMode:row.previous_mode,chatGPT:chatGPTAccount(root),ready:!!saved,mode:managed||saved?'proxy':fallback.mode,external:!managed&&!saved&&!!(input.external||input.old),
       url:candidate?.url||(input.suggestedURL||fallback.url||''),model:candidate?.model??fallback.model??'',ids:sortModels(saved?.ids??[]),
       saved:!!saved||(!input.external&&fallback.mode==='official'&&fallback.saved&&(!input.suggestedURL||input.suggestedURL===fallback.url)),blocked:false,
       selectedId:active?.id,good:recovery?revision(recovery,root).url:null,
@@ -297,7 +305,8 @@ export function selectRoute(action,expected,options={},root=home){
       return
     }
     let next
-    if(action==='adopt'&&options.importId){
+    if(action==='rename'&&active)next=active
+    else if(action==='adopt'&&options.importId){
       if(!imported(db).some(r=>r.id===options.importId))throw Error('该连接已变化，请重新加载设置。')
       next=revision(options.importId,root)
     }else if(action==='restore'){
@@ -315,7 +324,11 @@ export function selectRoute(action,expected,options={},root=home){
     }
     if(!row.chosen&&input.basis!==source(root).basis)throw Error('配置已变化，请重新检查')
     if(!validKey(read(join(next.dir,'cliproxyapi.key')).trim())||!existsSync(join(next.dir,'model-catalog.json')))throw Error('配置缺少密钥或模型目录，请重新设置。')
-    db.prepare('UPDATE selection SET chosen=?,basis=NULL WHERE slot=1').run(next.id)
+    if(action==='save'||action==='rename'){
+      if(options.displayName)db.prepare('INSERT OR REPLACE INTO route_names VALUES(?,?)').run(next.id,options.displayName)
+      else db.prepare('DELETE FROM route_names WHERE id=?').run(next.id)
+    }
+    if(action!=='rename')db.prepare('UPDATE selection SET chosen=?,basis=NULL WHERE slot=1').run(next.id)
     db.exec('COMMIT')
     return next
   }finally{db.close()}
@@ -333,7 +346,10 @@ export function markLoaded(id,root=home){
     const row=db.prepare('SELECT chosen,good,previous FROM selection WHERE slot=1').get()
     // Only called after verifying the sole freshly launched Desktop process.
     const keep=new Set([id,row.chosen,row.good,row.previous,...imported(db).map(r=>r.id)])
-    for(const name of readdirSync(directory(root)))if(uuid.test(name)&&!keep.has(name))rmSync(join(directory(root),name),{recursive:true,force:true})
+    for(const name of readdirSync(directory(root)))if(uuid.test(name)&&!keep.has(name)){
+      rmSync(join(directory(root),name),{recursive:true,force:true})
+      db.prepare('DELETE FROM route_names WHERE id=?').run(name)
+    }
     db.exec('COMMIT')
   }finally{db.close()}
 }

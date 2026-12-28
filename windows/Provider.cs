@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-internal record Provider(string Id, string Url, string Key, string Model, string[]? Ids=null, bool Official=false)
+internal record Provider(string Id, string Url, string Key, string Model, string[]? Ids=null, bool Official=false, string DisplayName="")
 {
     internal bool Ready=>Key.Length>0&&Model.Length>0&&Url.Length>0;
     internal string[] ModelsAvailable => Ids ?? (Model==""?[]:[Model]);
@@ -65,7 +65,7 @@ internal sealed class ProviderForm : Form
         Icon=Brand.App; Text=Localization.TextFor("Codex Luma · 账号与模型");
         StartPosition=FormStartPosition.CenterParent; FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=MinimizeBox=false; AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
-        Font=new Font("Microsoft YaHei UI",9);ClientSize=new Size(506,528);
+        Font=new Font("Microsoft YaHei UI",9);ClientSize=new Size(506,572);
         bool dark=Launcher.Dark;
         if(!SystemInformation.HighContrast){
             BackColor=Launcher.Ink(dark?0x181a21:0xf5f6fa);
@@ -76,6 +76,7 @@ internal sealed class ProviderForm : Form
         var profile=new Label{Text=Localization.TextFor("正在查询官方账号…"),AutoEllipsis=true,UseMnemonic=false};
         var login=new Button{Text=Localization.TextFor("查询中…"),Enabled=false};
         Account.Profile account=new();
+        var apiName=new TextBox { Text=saved?.DisplayName??"",MaxLength=64,AccessibleName=Localization.TextFor("API 名称（可选）") };
         var url=new TextBox { Text=saved?.Url??"",PlaceholderText=Localization.TextFor("https://服务地址/v1") };
         var key=new TextBox { UseSystemPasswordChar=true,PlaceholderText=saved?.Ready==true?Localization.TextFor("留空沿用当前地址的密钥"):Localization.TextFor("填写第三方 API Key") };
         var model=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
@@ -89,11 +90,13 @@ internal sealed class ProviderForm : Form
         Add(new Label { Text=Localization.TextFor("兼容 OpenAI Responses 的 HTTPS 地址") },20,95,460,22);
         Add(url,20,121,465,28);var keyLabel=new Label();Add(keyLabel,20,159,460,22);
         Add(key,20,184,465,28);Add(new Label {Text=Localization.TextFor("默认模型")},20,223,460,22);
-        Add(model,20,249,337,28);Add(fetch,365,245,120,34);Add(note,20,290,465,65);
-        Add(profile,20,366,318,32);Add(login,345,358,141,35);
-        Add(new Label{Text=Localization.TextFor("登录或退出官方账号不会自动切换主对话方式。"),ForeColor=dark?Launcher.Ink(0xb5bbca):SystemColors.GrayText},20,406,460,42);
-        var cancel=new Button{Text=Localization.TextFor("取消"),DialogResult=DialogResult.Cancel};Add(cancel,211,470,102,36);CancelButton=cancel;
-        Add(native,20,470,147,36);Add(save,323,470,162,36);
+        Add(model,20,249,337,28);Add(fetch,365,245,120,34);
+        Add(new Label{Text=apiName.AccessibleName},20,292,172,28);Add(apiName,196,288,289,28);
+        Add(note,20,334,465,65);
+        Add(profile,20,410,318,32);Add(login,345,402,141,35);
+        Add(new Label{Text=Localization.TextFor("登录或退出官方账号不会自动切换主对话方式。"),ForeColor=dark?Launcher.Ink(0xb5bbca):SystemColors.GrayText},20,450,460,42);
+        var cancel=new Button{Text=Localization.TextFor("取消"),DialogResult=DialogResult.Cancel};Add(cancel,211,514,102,36);CancelButton=cancel;
+        Add(native,20,514,147,36);Add(save,323,514,162,36);
         Launcher.PrimaryStyle(save);
         native.Visible=starting||saved?.Ready==true||replaceUnreadable;
         if(dark){
@@ -109,7 +112,7 @@ internal sealed class ProviderForm : Form
         string[] models=[];
         void RefreshMode(){
             bool api=proxy.Checked;
-            url.Enabled=key.Enabled=model.Enabled=fetch.Enabled=api;
+            apiName.Enabled=url.Enabled=key.Enabled=model.Enabled=fetch.Enabled=api;
             save.Enabled=api?model.SelectedItem!=null:account.signedIn;
             note.Text=api?Localization.TextFor("第三方 API 无需登录。更改连接后请重新获取模型。密钥仅在本机加密保存。"):
                 account.signedIn?Localization.TextFor("使用官方订阅额度。已保存的第三方配置将保留。"):Localization.TextFor("请先登录 ChatGPT，再保存官方账号模式。");
@@ -174,7 +177,7 @@ internal sealed class ProviderForm : Form
                 Persist(current with {Official=true,Id=current.Official?current.Id:Guid.NewGuid().ToString("N")});
             }else if(proxy.Checked&&model.SelectedItem is string id){
                 var same=saved!=null&&!saved.Official&&saved.Url==address&&saved.Key==selectedKey&&saved.Model==id;
-                Persist(new(same?saved!.Id:Guid.NewGuid().ToString("N"),address,selectedKey,id,models));
+                Persist(new(same?saved!.Id:Guid.NewGuid().ToString("N"),address,selectedKey,id,models,DisplayName:apiName.Text.Trim()));
             }
         };
         native.Click+=(_,_)=>{

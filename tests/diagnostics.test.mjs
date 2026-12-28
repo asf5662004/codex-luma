@@ -17,6 +17,13 @@ function fixture(t){
 test('仅在生效版本、模式、地址与模型均一致时允许测试主对话',t=>{
   const check=fixture(t)
   assert.ok(check('').canTest)
+  const named=check('',{...saved,displayName:'private-name'})
+  assert.equal(named.runningName,'private-name')
+  assert.equal(named.savedName,'private-name')
+  assert.doesNotMatch(named.report,/private-name/)
+  const pending=check('',{...saved,displayName:'new',runningDisplayName:'old'},{...active,id:'B'})
+  assert.equal(pending.runningName,'old')
+  assert.equal(pending.savedName,'new')
   for(const diff of [{id:'B'},{model:'old'},{url:'https://old.invalid'},{id:'chatgpt'}]){
     const result=check('',saved,{...active,...diff})
     assert.equal(result.canTest,false);assert.match(result.consistency,/不一致/)

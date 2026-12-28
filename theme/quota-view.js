@@ -142,6 +142,13 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     $('#quota-title').translate=true;$('#quota-title').textContent=sourceLabel[source]
     for(const b of sources)b.setAttribute('aria-pressed',String(b.dataset.source===source))
   }
+  page.setProviderName=name=>{
+    const button=sources[0]
+    button.translate=!name
+    button.title=name||''
+    if(name)button.textContent=name
+    else setMessage(button,'usage.api')
+  }
   title()
   const compactDuration=ms=>ms>=24*hour?Math.floor(ms/(24*hour))+' 天 '+Math.floor(ms/hour)%24+' 小时':duration(ms)
   function outlook(account,w){

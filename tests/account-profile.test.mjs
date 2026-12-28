@@ -46,7 +46,7 @@ test('未登录、非账号模式或只有 API Key 时不当作 ChatGPT 登录',
     assert.equal(chatGPTAccount(root),false)
   }
   const broken=fixture(t,'{bad')
-  assert.deepEqual(chatGPTProfile(broken),empty)
+  assert.deepEqual(chatGPTProfile(broken),{...empty,error:true})
   assert.equal(chatGPTAccount(broken),false)
 })
 

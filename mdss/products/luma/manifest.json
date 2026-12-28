@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.4",
+  "version": "1.2.5",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.2.5",
+      "summary": "账号与模型页增加可选 API 名称，保留四页导航与侧栏用量入口。更新待重启和矮窗口的中英文深浅色截图。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.2.4",
