@@ -17,3 +17,22 @@ test('增强模式清理外层包装，保留代码，拦截分析和语言错�
   assert.equal(enhancement.outputIssue('请检查当前页面','请检查当前页面的布局。'),'')
   assert.equal(enhancement.preservesTokens('检查 user_id 和 user_id','检查 user_id'),false)
 })
+
+test('首轮按专业需要补角色，追问隐式延续，缺少会话证据时保守处理',()=>{
+  const draft={text:'设计排产系统',route:'app://host/',editor:{closest:()=>({querySelector:()=>null})}}
+  const first=enhancement.payload(draft,0)
+  assert.match(first.template,/opening.*professional role/)
+  assert.match(first.template,/simple questions.*without a role/)
+  assert.match(first.template,/complex tasks.*acceptance criteria/)
+  assert.match(first.template,/Preserve explicit roles/)
+  assert.match(first.template,/read-only work read-only/)
+  assert.match(enhancement.payload({...draft,route:'app://host/local/id'},0).template,/Conversation: unknown/)
+  const next=enhancement.payload({...draft,thread:'secret-thread',turn:'1'},0)
+  assert.match(next.template,/follow-up.*Never repeat/)
+  assert.equal(next.text,draft.text)
+  assert.doesNotMatch(JSON.stringify(next),/secret-thread|app:\/\//)
+})
+
+test('咨询变实施、越权和角色变化不能快捷替换',()=>{
+  for(const [a,b] of [['如何排查','请修复'],['检查配置','检查配置并部署'],['只讨论','请讨论'],['Can you review?','Implement this'],['设计排产','你是架构师，请设计排产']])assert.ok(requiresPreview(a,b))
+})

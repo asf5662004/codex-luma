@@ -1,6 +1,8 @@
 import {routeForm,routeKey} from './route-profiles.mjs'
 import {endpoint} from './providers.mjs'
 
+import {projectContext} from './project-context.mjs'
+
 export function assistantService(root,send=fetch,timeout=45000){
   let job
   return async function handle(form){
@@ -9,6 +11,7 @@ export function assistantService(root,send=fetch,timeout=45000){
       if(job&&job.id===id)job.controller.abort()
       return {}
     }
+    if(kind==='project')return projectContext(form,root)
     if(job)return {error:'请等待上一项操作结束'}
     const controller=new AbortController()
     job={id,controller}

@@ -26,7 +26,14 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     const controller=new AbortController(),ui=mountWriting(panel,controller.signal)
     const host=document.getElementById('luma-writing'),get=id=>host.shadowRoot.getElementById(id)
     const icon=document.getElementById('luma-optimize'),opt=icon.shadowRoot.getElementById('run')
-    const run=()=>opt.onclick({isTrusted:true})
+    const clickOptimize=()=>opt.onclick({isTrusted:true})
+    const run=()=>{
+      clickOptimize()
+      if(calls.at(-1)?.kind==='project'){
+        page.receive(calls.pop().id,{project:''})
+        get('actions').children[1].click()
+      }
+    }
     const draft=text=>{editor.innerHTML='<p></p>';editor.firstChild.textContent=text;editor.dispatchEvent(new Event('input',{bubbles:true}))}
     check(opt.getAttribute('aria-disabled')==='true','空输入');check(host.scrollWidth<=330,'窄屏溢出')
     check(!get('ideas')&&host.nextElementSibling===editor.parentNode,'无本地建议，位置在输入框外')
@@ -58,6 +65,18 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     }
     page.setProvider(provider)
     draft('草稿');calls.length=0
+    clickOptimize();check(calls.at(-1).kind==='project'&&!calls.at(-1).text,'本地读取不带草稿')
+    page.receive(calls.pop().id,{project:'示例项目'})
+    check(!calls.length&&get('compare').querySelector('textarea').value==='示例项目','发送前可审阅')
+    get('actions').firstChild.click();check(!calls.length,'取消不外发')
+    clickOptimize();page.receive(calls.pop().id,{project:'示例项目'})
+    get('compare').querySelector('textarea').value='修改后背景';get('actions').lastChild.click()
+    check(calls.at(-1).kind==='project','确认时复核当前项目');page.receive(calls.pop().id,{project:'另一个项目'})
+    check(!calls.length&&get('compare').querySelector('textarea').value==='另一个项目','项目变化后重新审阅')
+    get('compare').querySelector('textarea').value='修改后背景';get('actions').lastChild.click()
+    page.receive(calls.pop().id,{project:'另一个项目'})
+    check(JSON.parse(calls.at(-1).text).project==='修改后背景'&&!calls.at(-1).text.includes('示例项目'),'只发送审阅后的内容')
+    clickOptimize();calls.length=0
     const original=composerSnapshot(editor).text
     const picker=page.querySelector('#model')
     check(picker.value==='main'&&picker.length===2&&!page.querySelector('input[type=password]'),'复用第三方模型')

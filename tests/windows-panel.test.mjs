@@ -158,3 +158,17 @@ test('Windows 额度绑定仅使用查询通道，拒绝错误类型和过大请
   assert.equal(requests.length,2);assert.equal(calls.length,1)
   assert.match(requests[0],/\/control\/\{"kind":"quota"/)
 })
+
+test('Windows 项目审阅请求仅走本地读取，不调用模型进程',async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const dir=mkdtempSync(join(tmpdir(),'luma-panel-')),old=process.env.CODEX_HOME
+  t.after(()=>{if(old===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=old;rmSync(dir,{recursive:true,force:true})})
+  process.env.CODEX_HOME=dir
+  const {c,writing,invoke,results,calls}=fixture()
+  await attachPanel(c,'A',invoke)
+  const id=randomUUID()
+  await writing.send({id,kind:'project',version:'A',thread:'missing'})
+  assert.equal(calls.length,1);assert.equal(results[0][0],id);assert.equal(results[0][1].project,'')
+})
