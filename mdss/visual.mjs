@@ -1,0 +1,90 @@
+import {execFileSync} from 'node:child_process'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {showPanel} from './fixture.mjs'
+
+const root=resolve(import.meta.dirname,'..'),base=join(import.meta.dirname,'products/luma/source/snapshots')
+const read=file=>readFileSync(file,'utf8'),source=file=>read(join(root,'theme',file))
+const spec=JSON.parse(read(join(base,'index.json')))
+const chrome=process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const capture=process.argv[2]==='--capture'
+if(process.platform!==spec.platform||!existsSync(chrome)){
+  if(process.argv[2]!=='--if-supported')throw Error('截图基准需要 macOS 和 Chrome，可通过 CHROME_BIN 指定路径')
+  console.warn('MDSS 未执行像素比对，当前环境缺少 macOS 或 Chrome')
+  process.exit(0)
+}
+const work=mkdtempSync(join(tmpdir(),'luma-mdss-'))
+const output=mkdtempSync(join(tmpdir(),'luma-screens-'))
+const bilingual=existsSync(join(root,'theme/i18n.js'))
+const helpers=['thread-width','panel-help','quota-view','reset-calendar','composer','predictions','prompt-optimize','metrics']
+const language=bilingual?`const lumaStrings=${read(join(root,'locales/en.json'))},lumaLanguage={mode:'zh-CN',system:'zh-CN'};\n${source('i18n.js')}`:''
+const defaults=source('render.js').match(/const defaults=\{[\s\S]*?\n  (?=const systemDark)/)?.[0]
+if(!defaults)throw Error('请核对 theme/render.js 中的面板默认设置')
+const script=`${language}\n${helpers.map(name=>source(name+'.js')).join('\n')}
+const source={blur:7},currentPrism={aura:'balanced',spectrum:'neon',glow:true,ripples:true,conversation:true}
+${defaults}
+const mount=${source('panel.js')};
+const css=${JSON.stringify(source('panel.css'))};
+(${showPanel})(scene,defaults,css,mount).catch(e=>document.title=e.message)`
+writeFileSync(join(work,'panel.js'),script)
+function browser(html,args=[]){
+  const file=join(work,'index.html')
+  writeFileSync(file,'<!doctype html><meta charset="utf-8"><body style="background:#ddd">'+html)
+  return execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--disable-extensions',
+    '--force-device-scale-factor=1','--force-color-profile=srgb','--user-data-dir='+join(work,'profile'),
+    '--virtual-time-budget=700','--dump-dom',...args,pathToFileURL(file).href],
+    {encoding:'utf8',timeout:25000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']})
+}
+// Use Chrome's PNG decoder so metadata and compression never count as changed pixels.
+async function compare(images){
+  const [a,b]=await Promise.all(images.map(async data=>{
+    const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();return image
+  }))
+  const w=a.width,h=a.height
+  if(w!==b.width||h!==b.height)throw Error('截图尺寸变化')
+  const canvas=document.createElement('canvas');canvas.width=3*w;canvas.height=h
+  const ctx=canvas.getContext('2d');ctx.drawImage(a,0,0);ctx.drawImage(b,w,0)
+  const left=ctx.getImageData(0,0,w,h),right=ctx.getImageData(w,0,w,h),mask=ctx.createImageData(w,h)
+  let changed=0
+  for(let i=0;i<left.data.length;i+=4){
+    const diff=[0,1,2].some(c=>Math.abs(left.data[i+c]-right.data[i+c])>16)
+    if(diff)changed++
+    mask.data.set(diff?[220,25,60,255]:[245,245,245,255],i)
+  }
+  ctx.putImageData(mask,w*2,0)
+  document.body.textContent=JSON.stringify({changed,strip:changed?canvas.toDataURL().split(',')[1]:null})
+}
+function difference(expected,actual,file){
+  if(expected.equals(actual))return 0
+  const images=[expected,actual].map(buf=>buf.toString('base64'))
+  writeFileSync(join(work,'compare.js'),`(${compare})(${JSON.stringify(images)}).catch(e=>document.body.textContent=e.message)`)
+  const html=browser('<script src="compare.js"></script>')
+  const result=JSON.parse(html.match(/<body[^>]*>(.*?)<\/body>/s)[1])
+  if(result.strip)writeFileSync(file,Buffer.from(result.strip,'base64'))
+  return result.changed
+}
+let count=0,failures=0
+try{
+  for(const item of spec.scenes)for(const theme of spec.themes){
+    const scene={drawerWidth:spec.drawerWidth,...item,theme}
+    const id=`${item.id}-${theme}`,name=id+'.png',actual=join(output,name)
+    const html=browser(`<script>const scene=${JSON.stringify(scene)}</script><script src="panel.js"></script>`,
+      ['--window-size='+(item.viewport||spec.viewport).join(','),'--screenshot='+actual])
+    const title=html.match(/<title>(.*?)<\/title>/s)?.[1]
+    if(title!=='ready')throw Error(`${id} ${title||'面板未就绪'}`)
+    count++
+    if(capture)continue
+    const expected=join(base,bilingual&&item.languageVariant?'language':'',name)
+    const pixels=difference(readFileSync(expected),readFileSync(actual),join(output,id+'-comparison.png'))
+    if(pixels>80){failures++;console.error(`${id} 有 ${pixels} 个差异像素`)}
+  }
+  if(!count)throw Error('没有截图场景')
+  console.log(`MDSS ${bilingual?'双语版':'中文版'} · ${count} 张${capture?'候选截图':`截图 · ${failures} 项超限`}`)
+  if(failures)process.exitCode=1
+  if(!capture&&!failures)rmSync(output,{recursive:true,force:true})
+}finally{
+  rmSync(work,{recursive:true,force:true})
+  if(existsSync(output))console.log('截图目录',output)
+}

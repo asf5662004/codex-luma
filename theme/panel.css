@@ -99,8 +99,8 @@ output{flex:0 0 52px;text-align:right;color:var(--accent);font-variant-numeric:t
 :is(#main-modes,.width-row) button::before{content:"";display:inline-block;width:13px;height:13px;box-sizing:border-box;vertical-align:-2px;border:1.5px solid currentColor;border-radius:50%;margin-right:6px}
 :is(#main-modes,.width-row) button:is([aria-pressed=true],[aria-checked=true])::before{border-width:4px}
 #palette button{position:relative;flex:1;padding:6px 4px;font-size:12px}
-#palette i{display:block;height:30px;margin-bottom:4px;border-radius:5px;border:1px solid var(--line)}
-#palette [aria-pressed=true]::after{content:"✓";position:absolute;top:12px;right:9px;width:18px;line-height:18px;background:var(--accent);color:var(--on-accent);border-radius:50%}
+#palette i{display:block;margin-bottom:4px;border-radius:5px;border:1px solid var(--line)}
+#palette [aria-pressed=true]::after{content:"✓";position:absolute;top:9px;right:7px;width:18px;line-height:18px;background:var(--accent);color:var(--on-accent);border-radius:50%}
 summary{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600;padding:12px 0;list-style:none}
 summary::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:14px}
 details[open]>summary::after{transform:rotate(45deg)}
@@ -146,7 +146,6 @@ a{color:var(--accent)}
 .account-pill::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:4px;vertical-align:2px}
 #account-hint{grid-column:1/-1;margin-top:8px}
 #account-hint.chip{padding:8px 12px;border-radius:8px;background:var(--subtle)}
-#account-hint.chip.info{color:var(--accent)}
 #account-hint.warn,.account-pill.warn{color:var(--warning)}
 #provider-account.accent:enabled{color:var(--accent);border-color:currentColor}
 @container(max-width:337px){.account-card{grid-template-columns:36px minmax(0,1fr);row-gap:4px}#provider-account{grid-column:2;justify-self:start}}
@@ -281,3 +280,32 @@ a{color:var(--accent)}
 .panel-info:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--accent);background:var(--subtle)}
 .panel-tip:not(:popover-open){display:none!important}
 .panel-tip{position:fixed;inset:auto;margin:0;width:min(290px,calc(100vw - 16px));max-height:45vh;overflow:auto;pointer-events:auto;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px;line-height:19px;box-shadow:0 5px 20px #0003;overflow-wrap:anywhere}
+
+/* The miniature follows the selected theme, independently of the drawer palette. */
+[data-theme=obsidian]{--preview-page:#111114;--preview-side:#23242b;--preview-accent:#468aca}
+[data-theme=warm]{--preview-page:#382820;--preview-side:#211913;--preview-accent:#fdc480}
+[data-theme=crystal]{--preview-page:#fff;--preview-side:#eef2f8;--preview-accent:#628ed9}
+[data-theme=alabaster]{--preview-page:#f8ebd8;--preview-side:#e8d6bb;--preview-accent:#a76226}
+#palette i{position:relative;height:44px;background:linear-gradient(to right,var(--preview-side) 27%,var(--preview-page) 27%)}
+#palette i::before,#palette i::after{content:"";position:absolute;border-radius:3px}
+#palette i::before{top:7px;left:5%;width:17%;height:3px;background:var(--preview-accent);box-shadow:0 7px var(--preview-accent),0 14px var(--preview-accent);opacity:.75}
+#palette i::after{left:35%;right:8%;bottom:5px;height:7px;border:1px solid var(--preview-accent);background:var(--preview-side)}
+[data-group]>summary{justify-content:flex-start;gap:2px}
+[data-group]>summary::after{margin-left:auto}
+[data-group]:first-child{border:none;margin-top:0}
+[data-group]:first-child>summary{padding-top:2px}
+[data-group] h3{margin:12px 0 2px;font-size:13px;color:var(--muted)}
+#route-summary{white-space:pre-line;background:var(--subtle);border-radius:8px;padding:8px 12px;margin-top:10px;font-size:12px;overflow-wrap:anywhere}
+#running-route{color:var(--accent)}
+#next-route{color:var(--warning);margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
+#model-source{margin:-2px 0 8px;overflow-wrap:anywhere}
+footer #about{color:var(--muted)}
+footer #reset{color:var(--danger)}
+@media(max-height:680px){
+  header{min-height:44px}
+  #content{padding-block:10px}
+  #content footer{padding:0;margin-top:12px;min-height:34px}
+  footer a{display:none}
+  .config-bar{padding-block:6px}
+  article>:is(h3,.title,.section):not(:first-child){padding-top:10px;margin-top:10px}
+}

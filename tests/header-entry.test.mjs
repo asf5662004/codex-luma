@@ -39,7 +39,8 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(installed.querySelector('#provider-url')&&!installed.querySelector('[data-account-action=preset]'),'安装版页内代理配置')
       release.abort()
       let theme='obsidian'
-      const panel=await mount({development:true,defaults,opt:{...defaults,version},apply:()=>{},activeTheme:()=>theme,css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
+      const opt={...defaults,version}
+      const panel=await mount({development:true,defaults,opt,apply:()=>{},activeTheme:()=>theme,css:${JSON.stringify(read('panel.css'))},signal:controller.signal})
       mountWriting(panel,controller.signal)
       const root=$('#cp-dock').shadowRoot,drawer=root.querySelector('#drawer'),fallback=root.querySelector('#prism')
       check(root.querySelector('header small').textContent===version+' · DEV'&&root.querySelector('#credits strong').textContent==='Codex Luma '+version+' · DEV','开发版版本号')
@@ -52,10 +53,26 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(!drawer.hidden&&icon.ariaExpanded==='true','打开')
       const el=q=>root.querySelector(q),styleOf=q=>getComputedStyle(el(q))
       check([...root.querySelectorAll('nav button')].map(n=>n.textContent).join('/')==='外观/工作区/账号与模型/AI 助手/用量与重置','五页导航')
+      if(innerHeight<=680){
+        drawer.style.width='380px'
+        el('[data-tab=account]').click()
+        const content=el('#content'),bar=el('#account-bar')
+        check(content.contains(el('footer'))&&content.clientHeight>=280,'矮窗口释放内容空间')
+        content.scrollTop=content.scrollHeight
+        check(el('#about').offsetHeight&&bar.getBoundingClientRect().top>=content.getBoundingClientRect().bottom-1,'操作栏固定且许可入口可达')
+        $('output').textContent='pass';return
+      }
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
       check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#native-predictions'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
-      check(!root.querySelector('details[open],details details'),'低频分组单层默认收起')
+      check([...root.querySelectorAll('details[open]')].map(d=>d.dataset.group).join(',')==='layout-help,reading','默认仅展开布局与阅读')
+      check(el('[name=fit]').parentElement.hidden&&el('[name=wallpaper]').parentElement.hidden&&el('#original').disabled,'未选取媒体时隐藏无效设置')
+      check(root.querySelectorAll('#palette button i').length===4,'四个主题预览')
+      opt.custom=true;opt.wallpaper=true;panel.reflect()
+      check(!el('[name=fit]').parentElement.hidden&&!el('#original').disabled,'有媒体时可调布局')
+      opt.wallpaper=false;panel.reflect()
+      check(el('[name=fit]').parentElement.hidden&&!el('[name=wallpaper]').parentElement.hidden,'关闭壁纸保留重开入口')
+      opt.custom=false;panel.reflect()
       const folds=[...root.querySelectorAll('article:not(#provider-form) details')]
       folds.forEach(d=>d.open=true)
       el('#content').scrollTop=100
@@ -71,6 +88,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(prediction.textContent.includes('无需登录')&&!el('#apiPrediction').checked,'第三方建议默认关闭')
       accountForm.renderAccount({signedIn:true,mainMode:'chatgpt',runningMode:'proxy'})
       check(prediction.textContent.includes('当前仍使用第三方'),'切换尚未生效')
+      check(el('#running-route').textContent.includes('第三方 API')&&el('#next-route').innerText.includes('ChatGPT'),'切换前后来源分列')
+      accountForm.renderAccount({signedIn:true,pending:true,runningMode:'proxy',mainMode:'proxy',runningModel:'old-model',model:'new-model'})
+      check(el('#running-route').textContent.includes('old-model')&&!el('#running-route').textContent.includes('new-model')&&el('#next-route').textContent.includes('new-model'),'不将保存模型误报为运行模型')
       accountForm.renderAccount({signedIn:false,mainMode:'chatgpt',runningMode:'chatgpt'})
       check(prediction.textContent.includes('先登录'),'未登录指引')
       accountForm.renderAccount({signedIn:true,mainMode:'chatgpt',runningMode:'chatgpt'})
@@ -137,6 +157,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       }
       root.querySelector('[data-tab="account"]').click()
       panel.showWriting();check(!el('#writing').hidden&&el('#assistant-service').textContent.includes('已配置'),'AI 助手服务状态')
+      check(el('#model-source').textContent.includes('example.org')&&el('#model-source').textContent.includes('计费'),'展示服务商主机和计费来源')
+      el('#optimize').click();check(!el('#model').offsetHeight&&el('#native-predictions').offsetHeight,'关闭优化仍可设置预测')
+      el('#assistant-cancel').click();check(el('#model').offsetHeight&&el('#optimizer').title==='Prompt Enhancement','取消恢复优化设置')
       const info=el('#writing .panel-info'),help=el('#optimize-note'),bodyHeight=el('#writing').offsetHeight
       check(root.querySelectorAll('#writing .panel-info').length===5&&!help.offsetHeight&&!prediction.offsetHeight,'常规提示默认不占空间')
       info.dispatchEvent(new FocusEvent('focus'));check(help.matches(':popover-open')&&help.textContent.includes('可能计费')&&bodyHeight===el('#writing').offsetHeight,'聚焦提示不改变布局')
@@ -284,15 +307,24 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(entry.isConnected&&entry.nextElementSibling===$('header button')&&document.querySelectorAll('#cp-header-entry').length===1,'重挂载')
       $('header').remove();panel.place()
       check(!entry.isConnected&&!fallback.hidden&&$('textarea').value==='草稿','保留草稿')
+      const stats=el('[data-group=stats]')
+      stats.open=false;stats.open=true
+      await new Promise(resolve=>stats.addEventListener('toggle',resolve,{once:true}))
       controller.abort()
+      const remount=new AbortController()
+      await mount({development:true,defaults,opt,apply:()=>{},activeTheme:()=>theme,css:'',signal:remount.signal})
+      check($('#cp-dock').shadowRoot.querySelector('[data-group=stats]').open,'重挂后保留统计展开偏好')
+      remount.abort()
       check(!$('#cp-dock')&&!$('#cp-header-entry'),'卸载')
       $('output').textContent='pass'
     })().catch(e=>document.querySelector('output').textContent=e.message)
     </script>`)
-    const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking',
-      '--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
-      {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
-    assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+    for(const size of ['1100,900','600,600']){
+      const html=execFileSync(chrome,['--headless','--window-size='+size,'--no-first-run','--disable-background-networking',
+        '--user-data-dir='+join(dir,'profile-'+size),'--dump-dom',pathToFileURL(file).href],
+        {encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+      assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+    }
   }finally{rmSync(dir,{recursive:true,force:true})}
 })
 
@@ -375,19 +407,19 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
       check(typeof form.renderAccount==='function','账号渲染接口')
       form.renderAccount({signedIn:true,matched:true,mainMode:'chatgpt',runningMode:'chatgpt',email:'lin.ke@example.com',name:'林可',plan:'pro'})
       checkDot(true)
-      check($('#account-title').textContent==='lin.ke@example.com'&&$('#account-pill').textContent==='已匹配'&&!$('#account-pill').classList.contains('warn')&&$('#account-meta').textContent==='林可 · Pro 订阅'&&!$('#account-sub').hidden&&$('#account-hint').textContent==='当前主对话使用 ChatGPT 账号额度。'&&$('#provider-account').textContent==='退出登录'&&$('#provider-account').dataset.action==='logout'&&!$('#provider-account').classList.contains('accent')&&!$('#account-avatar').classList.contains('muted'),'已匹配')
+      check($('#account-title').textContent==='lin.ke@example.com'&&$('#account-pill').textContent==='已匹配'&&!$('#account-pill').classList.contains('warn')&&$('#account-meta').textContent==='林可 · Pro 订阅'&&!$('#account-sub').hidden&&$('#account-hint').hidden&&$('#running-route').textContent==='当前使用 · ChatGPT 账号 · 账号额度'&&$('#next-route').hidden&&$('#provider-account').textContent==='退出登录'&&$('#provider-account').dataset.action==='logout'&&!$('#provider-account').classList.contains('accent')&&!$('#account-avatar').classList.contains('muted'),'已匹配')
       form.renderAccount({signedIn:true,matched:false,mainMode:'chatgpt',runningMode:'chatgpt',email:'lin.ke@example.com',name:'林可',plan:'pro'})
       checkDot(true)
       check($('#account-pill').textContent==='待同步'&&$('#account-pill').classList.contains('warn')&&$('#account-hint').classList.contains('chip')&&$('#account-hint').classList.contains('warn')&&$('#account-hint').textContent==='客户端会话尚未同步到该账号，重启客户端后生效。','待同步')
       form.renderAccount({signedIn:true,matched:true,mainMode:'proxy',runningMode:'proxy',model:'deepseek-flash',email:'lin.ke@example.com',name:'林可',plan:'pro'})
       checkDot(true)
-      check($('#account-pill').textContent==='已匹配'&&$('#account-hint').classList.contains('chip')&&$('#account-hint').classList.contains('info')&&$('#account-hint').textContent==='当前主对话：第三方 API · deepseek-flash，未使用 ChatGPT 账号额度。','第三方 API')
+      check($('#account-pill').textContent==='已匹配'&&$('#account-hint').hidden&&$('#running-route').textContent==='当前使用 · 第三方 API · 服务商计费\\ndeepseek-flash','第三方 API')
       form.renderAccount({signedIn:false})
       checkDot(false)
       check($('#account-title').textContent==='未登录 ChatGPT 账号'&&$('#account-sub').hidden&&$('#provider-account').textContent==='设备码登录'&&$('#provider-account').dataset.action==='login'&&$('#provider-account').classList.contains('accent')&&$('#account-avatar').classList.contains('muted')&&$('#account-hint').textContent==='登录后可在「主对话模式」选择 ChatGPT 账号。','未登录')
       form.renderAccount({signedIn:true,matched:true,mainMode:'chatgpt',runningMode:'chatgpt',email:'<img src=x onerror=alert(1)>',name:'',plan:''})
       checkDot(true)
-      check($('#account-title').textContent==='<img src=x onerror=alert(1)>'&&$('#account-title').children.length===0&&$('#account-meta').hidden&&$('#account-hint').textContent==='当前主对话使用 ChatGPT 账号额度。','以文本渲染')
+      check($('#account-title').textContent==='<img src=x onerror=alert(1)>'&&$('#account-title').children.length===0&&$('#account-meta').hidden&&$('#account-hint').hidden&&$('#running-route').textContent==='当前使用 · ChatGPT 账号 · 账号额度'&&$('#next-route').hidden,'以文本渲染')
       controller.abort()
       checkDot(false)
       document.querySelector('output').textContent='pass'

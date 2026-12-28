@@ -27,7 +27,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     time.textContent=updated?display(updated).slice(-5)+' 更新':''
     time.title=updated?display(updated):''
     status.textContent=message;status.classList.toggle('rc-wait',warn)
-    $('#quota-refresh').disabled=!!job;$('#quota-apply').disabled=!!job
+    $('#quota-refresh').disabled=!!job||!send;$('#quota-apply').disabled=!!job||!send
+    $('#quota-refresh').textContent=warn?'重试':'刷新'
   }
   function viewSettings(open){
     settings.hidden=!open;$('#quota-config').setAttribute('aria-expanded',String(open))
@@ -187,7 +188,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       blocked=confirm||['auth','confirm','signed_out','unconfigured','invalid','unsupported','forbidden'].includes(reply?.code)
       if(blocked||kind==='state')clear()
       else if(current){stale=true;render()}
-      report((reply?.error||'暂时无法查询额度。')+(current?' 正在显示缓存。':''),true)
+      const stamp=Date.parse(current?.updatedAt)
+      report((reply?.error||'暂时无法查询额度。')+(current?(stamp?' · 缓存于 '+display(stamp):' 正在显示缓存。'):''),true)
       return
     }
     if(kind==='state'){
@@ -230,7 +232,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     active=value;clearTimeout(timer);job=null;attempt=0;blocked=false
     if(!active){viewSettings(false);clear();identity='';endpoint='';return}
     source=read(storage)==='official'?'official':'proxy';title()
-    if(send)request('state');else report('等待连接本地助手…')
+    if(send)request('state');else report('额度来源尚未就绪。')
   }
   signal.addEventListener('abort',()=>visible(false),{once:true})
   return {visible,tick(){

@@ -168,25 +168,25 @@ function mountWriting(panel,parentSignal){
   const prefs={apiPrediction:false,enhanced:true,contextTurns:0,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
   try{Object.assign(prefs,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
   const $=selector=>page.querySelector(selector)
-  page.innerHTML=`<div class="provider-row"><span id="assistant-service" role="status">正在读取第三方 API…</span><button class="link" id="provider">管理服务 ›</button></div>
+  page.innerHTML=`<div class="provider-row"><span id="assistant-service" role="status">正在读取第三方 API…</span><button class="link" id="provider">管理服务 <span aria-hidden="true">→</span></button></div>
     <div class="title"><h3 id="model-heading">提示词优化</h3>${panelHelp('optimize-note','提示词优化','点击优化会将草稿和模板发送至第三方 API，可能计费。')}</div>
     <label>显示优化按钮<input type="checkbox" role="switch" id="optimize"></label>
-    <label>优化方式<select id="optimizer"><option value="enhance">Prompt Enhancement</option><option value="legacy">Luma 原有模板</option></select></label>
+    <div id="optimization-settings"><label>优化方式<select id="optimizer"><option value="enhance" title="Prompt Enhancement">增强优化</option><option value="legacy">Luma 原有模板</option></select></label>
     <label>优化模型<select id="model" disabled><option>等待读取模型</option></select></label>
+    <p id="model-source"></p>
     <div id="context-setting"><label>附带上下文<select id="context-turns" aria-describedby="context-note"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select></label>
       ${panelHelp('context-note','附带上下文','最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。')}</div>
     <div class="help-switch"><label for="quick">快捷替换</label>${panelHelp('quick-note','快捷替换','跳过常规预览，直接替换草稿。关键限制变化时仍需预览。')}<input type="checkbox" role="switch" id="quick" aria-describedby="quick-note"></div>
-    <p id="model-source"></p>
     <div id="legacy-templates"><div class="title"><h3 id="templates">优化模板</h3><button class="link" id="reset-mode">重置模板</button><button class="link" id="remove-mode">删除模板</button></div>
     <label>优化模式<select id="modes"></select></label>
     <textarea rows="4" id="template" aria-label="优化模板" maxlength="7800"></textarea>
     <input hidden type="text" id="mode-name" placeholder="新模板名称" maxlength="24" aria-label="新模板名称">
     <div class="actions"><button id="new-mode">另存为新模板</button><button id="edit-mode" class="primary">保存模板</button></div>
-    <p id="template-status" role="status"></p></div>
+    <p id="template-status" role="status"></p></div></div>
     <div class="title"><h3 id="native-predictions">显示预测消息</h3>${panelHelp('prediction-help','显示预测消息',`
       <span id="prediction-description">根据对话内容预测你的下一条消息。按 Tab 键即可接受。</span>
       <p id="official-note">在 Codex「设置 → 常规」开启「显示预测消息」。计划模式不提供预测。</p>
-      <p id="prediction-mode-note"></p>`)}<button class="link" id="prediction-account">主对话模式 ›</button></div>
+      <p id="prediction-mode-note"></p>`)}<button class="link" id="prediction-account">主对话模式 <span aria-hidden="true">→</span></button></div>
     <p id="prediction-status" role="status">正在确认主对话模式…</p>
     <div id="api-options" hidden>
       <div class="help-switch"><label for="apiPrediction">使用第三方 API 进行预测</label>${panelHelp('api-help','第三方 API 预测',`
@@ -414,6 +414,7 @@ function mountWriting(panel,parentSignal){
     if(modified()){
       const text=template.value.trim(),name=nameField.value.trim()
       if(!text||!nameField.hidden&&!name){
+        $('#optimization-settings').hidden=false
         notice.className='provider-error';notice.textContent=text?'请填写新模板名称，或取消另存。':'模板内容不能为空。';return false
       }
       if(!nameField.hidden)draft.mode=next.modes.push([name,text])-1
@@ -443,12 +444,18 @@ function mountWriting(panel,parentSignal){
     models.disabled=!ids.length
     $('#assistant-service').textContent=ids.length?'第三方 API 已配置':state.saved?'第三方 API 暂无可用模型':'第三方 API 未配置'
     $('#provider').title=ids.length?state.url+' · '+ids.length+' 个模型':'管理第三方 API'
-    $('#model-source').textContent=ids.length?'':'请先在「账号与模型」中保存可用配置。'
+    let service='第三方 API'
+    try{service=new URL(state.url).host||service}catch{}
+    $('#model-source').textContent=ids.length?service+' · 由服务商计费':'请先在「账号与模型」中保存可用配置。'
     notice.textContent=''
     refresh()
   }
   models.onchange=()=>{models.title=models.value;changed()}
-  $('#provider').onclick=()=>page.getRootNode().querySelector('[data-tab="account"]').click()
+  $('#provider').onclick=()=>{
+    const root=page.getRootNode()
+    root.querySelector('[data-tab="account"]').click()
+    if(!root.querySelector('#provider-form').hidden)root.querySelector('#provider-fields').scrollIntoView({block:'center'})
+  }
   testButton.onclick=e=>{
     const target=testTarget()
     if(!e.isTrusted||pending||!target)return
@@ -471,7 +478,9 @@ function mountWriting(panel,parentSignal){
   }
   const optimizer=$('#optimizer'),turns=$('#context-turns')
   function showOptimizer(){
+    $('#optimization-settings').hidden=!$('#optimize').checked
     const enhanced=optimizer.value==='enhance'
+    optimizer.title=enhanced?'Prompt Enhancement':'Luma 原有模板'
     $('#context-setting').hidden=!enhanced
     $('#legacy-templates').hidden=enhanced
   }
@@ -481,7 +490,8 @@ function mountWriting(panel,parentSignal){
     }
     showOptimizer();changed()
   }
-  for(const k of ['apiPrediction','optimize','quick'])$('#'+k).onchange=changed
+  $('#optimize').onchange=()=>{showOptimizer();changed()}
+  for(const k of ['apiPrediction','quick'])$('#'+k).onchange=changed
   function options(el,list,index){
     el.replaceChildren(...list.map(([name],i)=>new Option(name,String(i))))
     el.selectedIndex=Math.min(Math.max(index,0),list.length-1)

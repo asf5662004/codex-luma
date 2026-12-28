@@ -35,6 +35,8 @@ test('Windows panel uses real element IDs, attaches once, and labels pending cha
   await form.send({id:1,kind:'save',version:'A'})
   assert.equal(nodes['route-badge'].textContent,'待重启')
   assert.equal(results[0][1].state.pending,true)
+  assert.equal(results[0][1].state.runningModel,'main')
+  assert.equal(results[0][1].state.runningHost,'example.invalid')
   await writing.send({kind:'test',version:'B',id:randomUUID()});assert(results[1][1].tested)
   delete form.binding;await attachPanel(c,'B',invoke);assert.equal(form.state.pending,true)
 })

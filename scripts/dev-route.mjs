@@ -110,6 +110,7 @@ export function devPanel(pid,current){
     const failed=verified&&failedProbe?.id===running.id
     const badge=failed?'连接异常':waiting?'等待重启':verified?'第三方 API':running?.id==='chatgpt'?(signedIn?'ChatGPT':'需登录'):'未确认'
     const route=routeLabel(running,state)
+    const runningHost=verified&&URL.canParse(running.url)?new URL(running.url).host:''
     const initial=await c.evaluate(`String(document.getElementById('cp-dock')?.shadowRoot?.querySelector('#provider-form')?.binding!==${JSON.stringify(name)})`)
     const data=initial==='true'?state:null
     await c.evaluate(`(async()=>{
@@ -130,6 +131,8 @@ export function devPanel(pid,current){
         plan:${JSON.stringify(profile.plan)},
         matched:!!report.matched,
         mainMode:${JSON.stringify(state.mainMode||'')},
+        savedHost:${JSON.stringify(URL.canParse(state.url)?new URL(state.url).host:'')},
+        pending:${waiting},runningHost:${JSON.stringify(runningHost)},runningModel:${JSON.stringify(verified?running.model:'')},
         runningMode:${JSON.stringify(state.runningMode||'unknown')},
         model:${JSON.stringify(state.model||'')}
       })
