@@ -173,12 +173,20 @@ const writingModes=[
   ['自定义','按原有语言润色表达。']
 ]
 const writingRules='仅改写用户的提示词，只返回改写后的提示词，不要回答或执行。保留原意、语言、数字、路径、代码、明确限制与已定方案。不得新增需求、扩大授权或将咨询变成实施。\n'
-function requiresPreview(before,after){
-  const tokens=text=>text.match(/```[\s\S]*?```|`[^`]+`|(?:https?:\/\/|[.~]?\/)[^\s，。]+|[\w.-]+\.[a-zA-Z]+\b|\d+(?:\.\d+)*|只读|只分析|仅分析|不(?:要|得|允许|修改|执行)|禁止|暂不|未经|必须|严禁|do not|never/gi)||[]
-  if(JSON.stringify(tokens(before))!==JSON.stringify(tokens(after)))return true
-  // A wording change may imply new authority. Require a human review in both modes.
-  const signals=text=>text.match(/只(?:看|讨论|评估|检查|解释|给方案)|仅(?:限|建议|讨论|评估|检查)|先确认|暂缓|无需|别|不许|不允许|不得|不要|不能|可以吗|能否|是否|为什么|如何|怎么|[?？]|修复|修正|修好|修补|改动|改写|更改|改造|调整|替换|重构|落地|修改|执行|实现|开发|删除|部署|安装|重启|发布|提交|推送|发送|写入|上线|你是|担任|扮演|\b(?:read[- ]only|only|never|without|no|not|don['’]t|can|could|should|how|why|edit|modify|implement|fix|repair|resolve|patch|change|replace|rewrite|refactor|run|execute|delete|deploy|install|restart|publish|commit|push|send|write|act as|you are)\b/gi)||[]
-  return JSON.stringify(signals(before))!==JSON.stringify(signals(after))
+function previewReason(before,after){
+  // Ignore list numbering, but keep versions, limits, paths and code intact.
+  const tokens=text=>text.replace(/^\s*\d+[.)、]\s+(?!\d)/gm,'').match(/```[\s\S]*?```|`[^`]+`|(?:https?:\/\/|[.~]?\/|[A-Za-z]:\\)[^\s，。；！？]+|[\w.-]+\.[a-zA-Z]+\b|[-+]?\d+(?:\.\d+)*(?:[ \t]*(?:%|秒|分钟|小时|天|次|个|毫秒|MB|GB))?/gi)||[]
+  const differs=fn=>JSON.stringify(fn(before))!==JSON.stringify(fn(after))
+  if(differs(tokens)||!enhancement.preservesTokens(before,after))return '代码、路径或数字发生变化'
+  const limits=text=>text.match(/只读|只(?:能|分析|看|讨论|评估|检查|解释|给|允许|需)|仅(?:限|分析|建议|讨论|评估|检查|需|允许)|先确认|暂缓|无需|别(?:动|改|删|执行)|不(?:许|允许|得|要|能|可|必|修改|执行|发布|部署|删除|推送|提交)|禁止|暂不|未经|必须|严禁|请勿|切勿|先别|不准|不改|不动|仅做|只做|别发布|别推送|别部署|\b(?:read[- ]only|only|never|without|no|not|must|don['’]t)\b/gi)||[]
+  if(differs(limits))return '限制条件发生变化'
+  const actions=text=>text.match(/修复|修正|修好|修补|改动|改写|更改|改造|调整|替换|重构|落地|修改|执行|实现|开发(?!工程师|者)|删除|移除|覆盖|清空|部署|安装|重启|发布|提交|推送|发送|写入|上线|合并|授权|批准|上传|运行|\b(?:edit|modify|implement|fix|repair|resolve|patch|change|replace|rewrite|refactor|run|execute|delete|deploy|install|restart|publish|commit|push|send|write|merge|approve|upload)\b/gi)||[]
+  if(differs(actions))return '执行操作发生变化'
+  const question=text=>/是不是|是否|吗|能否|可否|如何|怎么|为什么|为何|[?？]|\b(?:can|could|should|how|why|would|what)\b/i.test(text)
+  if(question(before)&&!question(after))return '提问与执行意图可能发生变化'
+  const role=text=>text.match(/(?:你是|担任|扮演|作为|\bact as |\byou are )[^，。,.！!\n：:]+/i)?.[0]||''
+  if(differs(role)&&(role(before)||!/(?:工程师|架构师|设计师|分析师|开发者|专家|顾问|engineer|architect|designer|analyst|developer|expert|consultant)\s*$/i.test(role(after))))return '角色设定发生变化'
+  return ''
 }
 function mountWriting(panel,parentSignal){
   if(parentSignal.aborted)return
@@ -189,7 +197,7 @@ function mountWriting(panel,parentSignal){
   const signal=AbortSignal.any([parentSignal,controller.signal])
   signal.addEventListener('abort',()=>{if(window[owner]===controller)delete window[owner]},{once:true})
   const page=panel.writing,key='local.luma.writing.v1'
-  const prefs={apiPrediction:false,enhanced:true,contextTurns:0,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
+  const prefs={apiPrediction:false,catchUp:false,enhanced:true,contextTurns:0,optimize:true,quick:false,mode:0,modes:structuredClone(writingModes)}
   try{Object.assign(prefs,JSON.parse(localStorage.getItem(key)||'{}'))}catch{}
   const $=selector=>page.querySelector(selector)
   page.innerHTML=`<div class="provider-row"><span id="assistant-service" role="status">正在读取第三方 API…</span><button class="link" id="provider">管理服务 <span aria-hidden="true">→</span></button></div>
@@ -214,11 +222,14 @@ function mountWriting(panel,parentSignal){
     <p id="prediction-status" role="status">正在确认主对话模式…</p>
     <div id="api-options" hidden>
       <div class="help-switch"><label for="apiPrediction">使用第三方 API 进行预测</label>${panelHelp('api-help','第三方 API 预测',`
-        <span id="prediction-note">每轮最多使用当前会话模型和上下文额外请求一次，可能计费。按 Esc 键可忽略预测消息。</span><p id="api-status"></p>`)}<input type="checkbox" role="switch" id="apiPrediction" aria-describedby="prediction-description prediction-note"></div>
+        <span id="prediction-note">每轮使用当前会话模型和上下文预测，可能计费。按 Esc 忽略。关闭第三方预测会清除本机缓存。</span>`)}<input type="checkbox" role="switch" id="apiPrediction" aria-describedby="prediction-description prediction-note"></div>
+      <div id="catch-up-setting" hidden><div class="help-switch"><label for="catchUp">打开会话时补充预测</label><input id="catchUp" type="checkbox" role="switch" aria-describedby="catch-up-note"></div>
+        <p id="catch-up-note">仅补算最近 24 小时内的最新回复，可能额外计费。预测消息在本机保留最多 24 小时。</p>
+        <p id="api-status" role="status"></p></div>
       <p role="status" id="prediction-error" class="provider-error"></p></div>`
-  page.updatePredictionStatus=({runningMode,mainMode,signedIn,error})=>{
+  page.updatePredictionStatus=({runningMode,mainMode,signedIn,error,runningHost,runningModel})=>{
     const state=$('#prediction-status'),proxy=runningMode==='proxy'
-    predictions.mode(proxy)
+    predictions.mode(proxy,runningHost,runningModel)
     $('#api-options').hidden=!proxy
     $('#official-note').hidden=proxy
     const message=proxy?(mainMode==='chatgpt'?'已选择 ChatGPT 账号，当前仍使用第三方 API。重启后新建会话再试。':'当前使用第三方 API，无需登录 ChatGPT。'):
@@ -414,9 +425,9 @@ function mountWriting(panel,parentSignal){
     }
     source.oninput();input.oninput();dialog.showModal();source.focus()
   }
-  function compare(s,text,issue=''){
+  function compare(s,text,issue='',reason=''){
     preview=s
-    dialog.querySelector('strong').textContent=issue?issue+'，已保留原稿':'核对优化结果'
+    dialog.querySelector('strong').textContent=issue?issue+'，已保留原稿':reason||'核对优化结果'
     for(const [label,value] of [['原文',s.text],['优化稿',text]]){
       const col=document.createElement('div'),pre=document.createElement('pre')
       col.textContent=label;pre.textContent=value;col.append(pre);get('compare').append(col)
@@ -483,8 +494,9 @@ function mountWriting(panel,parentSignal){
       }
       if(draft.copyOnly)return compare(draft,result.text,'草稿包含格式，请复制优化稿')
       if(draft.text===result.text)return hint('结果与原文相同')
-      if(prefs.quick&&source===draft.text&&!requiresPreview(draft.text,result.text))apply(draft,result.text,true)
-      else compare(draft,result.text)
+      const reason=prefs.quick?previewReason(source,result.text):''
+      if(prefs.quick&&!reason)apply(draft,result.text,true)
+      else compare(draft,result.text,'',reason)
       return
     }
     if(result.tested){notice.className='success';notice.textContent='连接测试通过'}
@@ -498,7 +510,7 @@ function mountWriting(panel,parentSignal){
   }
   function values(){
     return {model:models.value,
-      apiPrediction:$('#apiPrediction').checked,optimize:$('#optimize').checked,quick:$('#quick').checked,enhanced:optimizer.value==='enhance',contextTurns:Number(turns.value),mode}
+      apiPrediction:$('#apiPrediction').checked,catchUp:$('#catchUp').checked,optimize:$('#optimize').checked,quick:$('#quick').checked,enhanced:optimizer.value==='enhance',contextTurns:Number(turns.value),mode}
   }
   page.isDirty=()=>!!(modified()||baseline&&JSON.stringify(baseline)!==JSON.stringify(values()))
   function changed(){
@@ -513,8 +525,8 @@ function mountWriting(panel,parentSignal){
   function restoreFields(){
     mode=prefs.mode;showMode()
     optimizer.value=prefs.enhanced?'enhance':'legacy';turns.value=String(prefs.contextTurns)
-    for(const k of ['apiPrediction','optimize','quick'])$('#'+k).checked=prefs[k]
-    showOptimizer()
+    for(const k of ['apiPrediction','catchUp','optimize','quick'])$('#'+k).checked=prefs[k]
+    showOptimizer();showCatchUp()
     models.value=activeModel
     models.title=models.value
     baseline=values();changed()
@@ -533,7 +545,7 @@ function mountWriting(panel,parentSignal){
       if(!nameField.hidden)draft.mode=next.modes.push([name,text])-1
       else next.modes[mode][1]=text
     }
-    for(const k of ['apiPrediction','optimize','quick','enhanced','contextTurns','mode'])next[k]=draft[k]
+    for(const k of ['apiPrediction','catchUp','optimize','quick','enhanced','contextTurns','mode'])next[k]=draft[k]
     if(draft.model&&draft.model!==baseline.model)next.optimizationModel={url:provider.url,model:draft.model}
     if(!save(next))return false
     if(pending)cancel()
@@ -604,7 +616,9 @@ function mountWriting(panel,parentSignal){
     showOptimizer();changed()
   }
   $('#optimize').onchange=()=>{showOptimizer();changed()}
-  for(const k of ['apiPrediction','quick'])$('#'+k).onchange=changed
+  function showCatchUp(){$('#catch-up-setting').hidden=!$('#apiPrediction').checked}
+  $('#apiPrediction').onchange=()=>{showCatchUp();if(!$('#apiPrediction').checked)$('#catchUp').checked=false;changed()}
+  $('#quick').onchange=changed;$('#catchUp').onchange=changed
   function options(el,list,index){
     el.replaceChildren(...list.map(([name],i)=>new Option(name,String(i))))
     el.selectedIndex=Math.min(Math.max(index,0),list.length-1)

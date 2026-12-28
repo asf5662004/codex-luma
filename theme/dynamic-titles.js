@@ -205,7 +205,7 @@ function mountDynamicTitles(root,opt,signal,close,predictions){
         if(turn.id)predictions?.completed(manager,threadId,turn)
         return completed(event)
       }})
-      pending.then(value=>{if(live){subscription=value;connected=true;predictions?.connected(true);refresh(true)}else release(value)},()=>{if(live)disconnected()})
+      pending.then(value=>{if(live){subscription=value;connected=true;predictions?.connected(true,manager);refresh(true)}else release(value)},()=>{if(live)disconnected()})
       dispose=()=>{live=false;disconnected();release(subscription);release(pending);release(manager);dispose=null}
     })
     let lease

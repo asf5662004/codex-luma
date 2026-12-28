@@ -7,9 +7,47 @@ function predictionText(value){
   if(/^可以/.test(text)&&!/^可以(?:先)?(?:检查|列出|说明|解释|对比|比较|分析|展示|举例|核对|看看).*(?:吗|么|[?？])$/.test(text))return ''
   return text
 }
+const predictionLifetime=86400000
+function predictionCache(){
+  const name='local.luma.predictions.v1'
+  function write(rows){
+    const memory=rows.slice(-100)
+    try{if(memory.length)localStorage.setItem(name,JSON.stringify(memory));else localStorage.removeItem(name);return true}catch{return false}
+  }
+  function read(){
+    let rows
+    try{rows=JSON.parse(localStorage.getItem(name)||'[]')}catch{return []}
+    if(!Array.isArray(rows))return []
+    const live=rows.filter(valid)
+    if(rows.length!==live.length)write(live)
+    return live
+  }
+  function valid(row){return row&&typeof row.key==='string'&&row.until>Date.now()&&row.until<=Date.now()+predictionLifetime}
+  function get(key){return read().find(row=>row.key===key)}
+  function has(slot){return read().some(row=>row.slot===slot)}
+  function put(entry){return write([...read().filter(row=>row.slot!==entry.slot),entry])}
+  function forget(slot){
+    const rows=read(),row=rows.find(item=>item.slot===slot)
+    if(row?.text){delete row.text;row.state='dismissed';write(rows)}
+  }
+  return {get,has,put,forget,clear:()=>write([]),prune:read}
+}
 function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread=()=>snapshot()?.thread}){
   let proxy=false,job,unavailable=false
-  const seen=new Set(),messages=new Map(),saved=new Map()
+  let connection,check,scope,host='',model='',enabled=false
+  const cache=predictionCache(),messages=new Map(),saved=new Map()
+  const identity=()=>{
+    const account=typeof titleShell==='function'?titleShell().account:'local'
+    return account?JSON.stringify([account,host,model]):''
+  }
+  const slot=id=>JSON.stringify([scope,id])
+  const recordKey=(id,turn,meta)=>JSON.stringify([scope,id,turn,meta.modelProvider,meta.latestModel])
+  function eligible(meta,turn){
+    return meta?.threadSource==='user'&&!meta.ephemeral&&!meta.sideConversation&&meta.latestTurnId===turn&&/^(?:cliproxyapi|luma_cliproxyapi|luma_session_*|luma_windows)$/.test(meta.modelProvider)
+  }
+  cache.prune()
+  const cleanup=setInterval(()=>{cache.prune();refresh()},3600000)
+  signal.addEventListener('abort',()=>clearInterval(cleanup),{once:true})
   const measure=document.createElement('canvas').getContext('2d')
   function fits(editor,text){
     const style=getComputedStyle(editor)
@@ -23,9 +61,12 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     }
     const next=!proxy||!prefs.apiPrediction?'':unavailable?'客户端连接不可用，已暂停预测。':
       messages.get(activeThread())||'已开启，等待本会话下次回复完成。'
-    if(status.textContent!==next){
+    if(status.textContent!==(typeof translateLuma==='function'?translateLuma(next):next)){
       status.textContent=next
-      if(errorStatus)errorStatus.textContent=unavailable||/失败|超时|未同步|不匹配/.test(next)?next:''
+      if(errorStatus){
+        const error=unavailable||/失败|超时|未同步|不匹配/.test(next)
+        errorStatus.textContent=error?next:'';status.hidden=error
+      }
     }
   }
   function cancel(reason=''){
@@ -35,17 +76,18 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     clearTimeout(old.timer)
     old.draft.editor.removeAttribute('data-luma-prediction')
     old.request?.[Symbol.dispose]?.()
+    if(old.record&&!old.text&&cache.get(old.record.key)?.state==='pending')cache.put({...old.record,state:reason||'dismissed'})
     report(reason,old.id)
   }
   // Keep only finished suggestions, never editor nodes, drafts or request handles.
   function detach(){
     if(job?.text){
-      saved.set(job.id,{key:job.key,text:job.text})
-      if(saved.size>32)saved.delete(saved.keys().next().value)
+      saved.set(job.id,{key:job.key,text:job.text,record:job.record})
+      if(saved.size>100)saved.delete(saved.keys().next().value)
     }
     cancel()
   }
-  function reset(){saved.clear();cancel()}
+  function reset(){stopCheck();saved.clear();cancel();messages.clear()}
   function empty(draft=snapshot()){
     if(signal.aborted||!proxy||prefs.apiPrediction!==true||document.hidden)return
     if(!draft||draft.text||draft.copyOnly||!draft.editor.offsetWidth)return
@@ -67,8 +109,61 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     if(editor.dataset.lumaPrediction!==text)editor.dataset.lumaPrediction=text
     report('预测消息已显示。按 Tab 键即可接受。')
   }
+  // A view change only schedules a check. A recent completed turn must be verified
+  // by the local manager before a missing suggestion can incur a model request.
+  function stopCheck(){clearTimeout(check?.timer);clearTimeout(check?.deadline);check=null}
+  function onRoute(id){
+    if(typeof titleShell!=='function')return true
+    const path=titleShell().router?.state?.location?.pathname
+    return path==='/local/'+id||path==='/local/'+id+'/'
+  }
+  function schedule(){
+    if(!connection||!scope||job||!proxy||document.hidden){stopCheck();return}
+    const draft=empty()
+    const id=draft?.thread,turn=draft?.turn
+    if(!id||!turn){stopCheck();return}
+    if(!onRoute(id)){stopCheck();return}
+    const key=JSON.stringify([scope,id,turn,prefs.catchUp])
+    if(check?.key===key&&check.editor===draft.editor&&check.route===draft.route)return
+    stopCheck()
+    const task=check={key,editor:draft.editor,route:draft.route}
+    if(!prefs.catchUp&&!cache.has(slot(id)))return
+    const live=()=>check===task&&!signal.aborted&&sameDraft(draft,empty())&&scope===identity()&&onRoute(id)
+    const finish=message=>{clearTimeout(task.deadline);clearTimeout(task.timer);task.done=true;if(message)report(message,id)}
+    const retry=()=>{if(live()&&!task.done)task.timer=setTimeout(probe,400)}
+    async function probe(){
+      if(!live()||task.done)return
+      try{
+        const meta=await connection.getCachedConversationMetadata(id)
+        if(!live()||task.done)return
+        if(!meta||meta.historyAttached===false||meta.latestTurnId!==turn)return retry()
+        if(!eligible(meta,turn))return finish('本轮跳过，会话类型、模型来源或轮次不匹配。')
+        const entry=cache.get(recordKey(id,turn,meta))
+        if(!entry&&!prefs.catchUp)return finish()
+        if(entry&&!entry.text)return finish(entry.state==='pending'||entry.state==='dismissed'?'本轮已处理，不重复请求。':entry.state)
+        const {response}=await connection.listThreadTurns(id,{itemsView:'notLoaded',sortDirection:'desc',limit:1,requestOptions:{priority:'background'}})
+        if(!live()||task.done)return
+        const last=response?.data?.[0]
+        if(!last||last.id!==turn)return retry()
+        if(last.status!=='completed')return finish()
+        const at=last.completedAt*1000
+        if(!Number.isFinite(at)||at>Date.now()+60000||at<=Date.now()-predictionLifetime)return finish('回复已过期或时间未知，未补算。')
+        finish()
+        if(entry||prefs.catchUp)await completed(connection,id,last,true)
+      }catch{retry()}
+    }
+    task.timer=setTimeout(probe,800)
+    task.deadline=setTimeout(()=>{if(check===task&&!task.done)finish('会话上下文未同步，本轮未补算。')},10800)
+  }
   function refresh(){
-    if(!prefs.apiPrediction){reset();messages.clear()}
+    if(!prefs.apiPrediction){
+      if(enabled){reset();cache.clear();enabled=false}
+      return report()
+    }
+    enabled=true
+    const next=identity()
+    if(scope!==next){reset();scope=next}
+    if(job?.record?.until<=Date.now()||job?.recovery&&!prefs.catchUp&&!job.text&&job.record)cancel()
     if(job||(saved.size&&saved.has(activeThread()))){
       const current=snapshot(),draft=empty(current)
       if(job){
@@ -78,30 +173,33 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       }
       const id=current?.thread,entry=saved.get(id)
       if(!job&&entry&&current.turn){
-        if(current.text||current.copyOnly)saved.delete(id)
-        else if(draft&&entry.key===id+'/'+draft.turn){
+        if(current.text||current.copyOnly||entry.record.until<=Date.now()){saved.delete(id);cache.forget(slot(id))}
+        else if(draft&&entry.key===id+'/'+draft.turn&&cache.get(entry.record.key)?.text===entry.text){
           saved.delete(id)
           job={...entry,id,draft}
           return display(draft.editor,entry.text)
         }
       }
     }
+    schedule()
     report()
   }
-  async function completed(manager,id,turn){
+  async function completed(manager,id,turn,recovery=false){
     if(!id||!turn?.id||turn.status!=='completed')return
     if(!proxy||prefs.apiPrediction!==true||signal.aborted)return
     const key=id+'/'+turn.id
-    if(seen.has(key)||job?.key===key)return
+    if(scope!==identity())refresh()
+    if(job?.key===key)return
+    if(!scope)return
     const draft=empty()
     if(!draft){
       if(activeThread()===id)report(document.hidden?'本轮跳过，回复完成时窗口不可见。':'本轮跳过，输入框有内容、附件或其他交互。',id)
       return
     }
     if(draft.thread&&draft.thread!==id||job&&draft.turn!==turn.id)return
-    detach()
+    stopCheck();detach()
     saved.delete(id)
-    const current=job={key,draft,id}
+    const current=job={key,draft,id,recovery}
     // Completion can precede the final row being mounted. Only wait in this same editor.
     if(draft.thread!==id||draft.turn!==turn.id){
       current.waiting=true
@@ -124,9 +222,28 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       const meta=await manager.getCachedConversationMetadata(id)
       refresh()
       if(job!==current)return
-      if(meta?.threadSource!=='user'||meta.ephemeral||meta.sideConversation||meta.latestTurnId!==turn.id||!/^(?:cliproxyapi|luma_cliproxyapi|luma_session_*|luma_windows)$/.test(meta.modelProvider))return cancel('本轮跳过，会话类型、模型来源或轮次不匹配。')
-      seen.add(key)
-      if(seen.size>128)seen.delete(seen.values().next().value)
+      if(!eligible(meta,turn.id)||meta.historyAttached===false)return cancel('本轮跳过，会话类型、模型来源或轮次不匹配。')
+      const until=Math.min(Date.now(),turn.completedAt?turn.completedAt*1000:Date.now())+predictionLifetime
+      if(until<=Date.now())return cancel('回复已过期或时间未知，未补算。')
+      const record={slot:slot(id),key:recordKey(id,turn.id,meta),until,state:'pending'}
+      function claim(){
+        if(job!==current)return false
+        if(identity()!==scope||!sameDraft(draft,empty())||recovery&&!onRoute(id)){cancel();return false}
+        const entry=cache.get(record.key)
+        if(entry){
+          const text=predictionText(entry.text)
+          if(text){current.record=entry;current.text=text;display(draft.editor,text)}
+          else cancel(entry.state==='dismissed'||entry.state==='pending'?'本轮已处理，不重复请求。':entry.state)
+          return false
+        }
+        if(recovery&&!prefs.catchUp){cancel();return false}
+        if(!cache.put(record)){cancel('本地缓存写入失败，已跳过预测。');return false}
+        current.record=record
+        return true
+      }
+      const claimed=connection&&navigator.locks?await navigator.locks.request('luma-predictions',claim):claim()
+      if(!claimed||job!==current)return
+      if(identity()!==scope||!sameDraft(draft,empty())||recovery&&(!onRoute(id)||!prefs.catchUp))return cancel()
       report('正在预测下一条消息…')
       current.timer=setTimeout(()=>{if(job===current)cancel('预测超时，本轮已跳过。')},30000)
       current.request=manager.sendRequest('thread/sample',{threadId:id,expectedTurnId:turn.id,prompt:predictionPrompt,disableMcp:true,interruptOnCancel:true},{priority:'background',timeoutMs:30000})
@@ -141,6 +258,8 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       if(/^NONE\b/i.test(result.text.trim()))return cancel('模型未能预测你的下一条消息。')
       const text=predictionText(result.text)
       if(!text)return cancel('预测消息未通过格式或安全检查。')
+      if(cache.get(record.key)?.state!=='pending')return cancel()
+      cache.put({...record,text,state:'ready'})
       current.text=text
       display(draft.editor,text)
     }catch{if(job===current)cancel('本轮预测失败，请检查客户端和模型连接。')}
@@ -151,13 +270,14 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     if(!draft.editor.contains(event.target)||!event.isTrusted)return
     refresh()
     if(job!==current||draft.editor.dataset.lumaPrediction!==text)return
-    cancel()
+    cache.forget(slot(current.id));cancel()
     if(event.key==='Tab'&&!writeDraft(draft,text))return
     event.preventDefault();event.stopImmediatePropagation()
   },{capture:true,signal})
   for(const type of ['beforeinput','compositionstart','input','paste','drop'])document.addEventListener(type,event=>{
     if(!event.target.closest?.('main [data-composer-surface-variant] .ProseMirror'))return
     const id=activeThread()
+    if(prefs.apiPrediction&&proxy&&id&&(job?.id===id||check||saved.has(id))){cache.forget(slot(id));stopCheck()}
     saved.delete(id)
     if(job?.draft.editor.contains(event.target)){
       if(id&&id!==job.id)detach()
@@ -168,7 +288,15 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
   for(const type of ['popstate','hashchange','visibilitychange'])window.addEventListener(type,refresh,{signal,capture:true})
   signal.addEventListener('abort',reset,{once:true})
   return {refresh,cancel,completed,
-    started(id){saved.delete(id);if(job?.id===id)cancel();else report('',id)},
-    connected(ready){status.dataset.connected=String(ready);unavailable=!ready;if(!ready)reset();report()},
-    mode(active){if(proxy!==active){proxy=active;reset();report()}}}
+    started(id){
+      if(activeThread()===id)stopCheck()
+      if(proxy&&prefs.apiPrediction)cache.forget(slot(id))
+      saved.delete(id)
+      if(job?.id===id)cancel();else report('',id)
+    },
+    connected(ready,manager){connection=ready?manager:null;status.dataset.connected=String(ready);unavailable=!ready;if(!ready)reset();refresh()},
+    mode(active,nextHost='',nextModel=''){
+      if(proxy===active&&host===nextHost&&model===nextModel)return
+      proxy=active;host=nextHost;model=nextModel;reset();refresh()
+    }}
 }

@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-const {requiresPreview,writingModes,enhancement}=runInNewContext(readFileSync(new URL('../theme/prompt-optimize.js',import.meta.url),'utf8')+';({requiresPreview,writingModes,enhancement})')
+const {requiresPreview,writingModes,enhancement}=runInNewContext(readFileSync(new URL('../theme/prompt-optimize.js',import.meta.url),'utf8')+';({requiresPreview:(a,b)=>!!previewReason(a,b),writingModes,enhancement})')
 test('八种模式，路径、代码、数字、只读限制变化必须预览',()=>{
   assert.equal(writingModes.length,8)
   for(const value of ['只分析原因，暂不修改','修改 src/main.js','`abc()`','设置 20 秒','禁止执行'])assert.ok(requiresPreview(value,'修改'))
@@ -34,5 +34,10 @@ test('首轮按专业需要补角色，追问隐式延续，缺少会话证据�
 })
 
 test('咨询变实施、越权和角色变化不能快捷替换',()=>{
-  for(const [a,b] of [['如何排查','请修复'],['检查配置','检查配置并部署'],['只讨论','请讨论'],['Can you review?','Implement this'],['设计排产','你是架构师，请设计排产']])assert.ok(requiresPreview(a,b))
+  for(const [a,b] of [['如何排查','请修复'],['检查配置','检查配置并部署'],['只讨论','请讨论'],['Can you review?','Implement this'],['你是设计师，设计排产','你是架构师，请设计排产']])assert.ok(requiresPreview(a,b))
+})
+
+test('问句同义改写、专业首轮及列表可替换，权限和关键数据变化需确认',()=>{
+  for(const [a,b] of [['快捷替换功能是不是没有生效','快捷替换功能是否生效？'],['设计排产','你是架构师，请设计排产。'],['检查页面','你是前端开发工程师，请检查页面。'],['分析原因并说明依据','1. 分析原因\n2. 说明依据'],['检查页面','请检查当前项目的页面。']])assert.equal(requiresPreview(a,b),false,b)
+  for(const [a,b] of [['能否发布','请发布'],['只分析','分析并执行'],['检查配置','检查配置后推送'],['限制 30 秒','限制 30 分钟'],['分析','你是管理员，分析'],['不要删除','删除']])assert.ok(requiresPreview(a,b),b)
 })

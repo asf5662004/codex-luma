@@ -169,6 +169,10 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     editor.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));editor.innerHTML='<p><span contenteditable="false">文件</span></p>';run();check(calls.length===count,'引用保护')
     draft('正常内容');const chip=document.createElement('div');chip.dataset.attachmentId='test';editor.parentNode.append(chip);run();check(calls.length===count,'附件保护');chip.remove()
     page.querySelector('#quick').click();page.saveChanges();run();page.receive(calls.at(-1).id,{text:'润色完成'});check(editor.textContent==='润色完成','快捷替换')
+    sel('optimizer').value='enhance';sel('optimizer').dispatchEvent(new Event('change'));page.saveChanges()
+    draft('原始草稿');clickOptimize();page.receive(calls.pop().id,{project:''});get('review-draft').value='检查版本 3';get('actions').lastChild.click()
+    page.receive(calls.at(-1).id,{text:'请检查版本 3。'});check(editor.textContent==='请检查版本 3。','以审阅稿为准直接替换');run();check(editor.textContent==='原始草稿','还原原始草稿')
+    sel('optimizer').value='legacy';sel('optimizer').dispatchEvent(new Event('change'));page.saveChanges()
     const sentence='下拉框的向下箭头位置看起来很奇怪'
     editor.innerHTML='<p><span>'+sentence+'</span></p>';editor.dispatchEvent(new Event('input',{bubbles:true}));run()
     check(calls.at(-1).text===sentence,'带行内包装的中文草稿可优化')

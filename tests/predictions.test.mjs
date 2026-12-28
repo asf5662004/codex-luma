@@ -37,6 +37,8 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
       await Promise.resolve();resolve?.({sourceTurnId,text:answer});await task
     }
     mode('proxy');toggle.click();await finish('1');check(!calls&&page.isDirty(),'保存前禁用')
+    const catchUp=page.querySelector('#catchUp');check(!catchUp.checked&&!page.querySelector('#catch-up-setting').hidden,'补算默认关闭且入口随主开关显示')
+    catchUp.click();page.saveChanges();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).catchUp,'补算单独保存');catchUp.click()
     page.saveChanges();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).apiPrediction,'保存开关')
     mode('chatgpt');await finish('2');mode('proxy');provider='openai';await finish('3');check(!calls,'账号与旧会话保护')
     provider='luma_windows';await finish('4');check(calls===1&&visible()&&!editor.textContent&&getComputedStyle(editor,'::before').content.includes('列出'),'建议不入稿')
@@ -103,4 +105,70 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
   })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)
   const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=3000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,maxBuffer:8000000,stdio:['ignore','pipe','pipe']})
   assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+})
+
+function simulation(){
+  const store=new Map(),events={},timers=new Set(),calls=[]
+  let now=1800000000000,api,controller
+  const editor={dataset:{},offsetWidth:600,clientWidth:600,closest:()=>({querySelector:()=>null,querySelectorAll:()=>[]}),removeAttribute(){delete this.dataset.lumaPrediction},contains:()=>true}
+  const state={account:'A',provider:'luma_windows',model:'one',age:1000,attached:true,answer:'请列出待测项目',status:'completed',thread:'a',turn:'first',text:''}
+  const prefs={apiPrediction:true,catchUp:false},status={dataset:{}}
+  const document={hidden:false,createElement:()=>({getContext:()=>({measureText:()=>({width:10})})}),addEventListener:(type,fn)=>events[type]=fn}
+  const manager={
+    getCachedConversationMetadata:async()=>({threadSource:'user',latestTurnId:state.turn,modelProvider:state.provider,latestModel:state.model,historyAttached:state.attached}),
+    listThreadTurns:async(id,args)=>{assert.equal(args.itemsView,'notLoaded');assert.equal(args.limit,1);return {response:{data:[{id:state.turn,status:state.status,completedAt:(now-state.age)/1000}]}}},
+    sendRequest:async(method,args)=>{calls.push(args);if(state.fail)throw Error('offline');return {text:state.answer,sourceTurnId:args.expectedTurnId}}
+  }
+  const setTimeout=(fn,delay)=>{const t={fn,at:now+delay};timers.add(t);return t}
+  const mount=runInNewContext(read('composer.js')+'\n'+read('predictions.js')+';mountPredictions',{
+    setTimeout,clearTimeout:t=>timers.delete(t),setInterval:()=>0,clearInterval(){},document,window:document,Date:{now:()=>now},
+    localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},navigator:{locks:{request:async(k,fn)=>fn()}},
+    getComputedStyle:()=>({paddingLeft:'0',paddingRight:'0'}),titleShell:()=>({account:state.account,router:{state:{location:{pathname:'/local/'+state.thread}}}})
+  })
+  function start(){
+    controller?.abort();controller=new AbortController()
+    api=mount({signal:controller.signal,prefs,status,snapshot:()=>({editor,thread:state.thread,turn:state.turn,text:state.text,route:state.thread})})
+    api.mode(true,'example.test',state.model);api.connected(true,manager)
+  }
+  async function tick(ms=850){
+    const end=now+ms
+    while(true){
+      const t=[...timers].sort((a,b)=>a.at-b.at)[0]
+      if(!t||t.at>end)break
+      now=t.at;timers.delete(t);await t.fn();await new Promise(resolve=>setImmediate(resolve))
+    }
+    now=end
+  }
+  start()
+  return {state,prefs,calls,status,store,start,tick,visible:()=>editor.dataset.lumaPrediction,
+    change(data){Object.assign(state,data);api.mode(true,'example.test',state.model);api.refresh()},hide(value){document.hidden=value;api.refresh()},
+    escape(){events.keydown({key:'Escape',isTrusted:true,preventDefault(){},stopImmediatePropagation(){}})},
+    finish:()=>api.completed(manager,state.thread,{id:state.turn,status:'completed'})}
+}
+test('补算默认关闭，等待稳定会话和上下文，仅请求最新一轮，重载恢复，忽略后不再出现',async()=>{
+  const s=simulation();await s.tick();assert.equal(s.calls.length,0)
+  s.prefs.catchUp=true;s.change({});await s.tick(650);s.change({thread:'b',attached:false});await s.tick(900);assert.equal(s.calls.length,0)
+  s.change({attached:true});await s.tick();assert.equal(s.calls.length,1);assert.equal(s.calls[0].threadId,'b');assert.equal(s.visible(),s.state.answer)
+  await s.finish();s.start();await s.tick();assert.equal(s.visible(),s.state.answer);assert.equal(s.calls.length,1)
+  s.escape();s.start();await s.tick();assert.equal(s.visible(),undefined);assert.equal(s.calls.length,1)
+  s.prefs.apiPrediction=false;s.change({});assert.equal(s.store.size,0)
+})
+test('后台完成只在恢复后补算，过期、进行中、草稿、未知时间及未加载不发送',async()=>{
+  const s=simulation();s.prefs.catchUp=true;s.hide(true);await s.finish();await s.tick();assert.equal(s.calls.length,0)
+  s.hide(false);await s.tick();assert.equal(s.calls.length,1)
+  for(const item of [{turn:'2',age:86400001},{turn:'3',age:NaN},{turn:'4',age:1,status:'inProgress'},{turn:'5',status:'completed',text:'draft'},{turn:'6',text:'',attached:false}]){s.change(item);await s.tick(12000)}
+  assert.equal(s.calls.length,1);assert.match(s.status.textContent,/未同步/)
+})
+test('隔离账号和模型，失败与 NONE 不自动重试，缓存过期不恢复',async()=>{
+  const s=simulation();await s.finish();assert.ok(s.visible());s.change({account:'B'});await s.tick();assert.ok(!s.visible())
+  s.change({account:'A',model:'two'});await s.tick();assert.ok(!s.visible())
+  s.change({model:'one'});await s.tick();assert.ok(s.visible());s.hide(true);await s.tick(86400001);s.hide(false);await s.tick();assert.ok(!s.visible())
+  s.prefs.catchUp=true
+  for(const fail of [false,true]){s.change({turn:String(fail),fail,answer:'NONE'});await s.tick();s.start();await s.tick();assert.ok(!s.visible())}
+  assert.equal(s.calls.length,3)
+})
+test('补算与完成通知竞争时只发一次，缓存限制为最近 100 个会话',async()=>{
+  const s=simulation();s.prefs.catchUp=true;s.change({});await s.tick(799);await Promise.all([s.finish(),s.finish()]);await s.tick();assert.equal(s.calls.length,1)
+  for(let i=0;i<101;i++){s.change({thread:'demo-'+i});await s.finish()}
+  const rows=JSON.parse([...s.store.values()][0]);assert.equal(rows.length,100);assert.equal(rows.some(r=>r.key.includes('demo-0')),false)
 })
