@@ -65,6 +65,22 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
     editor.firstChild.textContent='原稿';editor.dispatchEvent(new Event('input',{bubbles:true}));resolve({sourceTurnId:'8',text:'迟到'});await pending
     await finish('9');check(disposed===1&&!visible()&&editor.textContent==='原稿'&&calls===4,'输入取消和保护草稿')
     editor.innerHTML='<p><br></p>';await finish('10');row.dataset.responseUpdateThread='b';ui.refresh();check(!visible(),'切换会话')
+    const countA=calls
+    const switchTo=(id,turn='10')=>{row.dataset.responseUpdateThread=id;row.dataset.responseUpdateTurn=turn;ui.refresh()}
+    switchTo('a');check(visible()==='请列出待测项'&&calls===countA,'回到原会话恢复预测且不重新请求')
+    switchTo('b');check(!visible(),'同轮次不同会话不能串用')
+    const taskB=api.completed(manager,'b',{id:'10',status:'completed'});await Promise.resolve()
+    resolve({sourceTurnId:'10',text:'请说明第二个方案'});await taskB
+    check(visible()==='请说明第二个方案','第二个会话单独预测')
+    window.dispatchEvent(new PopStateEvent('popstate'));editor.remove();ui.refresh()
+    const replacement=document.createElement('div');replacement.className='ProseMirror';replacement.contentEditable='true';replacement.innerHTML='<p><br></p>'
+    box.append(replacement);switchTo('a')
+    check(replacement.dataset.lumaPrediction==='请列出待测项'&&!visible(),'输入框重建后仅绑定新节点')
+    replacement.replaceWith(editor);switchTo('b');check(visible()==='请说明第二个方案'&&calls===countA+1,'来回切换保留各自结果')
+    api.started('a');switchTo('a');check(!visible(),'后台新轮废弃已保存预测')
+    switchTo('b','11');check(!visible(),'不同轮次不恢复')
+    switchTo('a');editor.firstChild.textContent='已有草稿';switchTo('b');check(!visible()&&editor.textContent==='已有草稿','返回时保护已有草稿')
+    editor.innerHTML='<p><br></p>';ui.refresh();check(!visible(),'清空草稿不复活旧预测')
     row.dataset.responseUpdateThread='a';fail=true;await finish('11');check(page.querySelector('#prediction-error').textContent.includes('失败'),'失败状态直接显示');fail=false
     await finish('12');check(!page.querySelector('#prediction-error').textContent,'恢复成功清除错误');api.started('a');check(!visible(),'新轮取消')
     await finish('13');toggle.click();page.saveChanges();check(!visible(),'关闭即时生效')
@@ -80,7 +96,9 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
     const menu=document.createElement('div');menu.setAttribute('role','menu');menu.textContent='菜单';box.append(menu);ui.refresh()
     check(!visible(),'输入框菜单暂时隐藏预测');menu.remove();ui.refresh()
     check(visible()==='可以先检查一下吗？'&&calls===before+1,'关闭菜单恢复原预测')
-    controller.abort();check(!visible(),'热加载清理')
+    switchTo('b');toggle.click();page.saveChanges();toggle.click();page.saveChanges();switchTo('a','17')
+    check(!visible(),'关闭功能清空后台会话预测')
+    await finish('18');check(visible(),'新轮可再次预测');controller.abort();check(!visible(),'热加载清理')
     document.querySelector('output').textContent='pass'
   })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)
   const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=3000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,maxBuffer:8000000,stdio:['ignore','pipe','pipe']})

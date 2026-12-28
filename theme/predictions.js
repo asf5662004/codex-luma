@@ -9,7 +9,7 @@ function predictionText(value){
 }
 function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread=()=>snapshot()?.thread}){
   let proxy=false,job,unavailable=false
-  const seen=new Set(),messages=new Map()
+  const seen=new Set(),messages=new Map(),saved=new Map()
   const measure=document.createElement('canvas').getContext('2d')
   function fits(editor,text){
     const style=getComputedStyle(editor)
@@ -37,9 +37,17 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     old.request?.[Symbol.dispose]?.()
     report(reason,old.id)
   }
-  function empty(){
+  // Keep only finished suggestions, never editor nodes, drafts or request handles.
+  function detach(){
+    if(job?.text){
+      saved.set(job.id,{key:job.key,text:job.text})
+      if(saved.size>32)saved.delete(saved.keys().next().value)
+    }
+    cancel()
+  }
+  function reset(){saved.clear();cancel()}
+  function empty(draft=snapshot()){
     if(signal.aborted||!proxy||prefs.apiPrediction!==true||document.hidden)return
-    const draft=snapshot()
     if(!draft||draft.text||draft.copyOnly||!draft.editor.offsetWidth)return
     const box=draft.editor.closest('[data-composer-surface-variant]')
     if(box.querySelector('[data-cumberbatch]'))return
@@ -60,13 +68,24 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
     report('预测消息已显示。按 Tab 键即可接受。')
   }
   function refresh(){
-    if(job){
-      const draft=empty()
-      const valid=job.waiting?draft&&draft.editor===job.draft.editor&&draft.route===job.draft.route&&(!draft.thread||draft.thread===job.id):sameDraft(draft,job.draft)
-      if(!valid)cancel('本轮已取消，输入状态或会话已变化。')
-      else if(job.text)return display(draft.editor,job.text)
+    if(!prefs.apiPrediction){reset();messages.clear()}
+    if(job||(saved.size&&saved.has(activeThread()))){
+      const current=snapshot(),draft=empty(current)
+      if(job){
+        const valid=job.waiting?draft&&draft.editor===job.draft.editor&&draft.route===job.draft.route&&(!draft.thread||draft.thread===job.id):sameDraft(draft,job.draft)
+        if(!valid)detach()
+        else if(job.text)return display(draft.editor,job.text)
+      }
+      const id=current?.thread,entry=saved.get(id)
+      if(!job&&entry&&current.turn){
+        if(current.text||current.copyOnly)saved.delete(id)
+        else if(draft&&entry.key===id+'/'+draft.turn){
+          saved.delete(id)
+          job={...entry,id,draft}
+          return display(draft.editor,entry.text)
+        }
+      }
     }
-    if(!prefs.apiPrediction)messages.clear()
     report()
   }
   async function completed(manager,id,turn){
@@ -80,7 +99,8 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       return
     }
     if(draft.thread&&draft.thread!==id||job&&draft.turn!==turn.id)return
-    cancel()
+    detach()
+    saved.delete(id)
     const current=job={key,draft,id}
     // Completion can precede the final row being mounted. Only wait in this same editor.
     if(draft.thread!==id||draft.turn!==turn.id){
@@ -127,22 +147,28 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
   }
   window.addEventListener('keydown',event=>{
     if(!job?.text||event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat||!['Tab','Escape'].includes(event.key))return
-    const {draft,text}=job
+    const current=job,{draft,text}=current
     if(!draft.editor.contains(event.target)||!event.isTrusted)return
     refresh()
-    if(!job||draft.editor.dataset.lumaPrediction!==text)return
+    if(job!==current||draft.editor.dataset.lumaPrediction!==text)return
     cancel()
     if(event.key==='Tab'&&!writeDraft(draft,text))return
     event.preventDefault();event.stopImmediatePropagation()
   },{capture:true,signal})
   for(const type of ['beforeinput','compositionstart','input','paste','drop'])document.addEventListener(type,event=>{
-    if(job?.draft.editor.contains(event.target))cancel()
+    if(!event.target.closest?.('main [data-composer-surface-variant] .ProseMirror'))return
+    const id=activeThread()
+    saved.delete(id)
+    if(job?.draft.editor.contains(event.target)){
+      if(id&&id!==job.id)detach()
+      else cancel()
+    }
   },{capture:true,signal})
   window.addEventListener('resize',refresh,{signal})
-  for(const type of ['popstate','hashchange','visibilitychange'])window.addEventListener(type,()=>cancel(),{signal,capture:true})
-  signal.addEventListener('abort',()=>cancel(),{once:true})
+  for(const type of ['popstate','hashchange','visibilitychange'])window.addEventListener(type,refresh,{signal,capture:true})
+  signal.addEventListener('abort',reset,{once:true})
   return {refresh,cancel,completed,
-    started(id){if(job?.id===id)cancel();else report('',id)},
-    connected(ready){status.dataset.connected=String(ready);unavailable=!ready;if(!ready)cancel();report()},
-    mode(active){if(proxy!==active){proxy=active;cancel();report()}}}
+    started(id){saved.delete(id);if(job?.id===id)cancel();else report('',id)},
+    connected(ready){status.dataset.connected=String(ready);unavailable=!ready;if(!ready)reset();report()},
+    mode(active){if(proxy!==active){proxy=active;reset();report()}}}
 }
