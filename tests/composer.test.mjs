@@ -27,6 +27,7 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     const controller=new AbortController(),ui=mountWriting(panel,controller.signal)
     const host=document.getElementById('luma-writing'),get=id=>host.shadowRoot.getElementById(id)
     const icon=document.getElementById('luma-optimize'),opt=icon.shadowRoot.getElementById('run')
+    check(!host.shadowRoot.styleSheets.length&&!icon.shadowRoot.styleSheets.length&&opt.offsetWidth===28,'空闲输入区保留图标且不挂载弹窗样式')
     const clickOptimize=()=>opt.onclick({isTrusted:true})
     const run=()=>{
       clickOptimize()

@@ -40,13 +40,7 @@ button.link{padding:0;border:0;background:none;color:var(--accent);min-height:28
 button.link:hover,a:hover{text-decoration:underline}
 :is(button,select,input):disabled{opacity:1;color:var(--muted);background:var(--subtle);border-color:var(--line);cursor:default}
 #prism{position:absolute;right:0;top:44%;display:flex;align-items:center;gap:7px;padding:9px 7px;border-right:0;border-radius:14px 0 0 14px;background:var(--surface);box-shadow:0 5px 22px #0003,inset 1px 1px #ffffff1c;backdrop-filter:blur(18px);color:var(--ink)}
-:host(#cp-header-entry){position:static;inset:auto;display:inline-flex;flex:none;width:32px;height:32px;-webkit-app-region:no-drag;pointer-events:auto;z-index:auto;color-scheme:normal}
-:host(#cp-header-entry) #prism{position:relative;inset:auto;width:32px;height:32px;min-height:32px;justify-content:center;padding:0;border:0;border-radius:9px;box-shadow:none;background:transparent;backdrop-filter:none}
 #prism[data-update]::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#ff9b6a;box-shadow:0 0 0 1.5px #1b1716;pointer-events:none}
-:host(#cp-header-entry) #prism svg{width:20px;height:20px}
-:host(#cp-header-entry) #prism:hover{background:var(--color-background-secondary, #8998b52b)}
-:host(#cp-header-entry) #prism[aria-expanded=true]{background:#7088ff40}
-:host(#cp-header-entry) #prism:focus-visible{outline-color:#8297ff;outline-offset:-2px}
 #drawer{container-type:inline-size;position:absolute;right:12px;top:52px;bottom:14px;max-width:calc(100vw - 24px);max-height:820px;pointer-events:auto;display:flex;flex-direction:column;border-radius:20px;background:var(--surface);border:1px solid var(--line);box-shadow:0 12px 40px #11182729;-webkit-app-region:no-drag}
 #grip{position:absolute;inset:18px auto 18px -5px;width:11px;cursor:ew-resize;touch-action:none}
 #grip:hover:after{content:"";position:absolute;top:42%;left:4px;width:3px;height:16%;border-radius:5px;background:var(--accent)}

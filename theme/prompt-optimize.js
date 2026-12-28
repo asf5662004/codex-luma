@@ -279,17 +279,30 @@ function mountWriting(panel,parentSignal){
   entry.id='luma-optimize'
   const icon=entry.attachShadow({mode:'open'})
   if(typeof watchLanguage==='function'){watchLanguage(root,signal);watchLanguage(icon,signal)}
-  icon.innerHTML=`<style>
-    ${panel.paletteCSS||''}
-    :host{display:inline-flex;flex:none;align-items:center;margin-inline:2px;color:inherit;pointer-events:auto;-webkit-app-region:no-drag}
-    button{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;color:inherit;background:none;cursor:pointer}
-    button:hover,button:focus-visible{background:color-mix(in srgb,currentColor 10%,transparent)}
-    button:focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}button[aria-disabled=true]{color:var(--muted);cursor:default}
-    svg{width:16px;height:16px;pointer-events:none}
-  </style><button id="run" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg></button>`
-  page.syncPalette=light=>{for(const el of [entry,host])el.toggleAttribute('data-light',light)}
+  const iconStyle=document.createElement('style')
+  iconStyle.textContent=`
+    #luma-optimize{display:inline-flex;flex:none;align-items:center;margin-inline:2px;color:inherit;pointer-events:auto;-webkit-app-region:no-drag}
+    #luma-optimize::part(button){display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;color:inherit;background:none;cursor:pointer}
+    #luma-optimize::part(button):is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 10%,transparent)}
+    #luma-optimize::part(button):focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}
+    #luma-optimize::part(disabled){color:var(--muted);cursor:default}
+    #luma-optimize::part(glyph){width:16px;height:16px;pointer-events:none}`
+  document.head.append(iconStyle)
+  icon.innerHTML=`<button id="run" part="button" type="button"><svg part="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg></button>`
+  page.syncPalette=light=>{
+    host.toggleAttribute('data-light',light)
+    entry.style.setProperty('--muted',light?'#526078':'#adb8ca')
+    entry.style.setProperty('--accent',light?'#235695':'#98c2ff')
+  }
   page.syncPalette(page.getRootNode().host?.hasAttribute('data-light'))
   const run=icon.getElementById('run')
+  const popupStyle=root.querySelector('style')
+  popupStyle.remove()
+  function syncPopupStyle(){
+    if(!dialog.open&&!tip.matches(':popover-open'))popupStyle.remove()
+    else if(!popupStyle.isConnected)root.prepend(popupStyle)
+  }
+  function showDialog(){dialog.showModal();syncPopupStyle()}
   const symbols={
     '优化提示词':'M3 18 14 7l3 3L6 21H3z M11 10l3 3 M6 3v5 M3.5 5.5h5 M19 2v4 M17 4h4 M18 14v6 M15 17h6',
     '取消优化':'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M9 9h6v6H9z',
@@ -328,10 +341,10 @@ function mountWriting(panel,parentSignal){
     popup.style.left=Math.max(8,Math.min(rect.left+6,innerWidth-popup.offsetWidth-8))+'px'
     popup.style.top=(above?rect.top-popup.offsetHeight-5:rect.bottom+5)+'px'
   }
-  function hideHint(){clearTimeout(hintTimer);if(tip.matches(':popover-open'))tip.hidePopover();tip.textContent=''}
+  function hideHint(){clearTimeout(hintTimer);if(tip.matches(':popover-open'))tip.hidePopover();tip.textContent='';syncPopupStyle()}
   function hint(text){
     if(!host.isConnected)return
-    clearTimeout(hintTimer);tip.textContent=text;tip.showPopover();placePopup(tip)
+    clearTimeout(hintTimer);tip.textContent=text;tip.showPopover();syncPopupStyle();placePopup(tip)
     hintTimer=setTimeout(hideHint,4500)
   }
   window.addEventListener('resize',()=>{if(tip.matches(':popover-open'))placePopup(tip);refresh()},{signal})
@@ -344,7 +357,7 @@ function mountWriting(panel,parentSignal){
     if(next===prefs)refresh()
     return true
   }
-  function close(){dialog.close();get('compare').replaceChildren();get('actions').replaceChildren();preview=null}
+  function close(){dialog.close();syncPopupStyle();get('compare').replaceChildren();get('actions').replaceChildren();preview=null}
   dialog.oncancel=close
   function projectSelection(s){
     const shell=typeof titleShell==='function'?titleShell():{}
@@ -426,7 +439,7 @@ function mountWriting(panel,parentSignal){
       if(value){const name=document.createElement('span');name.translate=false;name.textContent=' · '+value.split('\n')[0].slice(0,100);caption.append(name)}
       pre.textContent=(history?JSON.stringify(history,null,2)+'\n\n':'')+fields.template+(value?projectRule:'')
     }
-    source.oninput();input.oninput();dialog.showModal();source.focus()
+    source.oninput();input.oninput();showDialog();source.focus()
   }
   function compare(s,text,issue='',reason=''){
     preview=s
@@ -440,7 +453,7 @@ function mountWriting(panel,parentSignal){
       try{await navigator.clipboard.writeText(text);e.target.textContent='已复制'}catch{e.target.textContent='复制失败'}
     })
     if(!issue)button(get('actions'),'应用优化稿',()=>{close();apply(s,text,true)})
-    dialog.showModal()
+    showDialog()
   }
   function apply(s,value,remember){
     if(!sameDraft(snapshot(),s))return hint('输入框或内容发生变化，请核对草稿。')
@@ -701,6 +714,7 @@ function mountWriting(panel,parentSignal){
     if(protectedDraft&&!sameDraft(snapshot(),protectedDraft))invalidate()
     positionIcon(box)
     run.setAttribute('aria-disabled',String(composing||(!pending?.draft&&!editor.textContent.trim())))
+    run.part.toggle('disabled',run.ariaDisabled==='true')
     const label=pending?.draft?'取消优化':undo?'还原原文':'优化提示词'
     if(run.getAttribute('aria-label')!==(typeof translateLuma==='function'?translateLuma(label):label)){
       run.setAttribute('aria-label',label)
@@ -713,7 +727,7 @@ function mountWriting(panel,parentSignal){
     if(event!=='input')composing=event==='compositionstart'
     invalidate();refresh()
   },{signal,capture:true})
-  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);entry.remove();host.remove();delete page.updatePredictionStatus;delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
+  signal.addEventListener('abort',()=>{invalidate();cancel();clearTimeout(hintTimer);iconStyle.remove();entry.remove();host.remove();delete page.updatePredictionStatus;delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
   restoreFields();refresh()
   return {refresh,predictions}
 }

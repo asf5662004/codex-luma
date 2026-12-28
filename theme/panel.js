@@ -598,9 +598,27 @@
   const icon=fallback.cloneNode(true)
   icon.removeAttribute('aria-controls')
   icon.setAttribute('aria-haspopup','dialog')
+  // A stylesheet in each shadow tree adds work to every host viewport update.
+  // Keep the two buttons isolated, but style the always-visible icon from the document.
+  icon.part.add('button')
+  icon.querySelector('svg').part.add('glyph')
+  inline.append(icon)
   const style=document.createElement('style')
-  style.textContent=css
-  inline.append(style,icon)
+  style.textContent=`
+    #cp-header-entry{display:inline-flex;flex:none;width:32px;height:32px;-webkit-app-region:no-drag;pointer-events:auto;color-scheme:normal}
+    #cp-header-entry::part(button){position:relative;display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;cursor:pointer;transition:background .14s;-webkit-app-region:no-drag}
+    #cp-header-entry::part(glyph){width:20px;height:20px}
+    #cp-header-entry::part(button):hover{background:var(--color-background-secondary,#8998b52b)}
+    #cp-header-entry::part(expanded){background:#7088ff40}
+    #cp-header-entry::part(button):focus-visible{outline:2px solid #8297ff;outline-offset:-2px}
+    #cp-header-entry[data-update]::part(button)::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#ff9b6a;box-shadow:0 0 0 1.5px #1b1716;pointer-events:none}
+    @media(prefers-reduced-motion:reduce){#cp-header-entry::part(button){transition:none}}`
+  document.head.append(style)
+  const drawerStyle=$('style')
+  function syncDrawerStyle(){
+    if(fallback.hidden&&$('#drawer').hidden&&popup.hidden)drawerStyle.remove()
+    else if(!drawerStyle.isConnected)root.prepend(drawerStyle)
+  }
   icon.onclick=()=>open($('#drawer').hidden)
   function placeEntry(){
     if(signal.aborted)return
@@ -613,6 +631,7 @@
       if(entry.nextElementSibling!==anchor)anchor.before(entry)
     }else entry.remove()
     fallback.hidden=!!toggle||!$('#drawer').hidden
+    syncDrawerStyle()
   }
   let restoreFocus
   const save=(k,v)=>{
@@ -736,7 +755,7 @@
       if(!canLeave(()=>showUsage(true)))return
       open(false,false)
     }
-    popup.hidden=!show;usageButton.setAttribute('aria-expanded',String(show))
+    popup.hidden=!show;syncDrawerStyle();usageButton.setAttribute('aria-expanded',String(show))
     if(show){
       usagePage.defaultSource=initial?.ready?'proxy':initial?.chatGPT||account.dataset.action==='logout'?'official':'proxy'
       placeUsage();usagePage.scrollTop=0;$('#usage-close').focus({preventScroll:true})
@@ -776,9 +795,11 @@
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
     $('#drawer').hidden=!show
     if(show)showUsage(false)
+    fallback.hidden=show||entry.isConnected
+    syncDrawerStyle()
+    icon.part.toggle('expanded',show)
     if(show)$('#content').scrollTop=scrollPositions.get(page)||0
     if(show)maybeLoad();else leaveForm()
-    fallback.hidden=show||entry.isConnected
     for(const button of [icon,fallback])button.setAttribute('aria-expanded',show)
     if(show){
       restoreFocus=document.activeElement===entry?icon:document.activeElement
@@ -852,7 +873,7 @@
     if(!$('#drawer').hidden&&!e.composedPath().includes(usageButton)&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
   },{capture:true,signal})
   window.addEventListener('resize',placeEntry,{signal})
-  signal.addEventListener('abort',()=>{entry.remove();host.remove()},{once:true})
+  signal.addEventListener('abort',()=>{style.remove();entry.remove();host.remove()},{once:true})
   reflect()
   if(setup){
     host.dataset.setup='true'

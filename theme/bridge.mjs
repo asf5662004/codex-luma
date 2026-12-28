@@ -122,7 +122,7 @@ export function showUpgrade(connection,message,busy,update=null){
         status.append(link)
       }
     }
-    for(const entry of [root.querySelector('#prism'),document.getElementById('cp-header-entry')?.shadowRoot?.querySelector('#prism')]){
+    for(const entry of [root.querySelector('#prism'),document.getElementById('cp-header-entry')]){
       entry?.toggleAttribute?.('data-update',${available})
     }
     const request=window[${JSON.stringify(connection.upgradeBinding?.name)}]
