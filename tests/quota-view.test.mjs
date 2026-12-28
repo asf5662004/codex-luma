@@ -88,7 +88,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       }
       data.accounts.push({...account,id:'other',name:'账号 02'});data.pool.total=2;refresh()
       check($('.q-overview')&&root.querySelectorAll('.q-details[open]').length===1,'多账号独立详情')
-      visible(false);visible(true);check(!$('.q-details[open]'),'重新打开默认收起')
+      visible(false);visible(true);check($('.q-details[open]'),'重新打开保留展开状态')
       const globalAt=now-35*60000,start=globalAt+22*60000
       const recovery={accountId:'acct',type:'weekly',at:at(-0.2),reason:'recovery',cycleStart:start}
       const next={...weekly,resetAt:new Date(start+168*3600000).toISOString(),forecast:{status:'unknown'}}
@@ -113,6 +113,62 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       $('#rc-account').value='acct';$('#rc-account').onchange();check(!day().querySelector('.rc-sub'),'按账号独立归并')
       controller.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message}
+  </script>`)
+  const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
+  assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')
+})
+
+test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:!existsSync(chrome)},t=>{
+  const dir=mkdtempSync(join(tmpdir(),'luma-quota-cache-')),file=join(dir,'cache.html')
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const read=f=>readFileSync('theme/'+f,'utf8')
+  writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><article style="height:130px;overflow:auto"></article><output></output><script>
+    ${read('panel-help.js')}
+    ${languageScript()}
+    ${read('quota-view.js')}
+    ${read('reset-calendar.js')}
+    const page=document.querySelector('article'),$=s=>page.querySelector(s),controller=new AbortController()
+    const check=(v,k)=>{if(!v)throw Error(k)},requests=[],last=()=>requests.at(-1)
+    let now=Date.now(),tick,busy,globalLoads=0
+    Date.now=()=>now;window.setInterval=fn=>{tick=fn;return 1}
+    const at=ms=>new Date(now+ms).toISOString(),choose=k=>$('[data-source='+k+']').click()
+    const refresh=()=>$('#quota-refresh').click(),metric=()=>$('.q-metric strong')?.textContent
+    const reply=(request,left,resetAt=at(7200000))=>{
+      const account=id=>({id,name:'账号 '+id,status:'available',windows:[{type:'weekly',resetAt,durationSeconds:604800,usedPercent:100-left,remainingPercent:left,elapsedPercent:50,forecast:{status:'ample',projectedUsedPercent:50}}]})
+      const accounts=request.source==='proxy'?[account('1'),account('2')]:[account('1')]
+      page.receiveQuota(request.id,{identity:request.source,data:{updatedAt:at(0),accounts,pool:{total:accounts.length}}})
+    }
+    try{
+      const visible=mountResetCalendar(page,controller.signal)
+      page.refreshing=v=>busy=v;page.accountChanged(true,'a');page.connectionChanged('v1')
+      page.connect(id=>{globalLoads++;page.receive(id,{history:[],plans:[]})})
+      page.connectQuota(r=>{requests.push(r);if(r.kind==='state')page.receiveQuota(r.id,{identity:r.source})})
+      visible(true);const proxy=last();choose('official');const official=last()
+      choose('proxy');choose('official');refresh();check(requests.length===4&&busy,'在途请求合并')
+      reply(official,80);reply(proxy,65);check(metric()==='80%'&&!busy,'迟到响应不覆盖当前来源')
+      choose('proxy');check(metric()==='65%'&&requests.length===4,'迟到结果可直接使用')
+      $('#rc-account').value='2';$('#rc-account').onchange();$('.q-details .fold-title').click();page.scrollTop=42
+      choose('official');check(!$('.q-details').open&&page.scrollTop===0,'相同账号标识的界面隔离')
+      choose('proxy');check($('#rc-account').value==='2'&&$('.q-details').open&&page.scrollTop===42,'恢复筛选折叠与滚动')
+      visible(false);now+=299999;tick();visible(true);check(requests.length===4&&metric()==='65%'&&globalLoads===1,'关窗重开复用两类数据')
+      now++;tick();check(requests.length===5&&busy&&metric()==='65%'&&!$('#quota-status').textContent,'五分钟无闪屏更新')
+      page.receiveQuota(last().id,{code:'timeout',error:'查询超时，请重试。'})
+      check(!busy&&metric()==='65%'&&$('.q-outlook')&&$('#quota-time').textContent,'失败保留有效值和时间')
+      now+=600001;tick();check(!$('.q-outlook')&&$('#quota-results').textContent.includes('暂停预测'),'过期停预测')
+      const reset=at(75000);reply(last(),55,reset);now+=59999;tick();check(requests.length===6,'近重置不提前重复请求')
+      now++;tick();check(requests.length===7,'近重置一分钟刷新');reply(last(),50,reset)
+      now+=15000;tick();check(requests.length===8&&!$('.q-outlook'),'到点立即复查');reply(last(),99)
+      refresh();const pending=last();visible(false);reply(pending,97);visible(true)
+      check(metric()==='97%'&&requests.length===9,'关窗完成后台请求')
+      choose('official');const previous=last();page.accountChanged(true,'b');reply(previous,11)
+      check(!metric()&&last()!==previous,'已登录账号切换后旧响应失效');reply(last(),90)
+      page.connectionChanged('v2');check(metric()==='90%','连接变更不影响账号')
+      choose('proxy');check(!metric()&&last().source==='proxy'&&requests.at(-2).kind==='state','配置变更隔离')
+      reply(last(),33);page.accountChanged(false,'');choose('official');check(!metric(),'退出清除个人数据')
+      page.receiveQuota(last().id,{code:'signed_out',error:'未登录'});choose('proxy');choose('official')
+      check(!$('#q-empty').hidden&&!busy&&globalLoads===3,'未登录和全局日历独立复用')
+      controller.abort();document.querySelector('output').textContent='pass'
+    }catch(e){document.querySelector('output').textContent=e.message+' '+requests.length+' / '+globalLoads}
   </script>`)
   const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})
   assert.equal(html.match(/<output>(.*?)<\/output>/)?.[1],'pass')

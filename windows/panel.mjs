@@ -55,6 +55,7 @@ function install(name,token,state){
     find('dev-route').textContent=data.pending?'当前使用'+label+'，下次启动切换至'+(data.mainMode==='chatgpt'?'ChatGPT 账号':data.mainMode==='proxy'?'已保存的第三方 API':'原有配置')+'。':label+(data.runningMode==='proxy'?' · '+data.model:'')
     if(form.profile)form.updateAccount(form.profile)
   }
+  let workspace,workspaceRevision=0
   form.updateAccount=(profile,refresh=false)=>{
     form.profile=profile
     let matched=false,gate='待确认'
@@ -64,15 +65,17 @@ function install(name,token,state){
         const client=instances[0],{user,values}=client.getContext(),keys=values.evaluated_keys
         matched=!!user.userID&&!!user.customIDs?.account_id&&keys?.userID===user.userID&&keys?.customIDs?.account_id===user.customIDs.account_id
         if(user.email&&profile.email&&user.email.toLowerCase()!==profile.email.toLowerCase())matched=false
+        const next=JSON.stringify([user.userID,user.customIDs?.account_id])
+        if(workspace!==next){workspace=next;workspaceRevision++}
         const flag=client.getFeatureGate('codex-app-skydive',{disableExposureLog:true})
         if(matched&&['Network:Recognized','Bootstrap:Recognized'].includes(flag.details?.reason)&&typeof flag.value==='boolean')gate=flag.value?'已开启':'已关闭'
       }
     }catch{}
-    const identity=JSON.stringify([matched,gate])
+    const identity=JSON.stringify([matched,gate,workspaceRevision])
     if(refresh&&identity===form.lastIdentity)return
     form.lastIdentity=identity
     find('dev-gate').textContent='Skydive 页面开关 · '+gate+'。Windows 当前用户加密存储。'
-    form.renderAccount({...form.current,...profile,matched})
+    form.renderAccount({...form.current,...profile,matched,workspaceRevision})
     if(profile.signedIn){
       find('account-pill').textContent=matched?'页面身份已就绪':'待同步'
       if(!matched)find('account-hint').textContent='已登录，正在等待桌面身份同步。若尚未重启，请保存任务后通过 Luma 重启。'

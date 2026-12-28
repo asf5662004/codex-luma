@@ -334,6 +334,8 @@ footer #reset{color:var(--danger)}
 /* Shared sidebar quota popover */
 #usage-popup{position:fixed;bottom:12px;width:380px;max-width:calc(100vw - 18px);max-height:calc(100vh - 64px);display:flex;flex-direction:column;pointer-events:auto;container-type:inline-size;overflow:hidden;border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:0 10px 36px #11182729;-webkit-app-region:no-drag}
 .usage-head{display:flex;align-items:center;padding:12px 14px 8px 20px;gap:4px}
+@keyframes usage-refresh-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference){#usage-refresh[aria-busy=true]{animation:usage-refresh-spin 1s linear infinite}}
 .usage-head strong{margin-right:auto;font-size:17px;line-height:22px}
 .usage-head button{font-size:20px;background:transparent;border:0;padding:0;min-height:30px;width:30px;color:var(--muted)}
 #reset-calendar{padding:0 20px 10px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}

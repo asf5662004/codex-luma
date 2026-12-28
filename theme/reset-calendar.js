@@ -89,7 +89,7 @@ function mountResetCalendar(page,signal){
   history.querySelector('.fold-title').after($('#rc-head'),$('#rc-body'))
   $('#rc-calendar').after(history)
   history.hidden=true
-  page.sourceChanged=()=>{selected='';filter='all';history.open=false;drawGrid();drawList()}
+  page.sourceChanged=()=>{selected='';filter='all';history.open=false}
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
   function detail(r,card=false){
@@ -347,6 +347,6 @@ function mountResetCalendar(page,signal){
       }catch{}
     }
     if(data)draw();else{drawGrid();drawList()}
-    attempt=0;status(inflight?'更新中…':'');tick();timer=setInterval(tick,10000)
+    status(inflight?'更新中…':'');tick();timer=setInterval(tick,10000)
   }
 }

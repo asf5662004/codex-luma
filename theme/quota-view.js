@@ -14,7 +14,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const el=node('div',null,'rc-row '+cls)
     el.append(node('span',left),node('b',right));return el
   }
-  let source=read(storage)==='official'?'official':'proxy',identity='',endpoint='',current,selected='',active=false,send,job,timer,attempt=0,blocked=false,stale=false,plan,confirmed=null,checkRecovery=false,recheck=false
+  // Only sanitized readings live here. Each source owns its request, timeout and view state.
+  function fresh(source){return {source,identity:'',endpoint:'',selected:'',attempt:0,scroll:0,confirmed:null}}
+  const cache={proxy:fresh('proxy'),official:fresh('official')}
+  let source=read(storage)==='official'?'official':'proxy',state=cache[source],active=false,send,plan,resetTimer
   region.innerHTML=`<div class="q-sources" role="group" aria-label="额度来源"><button data-source="proxy"></button><button data-source="official">ChatGPT</button></div>
     <div class="rc-row" id="q-meta"><strong id="quota-title"></strong>${panelHelp('quota-help','额度来源与用量','切换额度来源不会改变主对话模式。实色表示已用额度，竖线表示周期已过时间。预测按当前消耗速度估算。')}<small id="quota-time"></small><div><button class="link" id="quota-config" aria-expanded="false" aria-controls="quota-settings">设置</button><button class="link" id="quota-refresh">刷新</button></div></div>
     <div id="quota-settings" hidden>
@@ -25,23 +28,41 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const status=$('#quota-status'),results=$('#quota-results'),settings=$('#quota-settings'),input=$('#quota-endpoint')
   const empty=$('#q-empty'),sources=[...region.querySelectorAll('[data-source]')]
   setMessage(sources[0],'usage.api')
-  function chooseSource(next){
-    if(next===source)return
-    clearTimeout(timer);job=null;identity='';endpoint='';blocked=false
-    source=next;remember(storage,next);viewSettings(false);clear();title()
-    page.sourceChanged?.();page.updateRing?.(null);request('state')
+  function saveView(){
+    state.scroll=page.scrollTop
+    state.historyOpen=history.open
+    if(results.childElementCount)state.open=openKeys()
   }
-  for(const button of sources)button.onclick=()=>chooseSource(button.dataset.source)
-  page.accountChanged=signedIn=>{
-    if(typeof signedIn!=='boolean')return
-    if(page.signedIn===signedIn)return
-    page.signedIn=signedIn
-    if(source==='official'&&!signedIn)page.updateRing?.(null)
-    if(active&&source==='official'&&(!signedIn||!empty.hidden)){
-      clearTimeout(timer);job=null;clear();identity='';page.updateRing?.(null);request('state')
-    }
+  function activate(next){
+    source=next;state=cache[source];viewSettings(false)
+    results.replaceChildren();input.value=''
+    page.sourceChanged?.();render();history.open=!!state.historyOpen&&!history.hidden
+    showStatus();tick();page.scrollTop=state.scroll
+  }
+  for(const button of sources)button.onclick=()=>{
+    const next=button.dataset.source
+    if(next===source)return
+    saveView();remember(storage,next);activate(next)
+  }
+  function invalidate(key){
+    const old=cache[key]
+    clearTimeout(old.job?.timer)
+    cache[key]=fresh(key)
+    if(source!==key)return
+    state=cache[key];page.updateRing?.(null)
+    if(active)activate(key)
+  }
+  let version,profile
+  page.connectionChanged=next=>{
+    if(version!==next){version=next;invalidate('proxy')}
+  }
+  page.accountChanged=(signedIn,revision)=>{
+    if(page.signedIn===signedIn&&profile===revision)return
+    page.signedIn=signedIn;profile=revision;invalidate('official')
   }
   function report(message,warn=false,updated=0){
+    const {job}=state
+    page.refreshing?.(!!job)
     empty.hidden=true
     const time=$('#quota-time')
     if(updated)setMessage(time,'usage.updated',{clock:display(updated).slice(-5)})
@@ -53,13 +74,14 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   }
   function viewSettings(open){
     settings.hidden=!open;$('#quota-config').setAttribute('aria-expanded',String(open))
-    if(open){input.value=endpoint;input.focus()}
+    if(open){input.value=state.endpoint;input.focus()}
   }
   $('#quota-config').onclick=()=>source==='official'?page.openAccount?.(false):viewSettings(settings.hidden)
   const history=node('div',null,'q-history')
   history.append(setMessage(node('div',null,'fold-title'),'usage.history'),setMessage(node('small'),'usage.record'),node('div'))
   mountFold(history);history.hidden=true;page.append(history)
   function renderHistory(accounts){
+    const {selected}=state
     const list=history.lastChild;list.replaceChildren()
     for(const a of accounts){
       if(selected&&a.id!==selected||!a.history?.length)continue
@@ -80,6 +102,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   title()
   const compactDuration=ms=>ms>=24*hour?Math.floor(ms/(24*hour))+' 天 '+Math.floor(ms/hour)%24+' 小时':duration(ms)
   function outlook(account,w){
+    const {current,stale}=state
     const reset=Date.parse(w.resetAt),left=reset-now(),usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
     const outdated=stale||current.stale||account.stale||w.stale||left<=0||now()-usedAt>15*60000
     const f=w.forecast||{},used=w.usedPercent,elapsed=w.elapsedPercent,remaining=w.remainingPercent
@@ -177,25 +200,37 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       if(early)details.append(row('预计耗尽时间 ',display(exhaust)))
       if(recent)details.append(row('按近期速度耗尽 ',display(recent)))
     }
-    const shared=source==='proxy'?'用量包含所有共享成员。'+(current.accounts.length>1?'平均剩余按同套餐、同周期分别计算。':''):''
+    const shared=source==='proxy'?'用量包含所有共享成员。'+(state.current.accounts.length>1?'平均剩余按同套餐、同周期分别计算。':''):''
     if(shared||predict)details.append(node('p',shared+(predict?(source==='proxy'?'主预测按本周期平均消耗速度估算。':'预测按当前消耗速度估算。'):'')))
     box.append(details)
     return box
   }
+  const openKeys=()=>new Set([...results.querySelectorAll('[data-fold][open]')].map(d=>d.dataset.key))
   function render(){
+    const {current}=state
+    if(!active)return
+    clearTimeout(resetTimer)
+    state.minute=Math.floor(now()/60000)
+    const stale=state.stale=!!current&&(current.stale||now()-(Date.parse(current.updatedAt)||state.received)>15*60000)
+
     const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
     title()
-    if(!current){renderHistory([]);results.replaceChildren();onChange();return}
-    const accounts=current.accounts,p=current.pool,open=new Set([...results.querySelectorAll('[data-fold][open]')].map(d=>d.dataset.key))
-    if(!accounts.some(a=>a.id===selected))selected=''
+    if(!current){page.updateRing?.(null);renderHistory([]);results.replaceChildren();onChange();return}
+    const accounts=current.accounts,p=current.pool
+    const nextReset=Math.min(...accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt))).filter(at=>at>now()))
+    if(nextReset-now()<=hour)resetTimer=setTimeout(tick,nextReset-now())
+    const open=results.childElementCount?openKeys():state.open||new Set()
+    if(!accounts.some(a=>a.id===state.selected))state.selected=''
+    const {selected}=state
     renderHistory(accounts)
-    const first=!results.querySelector('.q-account>[data-fold]')
+    const first=!results.querySelector('.q-account>[data-fold]')&&!state.open
     const readings=accounts.filter(a=>!selected||a.id===selected).flatMap(a=>(a.windows||[])
       .filter(w=>!outlook(a,w).outdated&&Number.isFinite(w.remainingPercent))
       .map(w=>({type:typeLabel(w.type),left:w.remainingPercent,reset:Date.parse(w.resetAt)})))
     readings.sort((a,b)=>a.left-b.left)
+    const expires=Math.min(nextReset,(Date.parse(current.updatedAt)||state.received)+900000)
     page.updateRing?.(readings[0]?.left??null,readings.length?()=>readings.slice(0,3).map(r=>
-      translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null)
+      translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null,expires)
     results.replaceChildren()
     if(source==='proxy'&&accounts.length>1&&!selected){
       const overview=node('div',null,'q-overview')
@@ -237,108 +272,118 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(focused)[...results.querySelectorAll('[data-fold]')].find(d=>d.dataset.key===focused)?.querySelector('.fold-title')?.focus({preventScroll:true})
     onChange()
   }
-  function clear(){current=null;selected='';stale=false;checkRecovery=false;recheck=false;render()}
-  function request(kind,confirm=false){
-    if(!active||!send||job)return
-    attempt=now();const id=crypto.randomUUID()
-    job={kind,id,confirm};report(kind==='state'?'正在检查额度来源…':'正在查询额度…')
-    timer=setTimeout(()=>page.receiveQuota(id,{code:'timeout',error:'查询超时，请重试。'}),confirm?90000:35000)
+  function showStatus(){
+    const {current,job,error,code,recovery,stale}=state
+    input.placeholder=state.placeholder||'留空使用当前第三方连接'
+    const updated=Date.parse(current?.updatedAt)
+    const warning=stale?'缓存已过期':current?.partial?'部分账号数据已过期':''
+    const loading=job?.kind==='state'?'正在检查额度来源…':'正在查询额度…'
+    report(error||warning||recovery||(!current?(job?loading:'额度来源尚未就绪。'):''),!!(error||warning),updated)
+    if(code==='signed_out'||code==='unconfigured'){
+      const login=code==='signed_out'
+      empty.hidden=false;status.textContent=''
+      setMessage(empty.querySelector('strong'),login?'usage.signedOut':'usage.configure')
+      empty.querySelector('p').hidden=!login
+      setMessage(empty.querySelector('p'),'usage.hint')
+      const button=empty.querySelector('button')
+      setMessage(button,login?'usage.login':'usage.configure')
+      button.onclick=e=>{if(e.isTrusted)page.openAccount?.(login)}
+    }
+  }
+  function request(s,confirm=false){
+    if(!active||s!==state||!send||s.job||s.blocked)return
+    const {source,identity,endpoint}=s,kind=identity?'load':'state',id=crypto.randomUUID()
+    s.attempt=now();s.error=s.code=s.recovery=''
+    const timer=setTimeout(()=>page.receiveQuota(id,{code:'timeout',error:'查询超时，请重试。'}),confirm?90000:35000)
+    s.job={kind,id,confirm,timer};showStatus()
     try{send({id,kind,source,endpoint,identity,confirm})}catch{page.receiveQuota(id,{code:'unavailable',error:'本地助手未连接。'})}
   }
-  const endpointKey=()=>storage+'-endpoint-'+identity
+  const endpointKey=s=>storage+'-endpoint-'+s.identity
   page.receiveQuota=(id,reply)=>{
-    if(!active||signal.aborted||job?.id!==id)return
-    clearTimeout(timer);const {kind,confirm}=job;job=null
-    if(reply?.code==='changed'||(identity&&reply?.identity&&reply.identity!==identity&&kind==='load')){
-      clear();identity='';endpoint='';request('state');return
-    }
+    const s=Object.values(cache).find(item=>item.job?.id===id)
+    if(!s||signal.aborted)return
+    const {kind,confirm,timer}=s.job;clearTimeout(timer);s.job=null
+    if(reply?.code==='changed'||(s.identity&&reply?.identity&&reply.identity!==s.identity))return invalidate(s.source)
     if(reply?.error||!reply?.identity){
-      recheck=false
-      if(confirm){source=read(storage)==='official'?'official':'proxy';identity='';endpoint='';title()}
-      blocked=confirm||['auth','confirm','signed_out','unconfigured','invalid','unsupported','forbidden'].includes(reply?.code)
-      if(blocked||kind==='state')clear()
-      else if(current){stale=true;render()}
-      const stamp=Date.parse(current?.updatedAt)
-      report((reply?.error||'暂时无法查询额度。')+(current?(stamp?' · 缓存于 '+display(stamp):' 正在显示缓存。'):''),true)
-      if(blocked||!current)page.updateRing?.(null)
-      if(reply?.code==='signed_out'||reply?.code==='unconfigured'){
-        const login=reply.code==='signed_out'
-        empty.hidden=false;status.textContent=''
-        setMessage(empty.querySelector('strong'),login?'usage.signedOut':'usage.configure')
-        empty.querySelector('p').hidden=!login
-        setMessage(empty.querySelector('p'),'usage.hint')
-        const button=empty.querySelector('button')
-        setMessage(button,login?'usage.login':'usage.configure')
-        button.onclick=e=>{if(e.isTrusted)page.openAccount?.(login)}
+      const blocked=confirm||['auth','confirm','signed_out','unconfigured','invalid','unsupported','forbidden'].includes(reply?.code)
+      if(blocked){
+        s.current=null;s.selected='';s.open=null;s.historyOpen=false;s.checkRecovery=false;s.scroll=0
+        if(!reply?.identity){s.identity='';s.endpoint=''}
+        if(active&&s===state)results.replaceChildren()
       }
-      return
+      s.blocked=blocked;s.recheck=false;s.code=reply?.code;s.error=reply?.error||'暂时无法查询额度。'
+    }else if(kind==='state'){
+      s.identity=reply.identity;s.endpoint=s.source==='proxy'?read(endpointKey(s)):''
+      s.placeholder=reply.defaultEndpoint;s.attempt=0
+      if(active&&s===state&&!settings.hidden){
+        if(confirm){s.endpoint=input.value.trim();return request(s,true)}
+        if(!input.value&&page.getRootNode().activeElement!==input)input.value=s.endpoint
+      }
+      return request(s)
+    }else{
+      const d=reply.data
+      if(!d?.pool||!Array.isArray(d.accounts))s.error='额度响应不完整。'
+      else{
+        if(confirm){remember(endpointKey(s),s.endpoint);if(active&&s===state)viewSettings(false)}
+        if(s.recheck){s.recheck=false;s.attempt=0;return request(s)}
+        if(s.checkRecovery&&s.current&&!s.stale&&!d.stale){
+          const recovered=d.accounts.filter(a=>!a.stale&&a.windows.some(w=>{
+            if(w.stale)return false
+            const before=s.current.accounts.find(x=>x.id===a.id&&!x.stale)?.windows.find(x=>x.type===w.type&&!x.stale)?.remainingPercent
+            return Number.isFinite(before)&&Number.isFinite(w.remainingPercent)&&w.remainingPercent>before
+          })).length
+          s.recovery=recovered?recovered+' 个账号额度回升':'暂未检测到额度回升'
+        }
+        s.current=d;s.received=now();s.checkRecovery=false
+      }
     }
-    if(kind==='state'){
-      recheck=false
-      if(identity!==reply.identity)clear()
-      identity=reply.identity;endpoint=source==='proxy'?read(endpointKey()):''
-      input.placeholder=reply.defaultEndpoint||'留空使用当前第三方连接'
-      if(!settings.hidden&&!input.value&&page.getRootNode().activeElement!==input)input.value=endpoint
-      request('load');return
-    }
-    identity=reply.identity
-    const d=reply.data
-    if(!d?.pool||!Array.isArray(d.accounts)){clear();page.updateRing?.(null);report('额度响应不完整。',true);return}
-    if(confirm){remember(storage,source);if(source==='proxy')remember(endpointKey(),endpoint);viewSettings(false)}
-    if(recheck){recheck=false;request('load');return}
-    let recovery=''
-    if(checkRecovery&&current&&!stale&&!d.stale){
-      const recovered=d.accounts.filter(a=>!a.stale&&a.windows.some(w=>{
-        if(w.stale)return false
-        const before=current.accounts.find(x=>x.id===a.id&&!x.stale)?.windows.find(x=>x.type===w.type&&!x.stale)?.remainingPercent
-        return Number.isFinite(before)&&Number.isFinite(w.remainingPercent)&&w.remainingPercent>before
-      })).length
-      recovery=recovered?recovered+' 个账号额度回升':'暂未检测到额度回升'
-    }
-    page.quotaMinute=Math.floor(now()/60000)
-    current=d;stale=!!d.stale;blocked=false;checkRecovery=false
-    const updated=Date.parse(d.updatedAt),warning=stale?'缓存已过期':d.partial?'部分账号数据已过期':''
-    if(warning)report([warning,updated&&display(updated),recovery].filter(Boolean).join(' · '),true)
-    else report(recovery,false,updated)
-    render()
+    if(active&&s===state){render();showStatus()}
   }
   $('#quota-apply').onclick=()=>{
-    if(job)return
-    if(source!=='proxy')return
+    if(state.job||source!=='proxy')return
     const addr=input.value.trim()
-    if(addr!==endpoint)clear()
-    endpoint=addr;blocked=false;title();request('load',true)
+    if(!state.identity){state.blocked=false;request(state,true);return}
+    if(addr!==state.endpoint){state.current=null;state.selected='';state.open=null;render()}
+    state.endpoint=addr;state.blocked=false;request(state,true)
   }
-  $('#quota-refresh').onclick=()=>{blocked=false;request(identity?'load':'state')}
-  page.connectQuota=fn=>{send=fn;if(active&&!attempt)request('state')}
+  $('#quota-refresh').onclick=()=>{state.blocked=false;request(state)}
+  page.connectQuota=fn=>{send=fn;if(active)tick()}
   function visible(value){
-    active=value;clearTimeout(timer);job=null;attempt=0;blocked=false
-    if(!active){empty.hidden=true;viewSettings(false);clear();identity='';endpoint='';return}
-    const preferred=read(storage)
-    source=['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy'
-    if(page.signedIn===false&&page.defaultSource==='proxy')source='proxy'
-    title()
-    if(send)request('state');else report('额度来源尚未就绪。')
-  }
-  signal.addEventListener('abort',()=>visible(false),{once:true})
-  return {visible,tick(){
-    if(!active||job||blocked)return
-    if(current&&page.quotaMinute!==Math.floor(now()/60000)){page.quotaMinute=Math.floor(now()/60000);render()}
-    const near=current?.accounts.some(a=>a.windows.some(w=>Math.abs(Date.parse(w.resetAt)-now())<=hour))
-    if(now()-attempt>=(near?60000:300000))request('state')
-  },global(data){
-    const last=data.stats.last,oldPlan=plan
-    plan=data.plans.find(r=>!r.banked&&!r.dateOnly&&r.at&&(r.end||r.at)>now())
-    const updated=Date.parse(current?.updatedAt)
-    const changed=last>0&&last>(confirmed||0)&&(confirmed!==null||updated<last||job?.kind==='load'&&last>=attempt)
-    confirmed=last
-    if(changed&&!blocked&&(current||job?.kind==='load')){
-      checkRecovery=true
-      if(job)recheck=true
-      else request('load')
+    active=value
+    if(!active){
+      clearTimeout(resetTimer);saveView();viewSettings(false);results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
     }
-    if(current&&plan!==oldPlan)render()
+    const preferred=read(storage)
+    activate(['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy')
+  }
+  signal.addEventListener('abort',()=>{
+    active=false;clearTimeout(resetTimer)
+    for(const s of Object.values(cache))clearTimeout(s.job?.timer)
+  },{once:true})
+  function tick(){
+    if(!active)return
+    const {current,attempt,job,blocked}=state,time=now()
+    const resets=current?.accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt)))||[]
+    const due=resets.some(at=>at>attempt&&at<=time)
+    const near=resets.some(at=>Math.abs(at-time)<=hour)
+    if(current&&(state.minute!==Math.floor(time/60000)||due||(!state.stale&&time-(Date.parse(current.updatedAt)||state.received)>900000))){render();showStatus()}
+    if(job||blocked)return
+    if(!attempt||due||time-attempt>=(near?60000:300000))request(state)
+  }
+  return {visible,tick,global(data){
+    const oldPlan=plan,last=data.stats.last
+    plan=data.plans.find(r=>!r.banked&&!r.dateOnly&&r.at&&(r.end||r.at)>now())
+    for(const s of Object.values(cache)){
+      const changed=last>0&&last>(s.confirmed||0)&&(s.confirmed!==null||Date.parse(s.current?.updatedAt)<last||s.job?.kind==='load'&&last>=s.attempt)
+      s.confirmed=last
+      if(!changed||s.blocked||(!s.current&&s.job?.kind!=='load'))continue
+      s.checkRecovery=true
+      if(s.job)s.recheck=true
+      else{s.attempt=0;request(s)}
+    }
+    if(state.current&&plan!==oldPlan)render()
   },events(){
+    const {current,selected,stale}=state
     if(!current)return []
     const events=[]
     for(const a of current.accounts){
@@ -356,9 +401,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     }
     return events
   },filter(select){
+    const {current,selected}=state
     const accounts=current?.accounts||[]
     select.parentElement.hidden=accounts.length<2
     select.replaceChildren(new Option('全部账号',''),...accounts.map(a=>new Option(a.name,a.id)))
-    select.value=selected;select.onchange=()=>{selected=select.value;page.sourceChanged?.();render()}
+    select.value=selected;select.onchange=()=>{state.selected=select.value;page.sourceChanged?.();render()}
   }}
 }

@@ -64,3 +64,15 @@ test('资料字段清理控制字符并限制长度',t=>{
   assert.ok(profile.name.length<=80)
   assert.equal(profile.plan.length,40)
 })
+
+
+test('同邮箱切换工作区只向本地观察者提供变化标识',t=>{
+  const revisions=[]
+  for(const account_id of ['workspace-a','workspace-a','workspace-b']){
+    const root=fixture(t,{auth_mode:'chatgpt',tokens:{account_id,access_token:'mock',id_token:jwt({email:'test@example.org'})}})
+    const profile=chatGPTProfile(root,value=>revisions.push(value))
+    assert.deepEqual(profile,{signedIn:true,email:'test@example.org',name:'',plan:''})
+  }
+  assert.equal(revisions[0],revisions[1]);assert.notEqual(revisions[1],revisions[2])
+  assert.ok(revisions.every(value=>/^[a-f0-9]{64}$/.test(value)))
+})

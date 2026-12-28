@@ -92,13 +92,15 @@ export function routeLabel(current,next){
   return now
 }
 export function devPanel(pid,current){
-  let pending=false,failedProbe
+  let pending=false,failedProbe,workspace,workspaceRevision=0
   async function paint(){
     const c=current()
     if(!c||c.closed||!c.upgradeBinding)return
     const {name,token}=c.upgradeBinding
     const state=settings()
-    const profile=chatGPTProfile()
+    const profile=chatGPTProfile(home,next=>{
+      if(workspace!==next){workspace=next;workspaceRevision++}
+    })
     const signedIn=profile.signedIn
     const running=runningRoute(pid)
     const verified=!!running&&running.id!=='chatgpt'
@@ -134,7 +136,7 @@ export function devPanel(pid,current){
       }
       form?.probeState?.(${JSON.stringify(failed?probe.seq:null)},${JSON.stringify(recovered)})
       form?.renderAccount?.({
-        signedIn:${signedIn},
+        signedIn:${signedIn},workspaceRevision:${workspaceRevision},version:${JSON.stringify(state.version||null)},
         email:${JSON.stringify(profile.email)},
         name:${JSON.stringify(profile.name)},
         plan:${JSON.stringify(profile.plan)},

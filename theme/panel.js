@@ -244,9 +244,15 @@
   const sameAddress=()=>url.value.trim().replace(/\/+$/,'')===initial.url
   const reusable=()=>initial.saved&&sameAddress()&&!editing
   const planNames={free:'Free',plus:'Plus',pro:'Pro',team:'Team',enterprise:'Enterprise',business:'Business'}
+  let accountSignature,accountRevision=0
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
-    usagePage.accountChanged?.(data.signedIn)
+    if(data.version!==undefined)usagePage.connectionChanged?.(data.version)
+    if(typeof data.signedIn==='boolean'||data.error){
+      const signature=JSON.stringify([data.email,data.plan,data.matched,data.workspaceRevision,!!data.error])
+      if(accountSignature!==signature){accountSignature=signature;accountRevision++}
+      usagePage.accountChanged?.(data.error?undefined:data.signedIn,accountRevision)
+    }
     $('#writing')?.updatePredictionStatus?.(data)
     const pending=data.pending??(data.mainMode&&data.runningMode!==data.mainMode)
     function describe(mode,model,host){
@@ -388,6 +394,7 @@
     editing=false
   }
   function loadSettings(){
+    usagePage.connectionChanged?.(initial.version)
     hideDiagnostic()
     resetKey()
     url.value=initial.url
@@ -716,11 +723,12 @@
     #luma-usage-entry:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
     #luma-usage-entry[data-floating]{position:fixed;bottom:8px;left:8px;z-index:999;background:Canvas;color:CanvasText}`
   document.head.append(usageStyle)
-  let nativeUsage,lastPercent=null,expiry,summary
-  function updateRing(percent,describe){
+  let nativeUsage,lastPercent=null,expiry,summary,ringExpires
+  function updateRing(percent,describe,expires){
+    ringExpires=expires
     summary=describe
     clearTimeout(expiry)
-    if(Number.isFinite(percent))expiry=setTimeout(()=>updateRing(null),900000)
+    if(Number.isFinite(percent))expiry=setTimeout(()=>updateRing(null),Math.max(0,expires-Date.now()))
     lastPercent=percent
     const arc=usageButton.querySelector('circle:last-child')
     arc.setAttribute('stroke-dasharray',`${percent===0?100:percent??0} 100`)
@@ -729,8 +737,9 @@
     usageButton.setAttribute('aria-label',usageButton.title)
     if(summary)usageButton.title+='\n'+summary()
   }
+  usagePage.refreshing=value=>$('#usage-refresh').setAttribute('aria-busy',String(value))
   usagePage.updateRing=updateRing
-  window.addEventListener('luma-language',()=>updateRing(lastPercent,summary),{signal});updateRing(null)
+  window.addEventListener('luma-language',()=>updateRing(lastPercent,summary,ringExpires),{signal});updateRing(null)
   function placeUsage(){
     const side=document.querySelector('aside.app-shell-left-panel')
     const launcher=side?.querySelector('[data-skydive-launcher]')
@@ -755,12 +764,13 @@
       if(!canLeave(()=>showUsage(true)))return
       open(false,false)
     }
+    if(!show)calendar(false)
     popup.hidden=!show;syncDrawerStyle();usageButton.setAttribute('aria-expanded',String(show))
     if(show){
       usagePage.defaultSource=initial?.ready?'proxy':initial?.chatGPT||account.dataset.action==='logout'?'official':'proxy'
-      placeUsage();usagePage.scrollTop=0;$('#usage-close').focus({preventScroll:true})
+      placeUsage();$('#usage-close').focus({preventScroll:true})
     }else{usageButton.hidden=false;hideUsageHelp();if(focus)usageButton.focus({preventScroll:true})}
-    calendar(show)
+    if(show)calendar(true)
   }
   usageButton.onclick=()=>showUsage(popup.hidden,true)
   $('#usage-close').onclick=()=>showUsage(false,true)

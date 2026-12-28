@@ -218,7 +218,7 @@ const claimText=(value,limit)=>{
   if(typeof value!=='string')return ''
   return value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,limit)
 }
-export function chatGPTProfile(root=home){
+export function chatGPTProfile(root=home,observeWorkspace){
   const auth=authState(root)
   if(!chatGPTAuthed(auth))return {signedIn:false,email:'',name:'',plan:''}
   let claims={}
@@ -227,6 +227,7 @@ export function chatGPTProfile(root=home){
     if(part)claims=JSON.parse(Buffer.from(part,'base64url').toString('utf8'))||{}
   }catch{}
   const subscription=claims['https://api.openai.com/auth']
+  observeWorkspace?.(digest([auth.tokens.account_id,subscription?.chatgpt_account_id,subscription?.user_id,claims.sub]))
   return {signedIn:true,
     email:claimText(claims.email,254),
     name:claimText(claims.name,80),
