@@ -83,7 +83,24 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       el('[data-tab="workspace"]').click();el('[data-tab="appearance"]').click()
       check(scroll>0&&el('#content').scrollTop===scroll&&folds.every(d=>d.open),'滚动与展开状态')
       const longName='long-model-'.repeat(12)
-      el('#route-badge').textContent='第三方 API'
+      const serviceForm=el('#provider-form'),badge=el('#route-badge'),custom='保存 · '+'A'.repeat(58)
+      const named={displayName:custom,ready:true,saved:true,mainMode:'proxy',model:'demo',ids:['demo'],url:'https://example.org/v1'}
+      serviceForm.connect(named,()=>{})
+      serviceForm.showRoute('proxy','第三方 API','',named)
+      const quotaSource=el('#quota-source option[value=proxy]')||el('[data-source=proxy]')
+      check([badge,el('#mode-proxy'),quotaSource].every(n=>n.textContent===custom),'名称同步到版本栏、主对话和用量来源')
+      check(badge.title===custom&&badge.getBoundingClientRect().right<=el('#close').getBoundingClientRect().left,'长名称保留悬停全文和关闭入口')
+      check(el('#assistant-service').textContent.includes(custom)&&el('#provider').title.includes(custom)&&el('#provider').title.includes(named.url),'助手名称和真实地址')
+      root.host.applyLanguage({mode:'en',system:'en'})
+      check(el('#assistant-service').textContent===custom+' · Configured'&&el('#provider').title.includes(custom)&&badge.textContent===custom,'切换语言保留原名')
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      for(const [mode,label] of [['waiting','等待重启'],['error','连接异常'],['chatgpt','ChatGPT']]){
+        serviceForm.showRoute(mode,label,'',{...named,pending:mode==='waiting'})
+        check(badge.textContent===label&&!badge.title&&el('#assistant-service').textContent.includes(custom),'异常与账号优先，助手保留独立服务')
+      }
+      serviceForm.connect({...named,displayName:''},()=>{})
+      serviceForm.showRoute('proxy','第三方 API','',{...named,displayName:''})
+      check(badge.textContent==='第三方 API'&&el('#mode-proxy').textContent==='第三方 API'&&!quotaSource.textContent.includes(custom)&&!el('#provider').title.includes(custom),'清空恢复原显示')
       el('#provider-form').connect({mainMode:'proxy',ready:true,saved:true,url:'https://example.org/v1',ids:[longName],model:longName,imports:[{id:'other',name:'custom',url:'https://other.invalid',model:longName}]},()=>{})
       el('#provider-form').renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
       const accountForm=el('#provider-form'),prediction=el('#prediction-status')
@@ -500,7 +517,46 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
       form.renderAccount({signedIn:true,matched:true,mainMode:'chatgpt',runningMode:'chatgpt',email:'<img src=x onerror=alert(1)>',name:'',plan:''})
       checkDot(true)
       check($('#account-title').textContent==='<img src=x onerror=alert(1)>'&&$('#account-title').children.length===0&&$('#account-meta').hidden&&$('#account-hint').hidden&&$('#running-route').textContent==='当前使用 · ChatGPT 账号 · 账号额度'&&$('#next-route').hidden,'以文本渲染')
+      const side=document.createElement('aside')
+      side.className='app-shell-left-panel'
+      side.innerHTML='<div class="h-toolbar"><div class="sidebar-item"><button aria-label="tools" data-block></button><button aria-label="Account" title="Account" aria-haspopup="menu" data-block><span class="text-start">Account</span></button></div></div>'
+      document.body.append(side)
+      let account=side.querySelector('[aria-haspopup]'),clicks=0
+      account.onclick=()=>clicks++
+      const session={signedIn:false,mainMode:'proxy',runningMode:'proxy'}
+      const configure=(displayName,ready=true)=>{
+        form.connect({mainMode:'proxy',ready,saved:ready,displayName,url:'https://example.org/v1',ids:['demo'],model:'demo'},()=>{})
+        form.renderAccount(session)
+      }
+      const native=()=>account.title==='Account'&&!account.hasAttribute('data-luma-profile')&&getComputedStyle(account.firstChild).display!=='none'
+      configure('alpha',false)
+      check(native(),'未配置时保留原生账号')
+      account.focus()
+      configure('alpha')
+      account.click()
+      check(clicks===1&&document.activeElement===account&&account.title==='alpha'&&getComputedStyle(account,'::before').content==='"A"'&&getComputedStyle(account,'::after').content==='"alpha"'&&getComputedStyle(account.firstChild).display==='none','保留账号菜单、焦点并显示名称和头像')
+      configure('云端')
+      check(account.dataset.lumaInitial==='云'&&account.title==='云端','改名同步')
+      form.renderAccount({...session,pending:true,runningDisplayName:'old'})
+      check(account.title==='old','重启前保留运行中的名称')
+      for(const change of [{signedIn:true},{signedIn:undefined},{error:'unknown'},{runningMode:'native'}]){
+        form.renderAccount(session)
+        form.renderAccount({...session,...change})
+        check(native(),'登录或状态不明确时恢复原生账号')
+      }
+      configure('')
+      check(account.title==='第三方 API','未命名时的默认名称')
+      root.host.applyLanguage({mode:'en',system:'en'})
+      check(account.title==='Third-party API','默认名称跟随英文')
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      const previous=account
+      account=document.createElement('button')
+      account.innerHTML='<span class="sidebar-footer-label">Account</span>'
+      previous.replaceWith(account)
+      window.dispatchEvent(new Event('resize'))
+      check(previous.title==='Account'&&account.title==='第三方 API','侧栏重建后重新绑定')
       controller.abort()
+      check(!account.hasAttribute('title')&&!account.hasAttribute('data-luma-profile'),'卸载恢复原生账号')
       checkDot(false)
       document.querySelector('output').textContent='pass'
     })().catch(e=>document.querySelector('output').textContent=e.message)

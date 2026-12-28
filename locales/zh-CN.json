@@ -1,4 +1,12 @@
 {
+  "provider.configured": "{name} · 已配置",
+  "provider.noModels": "{name} · 暂无可用模型",
+  "provider.tooltip": "{name} · {url} · {count} 个模型",
+  "provider.active": "当前默认 API：{name} · {url} · {model}",
+  "provider.next": "{current} · 下次启动：{name} · {url} · {model}",
+  "provider.switch": "切换后主对话将发送至「{name}」（{url}），使用 {model}，由第三方计费。旧会话可能保留原模型，若不可用请重新选择模型或新建会话。重启后生效。",
+  "provider.name": "API 名称",
+  "provider.source": "{name} · {host} · 由服务商计费",
   "usage.poolEarly": "按周期均速，预计提前 {time} 耗尽",
   "usage.early": "预计提前 {time} 耗尽",
   "usage.poolRemaining": "按周期均速，重置时预计剩余 {percent}",

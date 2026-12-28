@@ -560,6 +560,12 @@ function mountWriting(panel,parentSignal){
   }
   saveButton.onclick=e=>{if(e.isTrusted)page.saveChanges()}
 
+  function serviceTitle(){
+    if(!provider)return
+    const count=provider.ready?provider.ids.length:0
+    $('#provider').title=count?formatMessage('provider.tooltip',{name:provider.displayName||translateLuma('第三方 API'),url:provider.url,count}):translateLuma('管理第三方 API')
+  }
+  window.addEventListener('luma-language',serviceTitle,{signal})
   page.setProvider=state=>{
     if(pending)cancel()
     if(preview&&provider?.version!==state.version)close()
@@ -572,11 +578,13 @@ function mountWriting(panel,parentSignal){
     activeModel=ids.includes(preferred)?preferred:''
     restoreFields()
     models.disabled=!ids.length
-    $('#assistant-service').textContent=ids.length?'第三方 API 已配置':state.saved?'第三方 API 暂无可用模型':'第三方 API 未配置'
-    $('#provider').title=ids.length?state.url+' · '+ids.length+' 个模型':'管理第三方 API'
+    if(state.displayName&&state.saved)setMessage($('#assistant-service'),ids.length?'provider.configured':'provider.noModels',{name:state.displayName})
+    else $('#assistant-service').textContent=ids.length?'第三方 API 已配置':state.saved?'第三方 API 暂无可用模型':'第三方 API 未配置'
+    serviceTitle()
     let service='第三方 API'
     try{service=new URL(state.url).host||service}catch{}
-    $('#model-source').textContent=ids.length?service+' · 由服务商计费':'请先在「账号与模型」中保存可用配置。'
+    if(ids.length&&state.displayName)setMessage($('#model-source'),'provider.source',{name:state.displayName,host:service})
+    else $('#model-source').textContent=ids.length?service+' · 由服务商计费':'请先在「账号与模型」中保存可用配置。'
     notice.textContent=''
     refresh()
   }

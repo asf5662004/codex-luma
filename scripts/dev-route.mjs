@@ -97,10 +97,10 @@ export function devPanel(pid,current){
     const c=current()
     if(!c||c.closed||!c.upgradeBinding)return
     const {name,token}=c.upgradeBinding
-    const state=settings()
+    const running=runningRoute(pid)
+    const state=settings(home,running?.id)
     const profile=chatGPTProfile()
     const signedIn=profile.signedIn
-    const running=runningRoute(pid)
     const verified=!!running&&running.id!=='chatgpt'
     state.runningMode=running?.id==='chatgpt'?'chatgpt':verified?'proxy':'unknown'
     const waiting=state.mainMode==='chatgpt'?running?.id!=='chatgpt':state.mainMode==='proxy'&&state.selectedId!==running?.id
@@ -134,6 +134,7 @@ export function devPanel(pid,current){
       }
       form?.probeState?.(${JSON.stringify(failed?probe.seq:null)},${JSON.stringify(recovered)})
       form?.renderAccount?.({
+        error:${!!profile.error},displayName:${JSON.stringify(state.displayName)},ready:${!!state.ready},
         signedIn:${signedIn},
         email:${JSON.stringify(profile.email)},
         name:${JSON.stringify(profile.name)},
@@ -141,13 +142,13 @@ export function devPanel(pid,current){
         matched:!!report.matched,
         mainMode:${JSON.stringify(state.mainMode||'')},
         savedHost:${JSON.stringify(URL.canParse(state.url)?new URL(state.url).host:'')},
+        runningDisplayName:${JSON.stringify(state.runningDisplayName)},
         pending:${waiting},runningHost:${JSON.stringify(runningHost)},runningModel:${JSON.stringify(verified?running.model:'')},
         runningMode:${JSON.stringify(state.runningMode||'unknown')},
         model:${JSON.stringify(state.model||'')}
       })
-      const badge=root.querySelector('#route-badge')
-      if(badge){badge.textContent=${JSON.stringify(badge)};badge.dataset.mode=${JSON.stringify(failed?'error':waiting?'waiting':state.runningMode)}}
-      root.querySelector('#dev-route').textContent=${JSON.stringify(route)}
+      form.showRoute(${JSON.stringify(failed?'error':waiting?'waiting':state.runningMode)},${JSON.stringify(badge)},${JSON.stringify(route)},
+        ${JSON.stringify({displayName:state.displayName,url:state.url,model:state.model,mainMode:state.mainMode,pending:waiting})})
       if(setup)return 'ready'
       root.querySelector('#dev-gate').textContent='Skydive 页面开关 · '+(report.status==='无法判断'?'待确认':report.value?'已开启':'已关闭')
       const quotaKey=Symbol.for('local.luma.quotaGuard')
@@ -175,7 +176,10 @@ export function devPanel(pid,current){
     const testId=tested&&tested.version===form.version&&!form.key&&form.url===tested.url&&form.model===tested.model?tested.selectedId:null
     try{
       if(kind==='diagnose'||kind==='diagnoseTest'){
-        const snapshot=()=>({saved:settings(),running:runningRoute(pid)})
+        const snapshot=()=>{
+          const running=runningRoute(pid)
+          return {saved:settings(home,running?.id),running}
+        }
         await reply(await runDiagnostic({...form,kind},home,snapshot,()=>{
           const {url,model}=settings()
           return configure('probe',{version:form.version,mode:'proxy',url,model,key:''})

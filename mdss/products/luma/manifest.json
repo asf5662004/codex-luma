@@ -37,13 +37,18 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-28",
+      "version": "1.1.1",
+      "summary": "账号与模型页在 API 地址上方增加可选名称，更新待重启与矮窗口的中英文深浅色截图。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.1.0",

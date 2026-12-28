@@ -11,7 +11,7 @@ internal static class Panel
     internal static bool AskRestart=>!File.Exists(SkipPrompt);
     static object State(Provider p) => new {
         askRestart=AskRestart,
-        version=p.Id,url=p.Url,model=p.Model,ids=p.ModelsAvailable,
+        version=p.Id,displayName=p.DisplayName,url=p.Url,model=p.Model,ids=p.ModelsAvailable,
         saved=p.Ready,ready=p.Ready,mainMode=p.Official?"chatgpt":p.Ready?"proxy":"native"
     };
     public static int Run()
@@ -106,14 +106,21 @@ internal static class Panel
         if(kind is "list" or "save" or "probe"){
             url=Provider.Endpoint(Field("url"));key=Field("key");
             if(key==""&&url==saved.Url)key=saved.Key;
+            var displayName=request.TryGetProperty("displayName",out _)?Field("displayName").Trim():url==saved.Url?saved.DisplayName:"";
+            if(displayName.Length>64||displayName.Contains('\n')||displayName.Contains('\r'))return new {error=Localization.TextFor("API 名称限 64 个字符。")};
             if(kind=="save"&&saved.Ready&&url==saved.Url&&key==saved.Key&&model==saved.Model)
-                return new {state=State(saved),saved=true,unchanged=true,restart=false,notice=Localization.TextFor("配置未变化，无需重启。")};
+            {
+                if(displayName==saved.DisplayName)return new {state=State(saved),saved=true,unchanged=true,restart=false,notice=Localization.TextFor("配置未变化，无需重启。")};
+                var renamed=saved with {DisplayName=displayName};
+                if(!renamed.TrySave(saved.Id))return new {error=Localization.TextFor("配置已变化，未覆盖新设置。请重新启用增强。")};
+                return new {state=State(renamed),saved=true,unchanged=true,restart=false,notice=Localization.TextFor("API 名称已保存，无需重启。")};
+            }
             var ids=await Provider.Models(url,key);
             if(ids.Length==0)return new {error=Localization.TextFor("服务没有返回可用模型。")};
             if(kind=="list")return new {ids};
             if(!ids.Contains(model))return new {error=Localization.TextFor("请刷新列表并重新选择模型。")};
             if(kind=="save"){
-                var next=new Provider(Guid.NewGuid().ToString("N"),url,key,model,ids,saved.Official);
+                var next=new Provider(Guid.NewGuid().ToString("N"),url,key,model,ids,saved.Official,displayName);
                 if(!next.TrySave(saved.Id))return new {error=Localization.TextFor("配置已变化，未覆盖新设置。请重新启用增强。")};
                 return new {state=State(next),saved=true,restart=!saved.Official,notice=saved.Official?Localization.TextFor("已保存辅助服务。主对话继续使用 ChatGPT。"):Localization.TextFor("已保存。AI 助手已更新，主对话请完全退出桌面应用后通过 Luma 重新启动。")};
             }

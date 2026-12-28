@@ -12,6 +12,7 @@ function fixture(){
   const document={getElementById:id=>id==='cp-dock'?{shadowRoot:root}:null}
   const form=nodes['provider-form'],writing=nodes.writing
   nodes['provider-restart'].closest=()=>({})
+  form.showRoute=(mode,label,detail,state)=>{form.route={mode,label,detail,state}}
   form.renderAccount=profile=>{form.account=profile}
   form.connect=(state,send)=>{form.state=state;form.send=send}
   writing.connectAssistant=send=>{writing.send=send}
@@ -24,16 +25,20 @@ function fixture(){
 }
 test('Windows panel uses real element IDs, attaches once, and labels pending changes',async()=>{
   const {c,calls,nodes,form,writing,invoke,results}=fixture()
-  await attachPanel(c,'A',invoke);await attachPanel(c,'A',invoke)
+  const named=async data=>{const result=await invoke(data);if(result.state)result.state.displayName=data.kind==='save'?'Next':'Current';return result}
+  await attachPanel(c,'A',named);await attachPanel(c,'A',named)
   assert.equal(calls.length,1);assert.equal(form.state.pending,false)
   for(const id of ['provider-view','provider-copy','main-modes','provider-account-box','check-update','startup-group'])assert(!nodes[id].hidden)
   assert.match(nodes['layout-note'].textContent,/Alt\+Shift\+P/)
   assert.match(nodes['startup-note'].textContent,/Windows 托盘/)
   assert.match(nodes['restart-label'].textContent,/询问是否重启/)
   assert.match(nodes['restart-note'].textContent,/请先保存任务/)
-  assert.equal(nodes['route-badge'].textContent,'第三方 API')
+  assert.equal(form.route.label,'第三方 API')
+  assert.equal(form.route.state.displayName,'Current')
   await form.send({id:1,kind:'save',version:'A'})
-  assert.equal(nodes['route-badge'].textContent,'待重启')
+  assert.equal(form.route.label,'待重启')
+  assert.equal(form.route.state.runningDisplayName,'Current')
+  assert.equal(form.route.state.displayName,'Next')
   assert.equal(results[0][1].state.pending,true)
   assert.equal(results[0][1].state.runningModel,'main')
   assert.equal(results[0][1].state.runningHost,'example.invalid')
@@ -88,7 +93,7 @@ test('登录成功后只询问一次，拒绝授权、关闭开关均不询问�
   const log=t.mock.method(console,'log',()=>{})
   await attachPanel(c,'A',async data=>data.kind==='login'?(data.id===1?{error:'取消'}:{state,profile:{signedIn:true},restart:true}):invoke(data))
   for(const [id,restart] of [[1,true],[2,false],[3,true]])await form.send({kind:'login',version:'A',id,restart})
-  assert.deepEqual(log.mock.calls.map(i=>i.arguments),[['ui:profile'],['ui:profile'],['ui:restart']]);assert.equal(nodes['route-badge'].textContent,'第三方 API');assert.equal(form.current.pending,false)
+  assert.deepEqual(log.mock.calls.map(i=>i.arguments),[['ui:profile'],['ui:profile'],['ui:restart']]);assert.equal(form.route.label,'第三方 API');assert.equal(form.current.pending,false)
 })
 test('同一面板持续刷新延迟的页面身份，身份失配恢复待同步，不重复请求账号',async()=>{
   const {c,invoke,nodes,form,window,calls}=fixture()

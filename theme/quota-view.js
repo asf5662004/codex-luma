@@ -35,9 +35,26 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     settings.hidden=!open;$('#quota-config').setAttribute('aria-expanded',String(open))
     if(open){picker.value=source;input.value=endpoint;picker.onchange()}
   }
-  picker.onchange=()=>{$('#quota-proxy').hidden=picker.value!=='proxy'}
+  picker.onchange=()=>{
+    picker.title=picker.value==='proxy'?providerName:''
+    $('#quota-proxy').hidden=picker.value!=='proxy'
+  }
   $('#quota-config').onclick=()=>viewSettings(settings.hidden)
-  const title=()=>{$('#quota-title').textContent=sourceLabel[source]}
+  let providerName=''
+  const title=()=>{
+    const label=$('#quota-title'),name=source==='proxy'&&providerName
+    label.translate=!name
+    label.title=name||''
+    label.textContent=name||sourceLabel[source]
+  }
+  page.setProviderName=name=>{
+    providerName=name||''
+    const option=picker.querySelector('[value=proxy]')
+    option.translate=!name
+    option.textContent=name||'CLIProxy 共享账号池'
+    picker.title=picker.value==='proxy'?providerName:''
+    title()
+  }
   title()
   const compactDuration=ms=>ms>=24*hour?Math.floor(ms/(24*hour))+' 天 '+Math.floor(ms/hour)%24+' 小时':duration(ms)
   function outlook(account,w){

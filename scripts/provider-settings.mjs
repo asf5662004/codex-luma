@@ -26,9 +26,15 @@ export async function configure(kind,form){
       return {notice:'连接正常 · '+form.model}
     }
     const cached=kind==='save'&&key===saved&&initial.ids.includes(form.model)
-    if(cached&&initial.ready&&form.model===initial.model)return {saved:true,unchanged:true,notice:'配置未变化，无需重启。'}
+    const displayName=(form.displayName??(sameBinding?initial.displayName:'')).trim()
+    if(displayName.length>64||/[\r\n]/.test(displayName))throw Error('API 名称限 64 个字符。')
+    if(cached&&initial.ready&&form.model===initial.model){
+      if(displayName===initial.displayName)return {saved:true,unchanged:true,notice:'配置未变化，无需重启。'}
+      selectRoute('rename',form.version,{displayName})
+      return {saved:true,unchanged:true,notice:'API 名称已保存，无需重启。'}
+    }
     const ids=cached?initial.ids:await models(url,key)
-    const options={url,key,ids,model:form.model}
+    const options={url,key,ids,model:form.model,displayName}
     if(kind==='list')return {ids:options.ids}
     if(!options.ids.includes(form.model))return {ids:options.ids,error:'所选模型已下架，请重新选择'}
     selectRoute('save',form.version,options)

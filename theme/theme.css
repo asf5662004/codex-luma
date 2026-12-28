@@ -1,4 +1,15 @@
 /* Codex Luma, 2026-12-15. Modified from RecursiveEcho/Codex Prism for scoped reading styles and visual controls. GPL-3.0-only. */
+/* The host keeps ownership of profile contents, focus and menu actions. */
+aside.app-shell-left-panel .h-toolbar button[data-luma-profile]{display:flex;align-items:center;gap:6px;min-width:0}
+aside.app-shell-left-panel button[data-luma-profile] > *{display:none!important}
+aside.app-shell-left-panel button[data-luma-profile]::before{
+  content:attr(data-luma-initial);display:grid;place-items:center;flex:none;width:18px;height:18px;border-radius:50%;
+  background:light-dark(#235695,#98c2ff);color:light-dark(#fff,#142339);font:600 11px/1 system-ui;pointer-events:none
+}
+aside.app-shell-left-panel button[data-luma-profile]:not([data-icon-size])::after{
+  content:attr(data-luma-profile);min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  text-align:start;font-size:14px;line-height:20px;pointer-events:none
+}
 /* Dot navigation can include a per-account suffix. */
 body:has(> #cp-dock[data-hide-dot]) :is(
   [data-sidebar-destination="builtin:orbit"],

@@ -125,6 +125,7 @@
           ${heading('第三方 API 配置','provider-help','<span id="provider-scope">在这里管理服务地址、密钥和默认模型。</span>')}
           <div id="provider-fields">
             <label hidden id="imported-row">已迁移连接<select id="imported-route"></select></label>
+            <label><span id="provider-name-label"></span><input id="provider-name" type="text" maxlength="64" placeholder="可选" autocomplete="off" spellcheck="false"></label>
             <label>API 地址<input id="provider-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"></label>
             <div id="key-row">
               <label for="provider-key">API Key</label>
@@ -203,6 +204,8 @@
     secret.type='password'
   }
   const form=$('#provider-form'),url=$('#provider-url'),secret=$('#provider-key'),model=$('#provider-model')
+  const apiName=$('#provider-name')
+  setMessage($('#provider-name-label'),'provider.name')
   const info=$('#provider-info'),notice=$('#dev-notice'),submit=$('#provider-save'),refresh=$('#provider-refresh')
   const account=$('#provider-account'),confirmation=$('#mode-confirm')
   const accountAvatar=$('#account-avatar'),accountInitial=$('#account-initial'),accountTitle=$('#account-title'),
@@ -216,7 +219,7 @@
     catch{restartPreference.checked=!restartPreference.checked;notice.className='provider-error';notice.textContent='保存重启偏好失败，已恢复原值。'}
   }
   let desired,modeTrigger
-  const dirty=()=>initial&&(editing||!sameAddress()||loaded&&model.value!==(initial.model||''))
+  const dirty=()=>initial&&(apiName.value.trim()!==(initial.displayName||'')||editing||!sameAddress()||loaded&&model.value!==(initial.model||''))
   function clearNotice(){notice.textContent='';notice.className=''}
   function dismiss(){desired=null;confirmation.hidden=true}
   function chooseMode(mode){
@@ -231,6 +234,7 @@
     $('#mode-apply').textContent=login?'先登录':'确认切换'
     if(!login)$('#mode-message').textContent+=' 旧会话可能保留原模型，若不可用请重新选择模型或新建会话。'
     if(!login)$('#mode-message').textContent+=' 重启后生效。'
+    if(mode==='proxy'&&initial.displayName)setMessage($('#mode-message'),'provider.switch',{name:initial.displayName,url:initial.url,model:initial.model})
     modeTrigger=$('#mode-'+mode)
     confirmation.hidden=false
     $('#mode-cancel').focus()
@@ -239,13 +243,44 @@
   const sameAddress=()=>url.value.trim().replace(/\/+$/,'')===initial.url
   const reusable=()=>initial.saved&&sameAddress()&&!editing
   const planNames={free:'Free',plus:'Plus',pro:'Pro',team:'Team',enterprise:'Enterprise',business:'Business'}
+  // Keep the native account button and its menu. Only decorate a confirmed API session.
+  let sidebarButton,sidebarName=null,originalTitle
+  function restoreSidebar(){
+    if(!sidebarButton)return
+    const button=sidebarButton
+    if(button.title===button.dataset.lumaProfile){
+      if(originalTitle===null)button.removeAttribute('title')
+      else button.title=originalTitle
+    }
+    delete button.dataset.lumaProfile
+    delete button.dataset.lumaInitial
+    sidebarButton=null
+  }
+  function placeSidebar(){
+    if(sidebarName===null){restoreSidebar();return}
+    const button=document.querySelector('aside.app-shell-left-panel .h-toolbar :is(.sidebar-item button[aria-label]:is([class*="data-profile-label-with-subtitle"],[data-uniform][data-icon-size],:has(.text-start)),button:has(.sidebar-footer-label))')
+    if(sidebarButton!==button)restoreSidebar()
+    if(!button)return
+    const name=sidebarName||translateLuma('第三方 API')
+    if(sidebarButton===button&&button.dataset.lumaProfile===name)return
+    if(!sidebarButton)originalTitle=button.getAttribute('title')
+    sidebarButton=button
+    button.dataset.lumaProfile=name
+    button.dataset.lumaInitial=sidebarName?[...name][0].toUpperCase():'A'
+    button.title=name
+  }
+  window.addEventListener('luma-language',placeSidebar,{signal})
+  signal.addEventListener('abort',restoreSidebar,{once:true})
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
     $('#writing')?.updatePredictionStatus?.(data)
     const pending=data.pending??(data.mainMode&&data.runningMode!==data.mainMode)
-    function describe(mode,model,host){
+    sidebarName=data.signedIn===false&&!data.error&&data.runningMode==='proxy'&&(data.ready??initial?.ready)?
+      (pending?data.runningDisplayName:data.displayName??initial?.displayName)||'':null
+    placeSidebar()
+    function describe(mode,model,host,displayName){
       if(mode==='proxy'){
-        const detail=[host,model].filter(Boolean).join(' · ')
+        const detail=[displayName,host,model].filter(Boolean).join(' · ')
         return translateLuma('第三方 API · 服务商计费')+(detail?'\n'+detail:'')
       }
       if(mode==='chatgpt')return translateLuma('ChatGPT 账号')+' · '+translateLuma(data.signedIn?'账号额度':'需登录')
@@ -253,9 +288,9 @@
     }
     const savedHost=data.savedHost||(URL.canParse(initial?.url)?new URL(initial.url).host:'')
     $('#route-summary').hidden=!data.runningMode
-    setMessage($('#running-route'),'route.current',()=>({route:describe(data.runningMode,pending?data.runningModel:data.runningModel||data.model,data.runningHost||(!pending&&savedHost))}))
+    setMessage($('#running-route'),'route.current',()=>({route:describe(data.runningMode,pending?data.runningModel:data.runningModel||data.model,data.runningHost||(!pending&&savedHost),pending?data.runningDisplayName:initial?.displayName)}))
     $('#next-route').hidden=!pending
-    if(pending)setMessage($('#next-route'),'route.next',()=>({route:describe(data.mainMode,data.model,savedHost)}))
+    if(pending)setMessage($('#next-route'),'route.next',()=>({route:describe(data.mainMode,data.model,savedHost,initial?.displayName)}))
     else $('#next-route').textContent=''
     host.toggleAttribute('data-hide-dot',data.signedIn===true)
     account.disabled=busy||!!dirty()
@@ -315,7 +350,11 @@
     diagnostic.hidden=false
     diagnose.setAttribute('aria-expanded','true')
     diagnose.textContent='收起诊断'
-    for(const key of ['running','saved','consistency','global'])$('#diagnostic-'+key).textContent=data[key]
+    for(const key of ['running','saved','consistency','global']){
+      const field=$('#diagnostic-'+key)
+      field.translate=!data[key+'Name']
+      field.textContent=[data[key+'Name'],data[key]].filter(Boolean).join(' · ')
+    }
     $('#diagnostic-connection').textContent=data.connection||(data.canTest?'未测试':'仅在第三方主对话配置一致时可测')
     diagnosticStatus.textContent=''
   }
@@ -355,7 +394,7 @@
     $('#imported-route').disabled=!allowed||dirty()
     $('#provider-adopt').disabled=busy
     $('#provider-adopt').hidden=!initial.external
-    url.disabled=!allowed
+    apiName.disabled=url.disabled=!allowed
     secret.disabled=!allowed
     view.title=secret.type==='password'?'查看密钥':'隐藏密钥'
     view.setAttribute('aria-label',view.title)
@@ -381,9 +420,27 @@
     secret.value=''
     editing=false
   }
+  function providerLabel(element,name,fallback){
+    element.translate=!name
+    element.title=name||''
+    element.textContent=name||fallback
+  }
+  form.showRoute=(mode,label,detail,state)=>{
+    const badge=$('#route-badge'),route=$('#dev-route')
+    badge.dataset.mode=mode
+    const name=state.displayName
+    providerLabel(badge,mode==='proxy'&&name,label)
+    if(name&&!state.pending&&(mode==='proxy'||mode==='error'))setMessage(route,'provider.active',{name,url:state.url,model:state.model})
+    else if(name&&state.pending&&state.mainMode==='proxy'&&$('#running-route').textContent){
+      setMessage(route,'provider.next',()=>({current:$('#running-route').textContent,name,url:state.url,model:state.model}))
+    }else route.textContent=detail
+  }
   function loadSettings(){
     hideDiagnostic()
     resetKey()
+    apiName.value=initial.displayName||''
+    providerLabel($('#mode-proxy'),initial.displayName,'第三方 API')
+    $('#reset-calendar')?.setProviderName?.(initial.displayName)
     url.value=initial.url
     const imports=(initial.imports||[]).filter(r=>r.id!==initial.selectedId)
     $('#imported-row').hidden=!imports.length
@@ -413,6 +470,7 @@
     controls()
     const payload={kind,id:++seq,version:initial.version,importId}
     if(['login','save','adopt','chatgpt','proxy'].includes(kind))payload.restart=$('#provider-restart').checked
+    if(kind==='save')payload.displayName=apiName.value.trim()
     if(kind==='reveal'||kind==='copy'){
       revealing=kind==='reveal'
       payload.url=url.value.trim()
@@ -522,6 +580,7 @@
   $('#provider-probe').onclick=e=>{
     if(e.isTrusted&&!e.currentTarget.disabled)request('probe')
   }
+  apiName.oninput=()=>{dismiss();clearNotice();controls()}
   model.onchange=()=>{dismiss();clearNotice();controls()}
   $('#imported-route').onchange=e=>{
     const route=initial.imports?.find(r=>r.id===e.target.value)
@@ -598,6 +657,7 @@
   icon.onclick=()=>open($('#drawer').hidden)
   function placeEntry(){
     if(signal.aborted)return
+    placeSidebar()
     const toggle=!setup&&[...document.querySelectorAll('button[data-app-shell-workspace-layout-toggle="main"]')]
       .find(b=>b.clientWidth && !b.closest('[hidden],[inert]'))
     if(toggle){

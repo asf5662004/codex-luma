@@ -98,7 +98,7 @@ sealed partial class Launcher
             var saved=Provider.Load();var active=managed?Provider.Load(true):null;
             savedRevision=saved?.Id??"";configured=saved?.Official==true||saved?.Ready==true;
             pending=managed&&savedRevision!=(active?.Id??"");
-            modeLabel.Text=saved?.Official==true?Localization.TextFor("ChatGPT 账号"):configured?Localization.TextFor("第三方 API"):Localization.TextFor("未配置");
+            modeLabel.Text=saved?.Official==true?Localization.TextFor("ChatGPT 账号"):configured?(saved?.DisplayName is {Length:>0} name?name:Localization.TextFor("第三方 API")):Localization.TextFor("未配置");
             modelLabel.Text=saved?.Official==true?Localization.TextFor("由 Codex 管理"):saved?.Model is {Length:>0} model?model:"—";
         }catch{configured=false;pending=false;modeLabel.Text=Localization.TextFor("配置无法读取");modelLabel.Text="—";}
         var state=LauncherState.Resolve(phase,configured,managed,pending);

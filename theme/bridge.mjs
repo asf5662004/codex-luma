@@ -90,7 +90,7 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
       if(['list','save','probe'].includes(kind)&&(mode!=='proxy'||![url,key,model].every(v=>typeof v==='string')))return
       if(['copy','reveal'].includes(kind)&&(typeof url!=='string'||typeof key!=='string'))return
       if(['save','restore','adopt','chatgpt','proxy','probe','diagnoseTest'].includes(kind)&&typeof form.version!=='string')return
-      account(kind,{id,mode,url,key,model,importId:typeof form.importId==='string'?form.importId:undefined,version:form.version,restart:form.restart===true})
+      account(kind,{id,mode,url,key,model,displayName:typeof form.displayName==='string'?form.displayName:undefined,importId:typeof form.importId==='string'?form.importId:undefined,version:form.version,restart:form.restart===true})
     }
     if(settings&&event.payload===token+'/settings')settings()
   }
