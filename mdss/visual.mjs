@@ -38,10 +38,9 @@ function browser(html,args=[]){
     {encoding:'utf8',timeout:25000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']})
 }
 // Use Chrome's PNG decoder so metadata and compression never count as changed pixels.
-async function compare(images){
-  const [a,b]=await Promise.all(images.map(async data=>{
-    const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();return image
-  }))
+function compare(){
+  const [a,b]=document.images
+  if(!a.naturalWidth||!b.naturalWidth)throw Error('截图解码失败')
   const w=a.width,h=a.height
   if(w!==b.width||h!==b.height)throw Error('截图尺寸变化')
   const canvas=document.createElement('canvas');canvas.width=3*w;canvas.height=h
@@ -58,10 +57,13 @@ async function compare(images){
 }
 function difference(expected,actual,file){
   if(expected.equals(actual))return 0
-  const images=[expected,actual].map(buf=>buf.toString('base64'))
-  writeFileSync(join(work,'compare.js'),`(${compare})(${JSON.stringify(images)}).catch(e=>document.body.textContent=e.message)`)
-  const html=browser('<script src="compare.js"></script>')
+  const images=[expected,actual].map(buf=>`<img src="data:image/png;base64,${buf.toString('base64')}">`).join('')
+  // Chrome dumps the DOM after load, which may precede async Image.decode().
+  const html=browser(`${images}<script>
+    window.onload=()=>{try{(${compare})()}catch(e){document.body.textContent=JSON.stringify({error:e.message})}}
+  </script>`)
   const result=JSON.parse(html.match(/<body[^>]*>(.*?)<\/body>/s)[1])
+  if(result.error)throw Error(result.error)
   if(result.strip)writeFileSync(file,Buffer.from(result.strip,'base64'))
   return result.changed
 }
