@@ -36,22 +36,22 @@
           <p id="source"></p>
           ${sw('wallpaper','显示壁纸')}
           ${select('fit','图片布局',{cover:'铺满',contain:'完整显示'})}
-          <details><summary>画面精细调整</summary>
+          <div data-fold><div class="fold-title">画面精细调整</div>
             ${range('opacity','不透明度',0,100,'%')}
             ${range('exposure','曝光',40,135,'%')}
             ${range('focalX','横向焦点',0,100,'%')}
             ${range('focalY','纵向焦点',0,100,'%')}
             ${range('blur','阅读区柔焦',0,18,' px')}
             ${range('grain','颗粒',0,100,'%')}
-          </details>
-          <details><summary>界面透明度</summary>
+          </div>
+          <div data-fold><div class="fold-title">界面透明度</div>
             ${range('sidebar','侧栏底色',10,95,'%')}
             ${range('titlebar','标题栏不透明度',0,100,'%')}
             ${range('composer','输入框不透明度',0,100,'%')}
             ${range('settings','设置页底色',10,95,'%')}
             ${sw('bubble','用户消息玻璃气泡')}
-          </details>
-          <details><summary>光晕与动效</summary>
+          </div>
+          <div data-fold><div class="fold-title">光晕与动效</div>
             ${sw('glow','地平线光晕')}
             ${select('aura','光晕浓度',{subtle:'轻柔',balanced:'均衡',vivid:'鲜明'})}
             ${select('spectrum','光谱',{neon:'霓虹',default:'棱镜',warm:'暖焰',cobalt:'钴蓝',iris:'鸢尾',amber:'琥珀',mono:'石墨'})}
@@ -59,17 +59,17 @@
             ${sw('ripples','首页字符涟漪')}
             ${sw('conversation','会话字符涟漪')}
             ${helpSwitch('motion','动态效果','开启动态效果时仍会遵循系统的「减少动态效果」。')}
-          </details>
+          </div>
         </article>
         <article hidden data-page="workspace">
-          <details data-group="layout-help" open><summary><span>布局与交互</span>${panelHelp('layout-help','布局与交互','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}</summary>
+          <div data-fold data-group="layout-help" open><div class="fold-title"><span>布局与交互</span>${panelHelp('layout-help','布局与交互','<span id="layout-note">拖动面板左边缘可改变宽度。使用 ⌥⇧P 开关面板，Esc 收起。</span>')}</div>
             <div class="width-row">对话区宽度<div role="group" aria-label="对话区宽度">
               <button data-width="narrow">窄屏</button><button data-width="wide">宽屏</button>
             </div></div>
             ${sw('compact','紧凑侧栏')}
             ${sw('smooth','平滑滚动')}
-          </details>
-          <details data-group="reading" open><summary>字体与阅读</summary>
+          </div>
+          <div data-fold data-group="reading" open><div class="fold-title">字体与阅读</div>
             ${range('textSize','正文大小',12,22,' px')}
             ${select('font','界面字体',{default:'跟随系统',pingfang:'苹方',song:'宋体',mono:'等宽'})}
             ${select('code','代码字体',{jetbrains:'JetBrains Mono',menlo:'Menlo',system:'系统等宽'})}
@@ -79,15 +79,15 @@
             ${sw('readMeaning','语义高亮')}
             ${sw('readLead','自动结论框')}
             ${sw('readTable','表格状态高亮')}
-          </details>
-          <details data-group="titles-note"><summary><span>会话标题</span>${panelHelp('titles-note','会话标题','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}</summary>
+          </div>
+          <div data-fold data-group="titles-note"><div class="fold-title"><span>会话标题</span>${panelHelp('titles-note','会话标题','每 3 轮评估一次，可能消耗额度。若原标题无法概括最近两轮的共同任务，则自动更新。手动命名受保护。')}</div>
             ${sw('dynamicTitles','跟随话题自动更新标题')}
             <p id="title-status" role="status"></p>
-            <details id="title-checks" hidden><summary>最近评估记录</summary><div id="title-entries"></div></details>
+            <div data-fold id="title-checks" hidden><div class="fold-title">最近评估记录</div><div id="title-entries"></div></div>
             <input type="text" id="title-search" placeholder="搜索本机曾用标题" aria-label="搜索本机曾用标题">
             <div id="title-results" aria-live="polite"></div>
-          </details>
-          <details data-group="stats"><summary>回复统计</summary>
+          </div>
+          <div data-fold data-group="stats"><div class="fold-title">回复统计</div>
             ${helpSwitch('statLive','实时输出速度','正文末尾显示最近 3 秒的估算速度，≈ 表示估算值。完成后仅计算最终正文速度，缺少记录时不显示速度。总耗时含工具等待。首字取自 Codex 记录。关闭历史统计会隐藏首次启用前的回复数据。')}
             ${sw('statSpeed','显示正文速度')}
             ${sw('statFirst','显示首字时间')}
@@ -95,10 +95,10 @@
             ${sw('statTime','显示总耗时')}
             ${sw('statDetails','悬停显示详细统计')}
             ${sw('statHistory','历史会话统计')}
-          </details>
-          <details data-group="startup" id="startup-group" hidden><summary>启动设置</summary>
+          </div>
+          <div data-fold data-group="startup" id="startup-group" hidden><div class="fold-title">启动设置</div>
             <div class="help-heading"><button id="startup">打开启动设置…</button>${panelHelp('startup-help','启动设置','<span id="startup-note">管理菜单栏助手、登录项和增强加载方式。直接打开官方客户端时会先询问。</span>')}</div>
-          </details>
+          </div>
         </article>
         <article hidden id="provider-form" data-page="account">
           <div id="provider-account-box">
@@ -158,10 +158,10 @@
             <p role="status" id="diagnostic-status"></p>
           </div>
           <div class="help-switch"><label id="restart-label" for="provider-restart">登录或更改主对话配置后自动重启</label>${panelHelp('restart-help','重启设置','<span id="restart-note">有任务运行时，先询问何时重启。</span>')}<input id="provider-restart" type="checkbox" role="switch" checked aria-describedby="restart-help"></div>
-          <details><summary>启动配置详情</summary>
+          <div data-fold><div class="fold-title">启动配置详情</div>
             <p id="dev-route"></p>
             <p id="dev-gate"></p>
-          </details>
+          </div>
         </article>
         ${setup?'':'<article hidden id="writing" data-page="assistant"></article><article hidden id="reset-calendar" data-page="calendar"></article>'}
       </div>
@@ -182,6 +182,7 @@
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
       </div>
     </section>`
+  all('[data-fold]').forEach(mountFold)
   const groups=all('[data-group]')
   for(const group of groups){
     const key='luma-workspace-'+group.dataset.group
@@ -647,7 +648,7 @@
     $('#original').disabled=!opt.custom
     $('[name=fit]').parentElement.hidden=!visible
     for(const key of ['opacity','exposure','focalX','focalY','blur'])$(`[name=${key}]`).parentElement.hidden=!visible
-    $('[name=grain]').closest('details').hidden=white
+    $('[name=grain]').closest('[data-fold]').hidden=white
     $('[name=grain]').closest('label').hidden=white
     $('#source').textContent=visible?(opt.custom?'使用本机选取的媒体':'使用内置壁纸'):(available?'壁纸已关闭 · ':'')+(white?'使用纯白背景':'使用内置渐变背景')
   }

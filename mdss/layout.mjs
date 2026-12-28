@@ -47,7 +47,7 @@ export async function checkLayout(root,scene){
           if(leak)fail('漏译 '+leak[0])
           if(tab.dataset.tab==='calendar'&&!q('.q-outlook').textContent.includes('5d 7h before reset'))fail(q('.q-outlook').textContent)
         }
-        for(const el of drawer.querySelectorAll('header,nav,footer,#content,button,label,summary,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
+        for(const el of drawer.querySelectorAll('header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
           if(!visible(el)||!el.clientWidth)continue
           if(el.matches('select')&&el.selectedOptions.length){
             const ctx=document.createElement('canvas').getContext('2d'),style=getComputedStyle(el)

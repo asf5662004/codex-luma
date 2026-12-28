@@ -11,9 +11,9 @@
 :host{position:fixed;inset:0;z-index:1000;pointer-events:none;color:var(--ink);font:13px/20px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;letter-spacing:normal;text-align:left}
 *{box-sizing:border-box}
 [hidden],p:empty{display:none!important}
-button,select,input,textarea,a,summary,#grip{-webkit-app-region:no-drag;pointer-events:auto}
+button,select,input,textarea,a,.fold-title,#grip{-webkit-app-region:no-drag;pointer-events:auto}
 button,select,input,textarea{font:inherit;color:inherit;accent-color:var(--accent);min-width:0}
-button,select,input,summary,label:has([role=switch]){cursor:pointer}
+button,select,input,.fold-title,label:has([role=switch]){cursor:pointer}
 button,select,textarea,input:is([type=url],[type=password],[type=text]){min-height:34px;border:1px solid var(--control);border-radius:8px;background:var(--surface);padding:6px 10px}
 button{font-weight:500;padding-inline:12px;transition:background .14s}
 input:is([type=url],[type=password],[type=text]),select,textarea{width:100%;cursor:text}
@@ -72,9 +72,9 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{background:var
 article,#credits{overflow-wrap:anywhere}
 h3{font-size:14px;line-height:20px;font-weight:600;margin:0 0 8px;scroll-margin-top:16px}
 article>:is(h3,.title,.section):not(:first-child){margin-top:20px;border-top:1px solid var(--line);padding-top:20px}
-article>details{border-top:1px solid var(--line);margin-top:12px}
-article>details+details{margin-top:0}
-article>details[open]{padding-bottom:12px}
+article>[data-fold]{border-top:1px solid var(--line);margin-top:12px}
+article>[data-fold]+[data-fold]{margin-top:0}
+article>[data-fold][open]{padding-bottom:12px}
 #writing>.provider-row{min-height:32px;color:var(--muted)}
 #writing>.provider-row+.title{margin-top:8px;padding-top:12px}
 .title h3{margin:0}
@@ -101,10 +101,11 @@ output{flex:0 0 52px;text-align:right;color:var(--accent);font-variant-numeric:t
 #palette button{position:relative;flex:1;padding:6px 4px;font-size:12px}
 #palette i{display:block;margin-bottom:4px;border-radius:5px;border:1px solid var(--line)}
 #palette [aria-pressed=true]::after{content:"✓";position:absolute;top:9px;right:7px;width:18px;line-height:18px;background:var(--accent);color:var(--on-accent);border-radius:50%}
-summary{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600;padding:12px 0;list-style:none}
-summary::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:14px}
-details[open]>summary::after{transform:rotate(45deg)}
-summary:hover{color:var(--accent)}
+[data-fold]:not([open])>:not(.fold-title){display:none!important}
+.fold-title{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600;padding:12px 0;list-style:none}
+.fold-title::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:14px}
+[data-fold][open]>.fold-title::after{transform:rotate(45deg)}
+.fold-title:hover{color:var(--accent)}
 #key-field{position:relative;display:flex;align-items:center;min-width:0}
 #key-field input{padding-right:66px}
 #key-field button{position:absolute}
@@ -180,11 +181,11 @@ a{color:var(--accent)}
 .rc-empty{font-size:12px;color:var(--muted)}
 .rc-card{border-radius:12px;background:var(--selected);margin-top:6px}
 .rc-card .rc-copy{padding:0 12px 10px}
-#reset-calendar .rc-card summary{padding:10px 12px;display:grid;grid-template-columns:1fr auto auto}
+#reset-calendar .rc-card .fold-title{padding:10px 12px;display:grid;grid-template-columns:1fr auto auto}
 .rc-count{font-weight:600;font-size:15px;color:var(--accent);text-align:right}
-#reset-calendar #rc-overview summary{padding:9px 2px;color:var(--muted);font-size:12px}
+#reset-calendar #rc-overview .fold-title{padding:9px 2px;color:var(--muted);font-size:12px}
 @container(max-width:377px){
-  #reset-calendar .rc-card summary{font-size:12px;padding-inline:9px;gap:4px}
+  #reset-calendar .rc-card .fold-title{font-size:12px;padding-inline:9px;gap:4px}
   .rc-count{font-size:13px}
 }
 #rc-stats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px 0;background:var(--subtle);border-radius:12px;margin:12px 0 16px}
@@ -208,12 +209,12 @@ a{color:var(--accent)}
 #reset-calendar .rc-plan{color:var(--accent)}
 #reset-calendar .rc-wait{color:var(--warning)}
 .rc-history{margin-top:12px;border-top:1px solid var(--line)}
-.rc-history>summary span:last-child{color:var(--muted)}
+.rc-history>.fold-title span:last-child{color:var(--muted)}
 .rc-history>.rc-row{margin-bottom:8px}
-#rc-list details{border-top:1px solid var(--line)}
-#reset-calendar summary{font-size:13px;gap:8px;font-weight:500}
-#reset-calendar summary span+span{margin-left:auto;font-size:12px}
-#reset-calendar summary::after{margin-right:5px}
+#rc-list [data-fold]{border-top:1px solid var(--line)}
+#reset-calendar .fold-title{font-size:13px;gap:8px;font-weight:500}
+#reset-calendar .fold-title span+span{margin-left:auto;font-size:12px}
+#reset-calendar .fold-title::after{margin-right:5px}
 .rc-copy{padding:6px 0 10px}
 .rc-copy small{display:block}
 .rc-copy div{white-space:pre-wrap;margin:6px 0}
@@ -227,10 +228,10 @@ a{color:var(--accent)}
 .q-overview b{color:var(--ink);font-weight:600}
 .q-overview .rc-row:first-child{padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--line)}
 .q-account+.q-account,.rc-sub-event{border-top:1px solid var(--line)}
-.q-account details[open]+.q-brief{display:none}
+.q-account [data-fold][open]+.q-brief{display:none}
 .q-brief{margin:-4px 0 10px}
-.q-account summary span:first-child{overflow-wrap:anywhere}
-.q-account summary span+span{color:var(--muted);flex:none}
+.q-account .fold-title span:first-child{overflow-wrap:anywhere}
+.q-account .fold-title span+span{color:var(--muted);flex:none}
 .q-window{--risk:var(--accent);padding:12px 14px 0}
 .q-heading{font-weight:500}
 .q-metric{margin:7px 0 10px}
@@ -238,7 +239,7 @@ a{color:var(--accent)}
 .q-reset b{font-size:12px;color:var(--muted);font-weight:400}
 .q-details{border-top:1px solid var(--line);margin-top:12px}
 .q-details[open]{padding-bottom:12px}
-#reset-calendar .q-details summary{font-size:12px;padding:10px 0}
+#reset-calendar .q-details .fold-title{font-size:12px;padding:10px 0}
 .q-details .rc-row{margin-bottom:4px}
 .q-details b{color:var(--ink);font-weight:500}
 .q-window[data-risk=ample]{--risk:var(--success)}
@@ -291,10 +292,10 @@ a{color:var(--accent)}
 #palette i::before,#palette i::after{content:"";position:absolute;border-radius:3px}
 #palette i::before{top:7px;left:5%;width:17%;height:3px;background:var(--preview-accent);box-shadow:0 7px var(--preview-accent),0 14px var(--preview-accent);opacity:.75}
 #palette i::after{left:35%;right:8%;bottom:5px;height:7px;border:1px solid var(--preview-accent);background:var(--preview-side)}
-[data-group]>summary{justify-content:flex-start;gap:2px}
-[data-group]>summary::after{margin-left:auto}
+[data-group]>.fold-title{justify-content:flex-start;gap:2px}
+[data-group]>.fold-title::after{margin-left:auto}
 [data-group]:first-child{border:none;margin-top:0}
-[data-group]:first-child>summary{padding-top:2px}
+[data-group]:first-child>.fold-title{padding-top:2px}
 [data-group] h3{margin:12px 0 2px;font-size:13px;color:var(--muted)}
 #route-summary{white-space:pre-line;background:var(--subtle);border-radius:8px;padding:8px 12px;margin-top:10px;font-size:12px;overflow-wrap:anywhere}
 #running-route{color:var(--accent)}
@@ -318,7 +319,7 @@ footer #reset{color:var(--danger)}
 #drawer[lang=en] :is(.title,.credits-head,.rc-row,.provider-row){flex-wrap:wrap}
 #drawer[lang=en] #writing .title:has(#prediction-account){row-gap:6px}
 #drawer[lang=en] #palette{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-#drawer[lang=en] :is(label,button,h3,summary){overflow-wrap:anywhere}
+#drawer[lang=en] :is(label,button,h3,.fold-title){overflow-wrap:anywhere}
 #drawer[lang=en] :is(label,.help-select):has(select):not(#language-row){grid-template-columns:110px minmax(0,1fr)}
 @container(min-width:441px){
   #drawer[lang=en] .help-select:has(select):not(#language-row){grid-template-columns:minmax(118px,max-content) minmax(0,1fr);column-gap:4px}

@@ -68,7 +68,15 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
       check(el('#provider-form').firstElementChild.id==='provider-account-box'&&el('#model-heading').compareDocumentPosition(el('#native-predictions'))&Node.DOCUMENT_POSITION_FOLLOWING,'账号和优化优先')
-      check([...root.querySelectorAll('details[open]')].map(d=>d.dataset.group).join(',')==='layout-help,reading','默认仅展开布局与阅读')
+      check([...root.querySelectorAll('[data-fold][open]')].map(d=>d.dataset.group).join(',')==='layout-help,reading','默认仅展开布局与阅读')
+      check(!drawer.querySelector('details'),'隐藏抽屉不为每个折叠项创建原生影子树')
+      const fold=appearance.querySelector('[data-fold]'),trigger=fold.querySelector('.fold-title')
+      trigger.focus()
+      for(const key of ['Enter',' ']){
+        const before=fold.open
+        trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+        check(root.activeElement===trigger&&fold.open!==before&&trigger.ariaExpanded===String(fold.open),'键盘切换折叠状态并保留焦点')
+      }
       check(el('[name=fit]').parentElement.hidden&&el('[name=wallpaper]').parentElement.hidden&&el('#original').disabled,'未选取媒体时隐藏无效设置')
       check(root.querySelectorAll('#palette button i').length===4,'四个主题预览')
       opt.custom=true;opt.wallpaper=true;panel.reflect()
@@ -76,7 +84,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       opt.wallpaper=false;panel.reflect()
       check(el('[name=fit]').parentElement.hidden&&!el('[name=wallpaper]').parentElement.hidden,'关闭壁纸保留重开入口')
       opt.custom=false;panel.reflect()
-      const folds=[...root.querySelectorAll('article:not(#provider-form) details')]
+      const folds=[...root.querySelectorAll('article:not(#provider-form) [data-fold]')]
       folds.forEach(d=>d.open=true)
       el('#content').scrollTop=100
       const scroll=el('#content').scrollTop
@@ -114,7 +122,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
           check(hit.left>=text.right-0.5&&hit.left-caption.right<=6.5,name+' 图标应紧跟文字且不重叠')
           check(Math.abs(icon.top+icon.height/2-text.top-text.height/2)<=1,name+' 图标与文字垂直居中')
           check(hit.left>=bounds.left&&hit.right<=bounds.right+0.5&&icon.width===15&&icon.height===15,name+' 图标未裁切')
-          const row=button.closest('#context-setting,.help-switch,.title,.rc-row,.help-heading,summary')
+          const row=button.closest('#context-setting,.help-switch,.title,.rc-row,.help-heading,.fold-title')
           for(const control of row.querySelectorAll('select,input,button.link,small')){
             if(!control.clientWidth)continue
             const r=control.getBoundingClientRect()
@@ -368,7 +376,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       press(proxy);check(prompt.textContent.includes('example.org')&&prompt.textContent.includes('第三方计费'),'显示切换目标与费用')
       press(form.querySelector('#mode-apply'));check(action.kind==='proxy'&&action.version==='second','切回第三方 API')
       form.receive(action.id,{error:'配置已变化'});check(official.ariaChecked==='true','失败不切换')
-      check(!form.querySelector('details').open&&form.querySelector('#dev-gate').offsetWidth===0&&!form.querySelector('#prediction-switch'),'默认隐藏诊断')
+      check(!form.querySelector('[data-fold]').open&&form.querySelector('#dev-gate').offsetWidth===0&&!form.querySelector('#prediction-switch'),'默认隐藏诊断')
       icon.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}))
       icon.click()
       check(drawer.hidden&&icon.ariaExpanded==='false','再次点击关闭')
@@ -386,7 +394,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       check(!entry.isConnected&&!fallback.hidden&&$('textarea').value==='草稿','保留草稿')
       const stats=el('[data-group=stats]')
       stats.open=false;stats.open=true
-      await new Promise(resolve=>stats.addEventListener('toggle',resolve,{once:true}))
+      check(stats.querySelector('.fold-title').getAttribute('aria-expanded')==='true','折叠状态可访问')
       controller.abort()
       const remount=new AbortController()
       await mount({development:true,defaults,opt,apply:()=>{},activeTheme:()=>theme,css:'',signal:remount.signal})

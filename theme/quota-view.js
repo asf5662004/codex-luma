@@ -119,9 +119,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       if(left>0)setMessage(resetRow.lastChild,'usage.left',interval(left))
       box.append(resetRow)
     }
-    const details=node('details',null,'q-details')
+    const details=node('div',null,'q-details')
+    details.append(node('div',predict?'用量详情与预测':'用量详情','fold-title'))
+    mountFold(details)
     details.dataset.key=account.id+':'+w.type;details.open=open.has(details.dataset.key)
-    details.append(node('summary',predict?'用量详情与预测':'用量详情'))
     if(Number.isFinite(used)&&Number.isFinite(elapsed))details.append(node('p','色条表示已用额度，竖线表示周期已过时间。'))
     if(predict){
       const short=w.durationSeconds<=86400,unit=short?'小时':'天',limit=short?f.recommendedHourlyPercent:f.recommendedDailyPercent
@@ -138,10 +139,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     return box
   }
   function render(){
-    const focused=page.getRootNode().activeElement?.closest?.('#quota-results summary')?.parentElement.dataset.key
+    const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
     if(!current){results.replaceChildren();onChange();return}
-    const accounts=current.accounts,p=current.pool,open=new Set([...results.querySelectorAll('details[open]')].map(d=>d.dataset.key))
-    const first=!results.querySelector('.q-account>details')
+    const accounts=current.accounts,p=current.pool,open=new Set([...results.querySelectorAll('[data-fold][open]')].map(d=>d.dataset.key))
+    const first=!results.querySelector('.q-account>[data-fold]')
     results.replaceChildren()
     if(source==='proxy'&&accounts.length>1){
       const overview=node('div',null,'q-overview')
@@ -163,18 +164,20 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         if(state!=='可用'&&state!=='缓存'&&!(state==='额度耗尽'&&windows.some(w=>w.remainingPercent===0)))line.append(node('div','账号'+state,'rc-wait'))
         line.append(...windows.map((w,index)=>drawWindow(a,w,index===0?caption:'',open)))
       }else{
-        const item=node('details'),head=node('summary')
+        const item=node('div'),head=node('div',null,'fold-title')
+        item.append(head)
+        mountFold(item)
         item.dataset.key=a.id;item.open=first?i===0:open.has(a.id)
         const title=node('span',caption);title.translate=false
         head.append(title,node('span',state,state==='可用'?'':'rc-wait'))
-        item.append(head,...windows.map(w=>drawWindow(a,w,'',open)))
+        item.append(...windows.map(w=>drawWindow(a,w,'',open)))
         if(!windows.length)item.append(node('p','暂无可用的周期额度数据。'))
         line.append(item)
         if(windows.length)line.append(node('div',windows.map(w=>typeLabel(w.type)+'剩余 '+pct(w.remainingPercent)).join('　'),'q-brief'))
       }
       results.append(line)
     }
-    if(focused)[...results.querySelectorAll('details')].find(d=>d.dataset.key===focused)?.querySelector('summary')?.focus({preventScroll:true})
+    if(focused)[...results.querySelectorAll('[data-fold]')].find(d=>d.dataset.key===focused)?.querySelector('.fold-title')?.focus({preventScroll:true})
     if(!accounts.some(a=>a.id===selected))selected=''
     onChange()
   }

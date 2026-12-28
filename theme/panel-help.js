@@ -53,3 +53,31 @@ function mountPanelHelp(content,signal){
   signal.addEventListener('abort',hide,{once:true})
   return hide
 }
+
+// Chromium revisits each native <details> shadow tree on viewport changes,
+// even inside the hidden drawer. Keep the disclosure in the panel's own tree.
+function mountFold(group){
+  const title=group.firstElementChild
+  const trigger=title.querySelector('.panel-info')?title.firstElementChild:title
+  group.setAttribute('data-fold','')
+  trigger.setAttribute('role','button')
+  trigger.tabIndex=0
+  trigger.setAttribute('aria-expanded',String(group.hasAttribute('open')))
+  Object.defineProperty(group,'open',{
+    get(){return group.hasAttribute('open')},
+    set(value){
+      if(group.open===value)return
+      group.toggleAttribute('open',value)
+      trigger.setAttribute('aria-expanded',String(value))
+      group.dispatchEvent(new Event('toggle'))
+    }
+  })
+  title.onclick=e=>{
+    if(!e.target.closest('.panel-info,.panel-tip'))group.open=!group.open
+  }
+  trigger.onkeydown=e=>{
+    if(e.key!=='Enter'&&e.key!==' ')return
+    e.preventDefault()
+    if(!e.repeat)trigger.click()
+  }
+}

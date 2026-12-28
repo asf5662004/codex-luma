@@ -60,33 +60,34 @@ function mountResetCalendar(page,signal){
     <div id="rc-status" role="status"></div>
     <div id="rc-body" hidden>
       <div id="rc-plans"></div>
-      <details id="rc-overview">
-        <summary><span>上次重置</span><span id="rc-last"></span></summary>
+      <div data-fold id="rc-overview">
+        <div class="fold-title"><span>上次重置</span><span id="rc-last"></span></div>
         <div id="rc-elapsed"></div><div id="rc-stats"></div>
-      </details>
+      </div>
     </div>
     <div id="rc-calendar">
       <label hidden>订阅账号<select id="rc-account"></select></label>
       <div class="rc-row rc-month"><strong></strong><div><button aria-label="上个月">‹</button><button>今天</button><button aria-label="下个月">›</button></div></div>
       <div id="rc-grid" role="group" aria-label="重置日历"></div>
       <div class="rc-legend" hidden></div>
-      <details class="rc-history">
-        <summary><span><strong>重置记录</strong></span><span id="rc-total"></span></summary>
+      <div data-fold class="rc-history">
+        <div class="fold-title"><span><strong>重置记录</strong></span><span id="rc-total"></span></div>
         <div class="rc-row"><div><button data-kind="all">全部</button><button data-kind="subscription">订阅</button><button data-kind="reset">全局</button><button data-kind="banked">备用</button></div></div>
         <button class="link" id="rc-clear" hidden></button><div id="rc-list"></div>
         <p>公告来源 <a href="https://codex-reset.com/" target="_blank" rel="noopener noreferrer">codex-reset.com ↗</a></p>
-      </details>
+      </div>
     </div>`
+  page.querySelectorAll('[data-fold]').forEach(mountFold)
   const history=$('.rc-history')
   const quota=mountQuota(page,signal,{node,display,duration,onChange(){
-    const open=[...page.querySelectorAll('#rc-list details[open]')].map(el=>el.dataset.event)
+    const open=[...page.querySelectorAll('#rc-list [data-fold][open]')].map(el=>el.dataset.event)
     quota.filter($('#rc-account'));drawGrid();drawList()
-    for(const item of page.querySelectorAll('#rc-list details'))if(open.includes(item.dataset.event))item.open=true
+    for(const item of page.querySelectorAll('#rc-list [data-fold]'))if(open.includes(item.dataset.event))item.open=true
   }})
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
   function detail(r,card=false){
-    const item=node('details'),summary=node('summary'),body=node('div',null,'rc-copy')
+    const item=node('div'),summary=node('div',null,'fold-title'),body=node('div',null,'rc-copy')
     item.dataset.event=r.id
     const label=r.banked?'◇ 备用额度':r.pending?'◷ 全局重置预告':'● 全局重置'
     if(card){
@@ -122,6 +123,7 @@ function mountResetCalendar(page,signal){
       body.append(link)
     }
     item.append(summary,body)
+    mountFold(item)
     return item
   }
   function calendarEvents(){
@@ -204,10 +206,10 @@ function mountResetCalendar(page,signal){
       return item
     }))
     if(!rows.length)list.append(node('p','该条件下暂无记录'))
-    if(selected)for(const item of list.children)if(item.tagName==='DETAILS')item.open=true
+    if(selected)for(const item of list.children)if(item.hasAttribute('data-fold'))item.open=true
   }
   function draw(){
-    const open=new Set([...page.querySelectorAll('details[data-event][open]')].map(el=>el.dataset.event))
+    const open=new Set([...page.querySelectorAll('[data-fold][data-event][open]')].map(el=>el.dataset.event))
     quota.global(data)
     $('#rc-body').hidden=false
     const plans=$('#rc-plans')
@@ -220,7 +222,7 @@ function mountResetCalendar(page,signal){
       const cell=node('div');cell.append(node('strong',v),node('span',title));return cell
     }))
     drawGrid();drawList();updateClock()
-    for(const item of page.querySelectorAll('details[data-event]'))if(open.has(item.dataset.event))item.open=true
+    for(const item of page.querySelectorAll('[data-fold][data-event]'))if(open.has(item.dataset.event))item.open=true
   }
   function updateClock(){
     $('#rc-last').textContent=data.stats.last?compactDate(data.stats.last):''
