@@ -1,0 +1,52 @@
+name: Transfer verified Windows artifacts to draft
+on:
+  push:
+    branches: [release/assets-082-update]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transfer:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify source and installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: asf5662004/codex-luma
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/52467890023 --jq '.head_sha + .conclusion')" = '4f97be45e016be030c324bec0622dd8d7b12d17esuccess'
+          gh api repos/$GH_REPO/actions/artifacts/18122397207/zip > ci.zip
+          echo '09a7108d89c268fd2e32392fd79512072456523a22783871273a10626717a43f  ci.zip' | sha256sum -c -
+          python -m zipfile -e ci.zip .
+          mv Codex-Luma-windows-x64.zip Codex-Luma-Windows-x64-v0.8.2.zip
+          echo '2b04447d02880a4e4b7318de2570e478746e9ed978bf1205bb8e2c4b34c3ece2  Codex-Luma-Windows-x64-v0.8.2-Setup.exe' | sha256sum -c -
+          echo '6d4f6c8c8dd7b5f8ec9e522f6b3f56e4e98ce0caae90c1e7e98538efeb4905be  Codex-Luma-Windows-x64-v0.8.2.zip' | sha256sum -c -
+          mkdir -p dist
+          cp Codex-Luma-Windows-x64-v0.8.2-Setup.exe dist/
+          gh release download v0.8.1 --pattern 'Codex-Luma-Windows-x64-v0.8.1-Setup.exe' --dir dist
+          echo 'd610fe117745d6ad777d712f6f3e0fa2e554314f4cb19b6b8ed9760d305797c6  dist/Codex-Luma-Windows-x64-v0.8.1-Setup.exe' | sha256sum -c -
+          sed -i 's/0\.0\.1/0.8.1/g' windows/verify-setup.ps1
+          sed -i 's/  if ((Get-FileHash.*Theme mismatch.*/  if ((Get-FileHash "$dir\\engine\\theme\\visual.js").Hash -ne $hashes[$v]) { throw "Theme mismatch" }/' windows/verify-setup.ps1
+      - name: Upgrade previous public installer
+        shell: pwsh
+        run: |
+          $hashes = @{'0.8.1'='2207186e804d67c7d5b1636ca84e62f2d93b587af7ea6ac8e38f050b11189698';'0.8.2'='da6130508bf65244f094fad245a0bb60191722a34e691e94d0e4e04a8f01bdaf'}
+          ./windows/verify-setup.ps1
+      - name: Stage verified Windows assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: asf5662004/codex-luma
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/releases/501841232 --jq '.tag_name + (.draft|tostring) + .target_commitish')" = 'v0.8.2truee6fe2a58b6241cf0cd992f699b72e45d120b4d85'
+          for file in Codex-Luma-Windows-x64-v0.8.2*; do
+            mv "$file" "stage-4f97be4-$file"
+            gh release upload v0.8.2 "stage-4f97be4-$file"
+          done
