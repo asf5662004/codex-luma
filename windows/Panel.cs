@@ -71,6 +71,9 @@ internal static class Panel
                !info.TryGetProperty("status",out var status)||status.GetString()!="ok")return new {code="unsupported"};
             if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
             client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",saved.Key);
+            if(request.TryGetProperty("resetAt",out var stamp)&&stamp.TryGetInt64(out var resetAt)&&
+               DateTimeOffset.UtcNow.ToUnixTimeSeconds()-resetAt is >=0 and <=300)
+                client.DefaultRequestHeaders.Add("X-Luma-Reset-At",resetAt.ToString(System.Globalization.CultureInfo.InvariantCulture));
             using var resp=await client.GetAsync(target);
             if(!resp.IsSuccessStatusCode)return new {code=(int)resp.StatusCode switch {401 or 403=>"auth",429=>"limited",404=>"unsupported",_=>"unavailable"}};
             using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());

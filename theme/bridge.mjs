@@ -49,7 +49,7 @@ export async function sendQuota(connection,form){
     pendingQuota.set(connection,count+1)
     try{
       const {quotaRequest}=await import('./quota-service.mjs')
-      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true})
+      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true,resetAt:form.resetAt})
     }catch{}finally{pendingQuota.set(connection,pendingQuota.get(connection)-1)}
   }
   if(!connection.closed&&binding===connection.onBinding)await connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('reset-calendar')?.receiveQuota?.(${JSON.stringify(id)},${JSON.stringify(reply)});return 'ok'})()`).catch(()=>{})

@@ -104,7 +104,21 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
         el('#quota-refresh').click()
         page.receiveQuota(requests.at(-1).id,{identity:'old',data:{stale,updatedAt:new Date().toISOString(),pool:{total:1},accounts:[{id:'demo',name:'Demo',windows:[{...reading,remainingPercent,updatedAt:stale?new Date(2026,11,28,18,25).toISOString():new Date().toISOString()}]}]}})
       }
-      sample(true,57)
+      const glyph=()=>usage.querySelector('path').getAttribute('d'),icons=new Set([glyph()])
+      check(usage.dataset.risk==='unknown'&&glyph()&&usage.title.includes('暂无法预测'),'无样本显示问号')
+      for(const [risk,left,rate] of [['ample',64,1],['normal',8,2],['fast',30,20],['insufficient',65,49],['exhausted',0,0]]){
+        Object.assign(reading,{usedPercent:100-left,elapsedPercent:50,durationSeconds:604800,forecast:{status:'normal',cycleHourlyPercent:rate}})
+        sample(false,left);icons.add(glyph())
+        check(usage.dataset.risk===risk&&arc.getAttribute('stroke-dasharray')===left+' 100'&&usage.ariaLabel===usage.title,'圆环和风险同步 '+risk)
+        if(risk==='fast'){
+          root.host.applyLanguage({mode:'en',system:'en'})
+          check(usage.title.includes('before reset')&&usage.title.includes('Suggested daily limit')&&!/[一-鿿]/.test(usage.title),'风险与预算同步切换英文')
+          root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+        }
+      }
+      delete reading.forecast
+      sample(true,57);icons.add(glyph())
+      check(icons.size===7&&usage.dataset.risk==='cached','七种图标各自独立')
       check(arc.getAttribute('stroke-dasharray')==='57 100'&&arc.style.color!==freshColor&&usage.title.includes('18:25')&&usage.ariaLabel.includes('缓存'),'过期灰环显示原始采样时间')
       root.host.applyLanguage({mode:'en',system:'en'})
       check(usage.title.includes('Cached')&&usage.title.includes('57%'),'缓存提示切换英文')

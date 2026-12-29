@@ -784,7 +784,7 @@
   const usageButton=document.createElement('button')
   usageButton.id='luma-usage-entry';usageButton.type='button'
   usageButton.setAttribute('aria-haspopup','dialog');usageButton.setAttribute('aria-expanded','false')
-  usageButton.innerHTML='<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" opacity=".32"/><circle cx="12" cy="12" r="10" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 12 12)"/></svg>'
+  usageButton.innerHTML='<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><circle cx="12" cy="12" r="10" opacity=".32"/><circle cx="12" cy="12" r="10" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 12 12)"/></svg>'
   const usageStyle=document.createElement('style')
   usageStyle.textContent=`[data-luma-replaced-usage]{display:none!important}
     #luma-usage-entry{display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:pointer;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
@@ -793,15 +793,25 @@
     #luma-usage-entry[data-floating]{position:fixed;bottom:8px;left:8px;z-index:999;background:Canvas;color:CanvasText}`
   document.head.append(usageStyle)
   let nativeUsage,lastRing=[null]
-  function updateRing(percent,describe,cached){
-    lastRing=[percent,describe,cached]
+  const ringIcons={
+    ample:'M12 17V7m-4 4 4-4 4 4',normal:'M7.5 12l3 3 6-6',fast:'M12 7.5v5.5m0 3v.25',
+    insufficient:'M12 6.5 18 16.5H6ZM12 10.5v2m0 2v.1',exhausted:'M8 8l8 8m0-8-8 8',
+    unknown:'M9 10a3 3 0 1 1 4.5 2.6Q12 13.3 12 14m0 2.5v.1',cached:'M12 7.5V12l3 2'
+  }
+  function updateRing(percent,describe,cached,risk='unknown'){
+    lastRing=[percent,describe,cached,risk]
+    const state=cached?'cached':Number.isFinite(percent)?risk:'none'
+    usageButton.dataset.risk=state
+    const glyph=usageButton.querySelector('path')
+    glyph.setAttribute('d',ringIcons[state]||'')
     const arc=usageButton.querySelector('circle:last-child')
-    arc.setAttribute('stroke-dasharray',`${percent===0?100:percent??0} 100`)
-    arc.style.color=cached?'GrayText':percent<10?'#cc3845':percent<30?'#ce7918':'#168465'
+    arc.setAttribute('stroke-dasharray',`${percent??0} 100`)
+    arc.style.color=glyph.style.color=cached?'GrayText':state==='unknown'?'#888':
+      state==='exhausted'||state==='insufficient'?'#cc3845':state==='fast'?'#ce7918':'#168465'
     const key=cached?(cached.failed?'usage.failedRing':'usage.cachedRing'):'usage.ring'
     usageButton.title=Number.isFinite(percent)?formatMessage(key,{percent:percent+'%',date:cached?.updated}):formatMessage('usage.title')
-    usageButton.setAttribute('aria-label',usageButton.title)
     if(describe)usageButton.title+='\n'+describe()
+    usageButton.setAttribute('aria-label',usageButton.title)
   }
   usagePage.refreshing=value=>$('#usage-refresh').setAttribute('aria-busy',String(value))
   usagePage.updateRing=updateRing

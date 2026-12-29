@@ -87,6 +87,7 @@ test('订阅基于实际消耗预测，额度回升记录历史，切换账号�
   assert.equal(second.forecast.hourlyPercent,40);assert.equal(second.forecast.estimatedHoursLeft,1.25);assert.equal(second.forecast.status,'insufficient')
   now+=900000;usedPercent=0
   const refreshed=(await request(form)).data;assert.equal(refreshed.resets.length,1);assert.equal(refreshed.accounts[0].windows[0].forecast.status,'unknown')
+  assert.equal(refreshed.accounts[0].windows[0].cycleStart,now)
   identity='official-2';assert.equal((await request({...form,identity:'official-1'})).code,'changed');assert.deepEqual((await request(form)).data.resets,[])
 })
 
@@ -203,4 +204,20 @@ test('官方订阅有效期只取匹配账号的本地身份信息，缺失和�
   limits.accountId=null;assert.equal(await query(),'2027-01-17T13:39:30.000Z')
   for(const value of [null,'2030-01-01','not a date','2027-02-30T00:00:00Z']){write(value);assert.equal(await query(),undefined)}
   writeFileSync(join(root,'auth.json'),'{');assert.equal(await query(),undefined)
+})
+
+
+test('双端仅在到点后五分钟内向已授权的额度接口传递复查时间，健康检查不带提示',async t=>{
+  const root=temporary(t),now=1798500000
+  for(const resetAt of [now,now-300,now+1,now-301,'invalid']){
+    const valid=resetAt===now||resetAt===now-300,calls=[]
+    const request=createQuotaService({root,proxy,clock:()=>now*1000,send:recorder(calls)})
+    assert.ok((await request({...load,resetAt})).data)
+    assert.deepEqual(calls[0][1].headers,{})
+    assert.equal(calls[1][1].headers['X-Luma-Reset-At'],valid?String(resetAt):undefined)
+    const win=createQuotaService({root,proxy,clock:()=>now*1000,windows:async form=>{
+      assert.equal(form.resetAt,valid?resetAt:undefined);return {data:sample}
+    }})
+    assert.ok((await win({...load,resetAt})).data)
+  }
 })

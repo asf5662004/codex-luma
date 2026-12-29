@@ -6,7 +6,7 @@ export async function checkLayout(root,scene){
   for(const mode of ['zh-CN','en','expanded']){
     if(mode==='expanded'){
       root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
-      if(!q('.q-outlook').textContent.includes('按周期均速，预计提前 5 天 7 小时 耗尽'))throw Error('切回中文后预测错误')
+      if(!q('.q-outlook').textContent.includes('按周期均速，预计提前 9 小时 22 分钟 耗尽'))throw Error('切回中文后预测错误')
       // Expand the resources before rendering so live messages and rerenders are stressed too.
       for(const dictionary of [lumaStrings,englishTabs])for(const [key,value] of Object.entries(dictionary)){
         dictionary[key]=value.replace(/\{[^}]+\}|[a-z]+/gi,w=>w.startsWith('{')?w:w+w.slice(0,Math.round(w.length*.4)))
@@ -66,7 +66,7 @@ export async function checkLayout(root,scene){
           const text=drawer.innerText.replace('界面语言 / Language','').replaceAll('简体中文','')
           const leak=text.match(/.{0,12}[一-鿿].{0,18}/)
           if(leak)fail('漏译 '+leak[0])
-          if(calendar&&!q('.q-outlook').textContent.includes('5d 7h before reset'))fail(q('.q-outlook').textContent)
+          if(calendar&&!q('.q-outlook').textContent.includes('9h 22m before reset'))fail(q('.q-outlook').textContent)
         }
         for(const el of drawer.querySelectorAll('.q-sources,.usage-head,#reset-calendar,header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
           if(!visible(el)||!el.clientWidth)continue
