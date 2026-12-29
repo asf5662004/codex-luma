@@ -1,5 +1,9 @@
 #import <Cocoa/Cocoa.h>
+#ifdef LUMA_DEV
+#define HELPER_ID @"io.github.asf5662004.codex-luma.dev.helper"
+#else
 #define HELPER_ID @"io.github.asf5662004.codex-luma.helper"
+#endif
 #define HELPER_PATH @"Contents/Library/LoginItems/Luma Helper.app"
 
 static inline NSUserDefaults *preferences(void) {
@@ -27,5 +31,5 @@ static inline void openBundle(NSURL *url, NSArray *args, BOOL separate){
     }];
 }
 BOOL ensureHelper(NSURL *parent);
-void restoreHelper(void);
+BOOL restoreHelper(BOOL verify);
 int showStartupSettings(void);

@@ -81,7 +81,7 @@ sealed partial class Launcher
         optionsMenu.Opening+=(_,_)=>restore.Enabled=CanRestore;
         optionsMenu.Items.Add(new ToolStripSeparator());
         AddMenu(optionsMenu,"检查更新",async (_,_)=>await CheckUpdates());
-        AddMenu(optionsMenu,"关于与许可",(_,_)=>MessageBox.Show(this,string.Format(Localization.TextFor("{0}\nGPL-3.0-only · 许可全文见程序目录中的 LICENSE。"),Text),Localization.TextFor("关于 Codex Luma")));
+        AddMenu(optionsMenu,"关于与许可",(_,_)=>ShowAbout());
         optionsMenu.Items.Add(new ToolStripSeparator());AddMenu(optionsMenu,"退出 Luma",(_,_)=>Quit());
         more.Click+=(_,_)=>optionsMenu.Show(more,new Point(more.Width,more.Height),ToolStripDropDownDirection.BelowLeft);
         FormClosed+=(_,_)=>optionsMenu.Dispose();

@@ -18,13 +18,56 @@ sealed partial class Launcher
     readonly System.Windows.Forms.Timer monitor=new(){Interval=4000};
     ToolStripItem AddMenu(ContextMenuStrip menu,string source,EventHandler action){
         var item=menu.Items.Add("",null,action);
-        BindText(source,text=>item.Text=text);
+        BindText(source,text=>item.Text=text.Replace("&","&&"));
         return item;
+    }
+    static string ProductTitle=>$"Codex Luma v{typeof(Launcher).Assembly.GetName().Version!.ToString(3)}";
+    async void ShowAbout(){
+        using var dialog=new Form{
+            Text=Localization.TextFor("关于与许可"), Icon=Brand.Tray, FormBorderStyle=FormBorderStyle.FixedDialog,
+            StartPosition=Visible?FormStartPosition.CenterParent:FormStartPosition.CenterScreen,
+            MaximizeBox=false,MinimizeBox=false,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            AutoScaleMode=AutoScaleMode.Dpi,Padding=new Padding(18)
+        };
+        var layout=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+        dialog.Controls.Add(layout);
+        layout.Controls.Add(new Label{AutoSize=true,Text=ProductTitle,Font=new Font(dialog.Font,FontStyle.Bold)});
+        void Paragraph(string text,params (string label,string url)[] links){
+            var line=new LinkLabel{AutoSize=true,MaximumSize=new Size(dialog.LogicalToDeviceUnits(460),0),
+                Text=text,UseMnemonic=false,Margin=new Padding(3,10,3,3)};
+            line.Links.Clear();
+            foreach(var (label,url) in links)line.Links.Add(text.IndexOf(label,StringComparison.Ordinal),label.Length,url);
+            line.LinkClicked+=(_,e)=>{
+                if(e.Link?.LinkData is string url){
+                    try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+                    catch(System.ComponentModel.Win32Exception error){MessageBox.Show(dialog,error.Message,dialog.Text);}
+                }
+            };
+            layout.Controls.Add(line);
+        }
+        Paragraph(Localization.TextFor("由 @asf5662004 独立维护。2026-12-15 修改了阅读排版、配色、设置面板和性能统计。与 OpenAI 或上游作者无官方关联。"));
+        const string prism="Codex Prism · RecursiveEcho",original="Obsidian Prism · © 2026 RMvdesi";
+        Paragraph(Localization.TextFor("基于")+prism+Localization.TextFor("，原作")+original+Localization.TextFor("。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。"),
+            (prism,"https://github.com/RecursiveEcho/codex-obsidian-prism"),(original,"https://github.com/RMvdesi/obsidian-prism"));
+        var license=Localization.TextFor("许可证");
+        var notices=Localization.TextFor("完整第三方声明");
+        Paragraph(Localization.TextFor("GPL-3.0-only · 不提供担保。")+license+" · "+notices,
+            (license,"https://github.com/asf5662004/codex-luma/blob/main/LICENSE"),
+            (notices,"https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md"));
+        var actions=new FlowLayoutPanel{AutoSize=true,Anchor=AnchorStyles.Right,WrapContents=false};
+        var close=new Button{AutoSize=true,Text=Localization.TextFor("知道了"),DialogResult=DialogResult.Cancel};
+        actions.Controls.Add(new Button{AutoSize=true,Text=Localization.TextFor("检查更新"),DialogResult=DialogResult.Yes});
+        actions.Controls.Add(close);
+        layout.Controls.Add(actions);
+        dialog.AcceptButton=dialog.CancelButton=close;
+        if(dialog.ShowDialog(Visible?this:null)==DialogResult.Yes)await CheckUpdates();
     }
     void SetupHelper(ContextMenuStrip menu){
         menu.Opening+=(_,_)=>RefreshLanguage();
         try{options=JsonSerializer.Deserialize<Options>(File.ReadAllText(Preferences))??new();}catch{}
-        var state=menu.Items.Add("Codex Luma");state.Enabled=false;
+        tray.Text=ProductTitle;
+        menu.Items.Add(ProductTitle).Enabled=false;
+        var state=menu.Items.Add("");state.Enabled=false;
         menu.Items.Add(new ToolStripSeparator());
         var primary=AddMenu(menu,"启动 Codex",async (_,_)=>{
             if(primaryAction==LaunchAction.Open||!options.Ask||Account.Confirm($"{start.Text}？")){Reveal();await Primary();}
@@ -36,9 +79,10 @@ sealed partial class Launcher
         menu.Opening+=(_,_)=>restore.Enabled=CanRestore;
         menu.Items.Add(new ToolStripSeparator());
         var toggle=AddMenu(menu,"自动加载",(_,_)=>SaveOptions(options with {Watch=!options.Watch}));
-        menu.Opening+=(_,_)=>{toggle.Text=options.Watch?Localization.TextFor("暂停自动加载"):Localization.TextFor("恢复自动加载");state.Text="Codex Luma · "+(options.Watch?Localization.TextFor("监听中"):Localization.TextFor("已暂停"));};
+        menu.Opening+=(_,_)=>{toggle.Text=options.Watch?Localization.TextFor("暂停自动加载"):Localization.TextFor("恢复自动加载");state.Text=(options.Watch?Localization.TextFor("监听中"):Localization.TextFor("已暂停"));};
         AddMenu(menu,"启动设置…",(_,_)=>Settings());
         AddMenu(menu,"检查更新…",async (_,_)=>await CheckUpdates());
+        AddMenu(menu,"关于与许可",(_,_)=>ShowAbout());
         menu.Items.Add(new ToolStripSeparator());
         monitor.Tick+=async (_,_)=>{
             var locale=Localization.SystemLanguage;

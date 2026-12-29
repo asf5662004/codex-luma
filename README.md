@@ -89,6 +89,8 @@ npm run build:app
 
 保存工作并完全退出普通客户端，打开 `dist/Codex Luma.app`。也可以在构建后双击 `启动增强.command`。启动器使用本机临时签名，引用构建时的源码目录。移动或重新克隆后请重新构建。不要同时从两份源码启动增强。
 
+本机开发时，先执行 `npm run build:app`，再执行 `zsh scripts/build-dev-helper.zsh` 安装 `~/Applications/Codex Luma DEV.app`。打开或再次打开该应用会启动或复用 DEV 菜单栏助手。暂停自动加载后仍可使用菜单，打开应用不会更改登录项。
+
 按 Option + Shift + P 打开设置。外观支持跟随系统，工作区支持切换对话区宽屏与窄屏，也提供正文大小、背景不透明度和性能统计。[查看使用指南](theme/README.md)。
 
 ## 源码版升级

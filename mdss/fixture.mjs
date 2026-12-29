@@ -25,7 +25,7 @@ export async function showPanel(scene,defaults,css,mount){
   const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
     resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
   const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
-    accounts:[{id:'demo',aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
+    accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
   if(scene.page==='calendar'){
@@ -33,6 +33,10 @@ export async function showPanel(scene,defaults,css,mount){
     if(scene.signedOut||!scene.layout&&scene.early)q('[data-source=official]').click()
     if(scene.early&&!scene.layout)q('#rc-grid .rc-sub').click()
     if(scene.signedOut)q('#rc-grid .rc-plan').click()
+    if(scene.expiry){
+      q('#rc-grid i.rc-expiry').closest('button').click()
+      if(!q('#rc-selection .rc-expiry')||!q('#rc-selection .rc-sub'))throw Error('缺少同日订阅到期或重置详情')
+    }
     await document.fonts.ready
     if((scene.signedOut?q('#q-empty').hidden:!q('.q-metric'))||!q('#rc-grid button')||q('#usage-popup').hidden)throw Error('用量或日历未加载')
     return root

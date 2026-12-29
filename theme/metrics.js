@@ -9,7 +9,7 @@ function attachMetrics(opt,signal){
   const stamp='local-reader-usage-since'
   const since=Number(localStorage.getItem(stamp))||Date.now()
   localStorage.setItem(stamp,String(since))
-  const nodes=()=>[...document.querySelectorAll('main '+selector)].filter(n=>n.clientWidth)
+  const nodes=()=>[...document.querySelectorAll('main '+selector)]
   const idOf=n=>n.dataset.responseUpdateThread
   const turnOf=n=>n.dataset.responseUpdateTurn
   const rowKey=n=>idOf(n)+'/'+turnOf(n)
@@ -59,10 +59,15 @@ function attachMetrics(opt,signal){
       parent.append(el)
     }
     if(el.textContent!==label)el.textContent=label
-    if(owner===el&&el.dataset.detail!==details)hide()
-    el.dataset.detail=opt.statDetails?details:''
-    el.tabIndex=el.dataset.detail?0:-1
-    el.setAttribute('aria-label',el.dataset.detail||label)
+    // The page observer watches aria-label. Even a same-value write schedules another refresh.
+    const detail=opt.statDetails?details:''
+    if(el.dataset.detail!==detail){
+      if(owner===el)hide()
+      el.dataset.detail=detail
+    }
+    const tabIndex=detail?0:-1
+    if(el.tabIndex!==tabIndex)el.tabIndex=tabIndex
+    if(el.getAttribute('aria-label')!==(detail||label))el.setAttribute('aria-label',detail||label)
     return el
   }
   function footer(row,m,item){
@@ -91,10 +96,14 @@ function attachMetrics(opt,signal){
   }
   function render(){
     const keep=new Set()
-    if(enabled())for(const n of nodes()){
-      const row=n.querySelector('.turn-action-controls')
+    // Finish layout reads before inserting footers, and skip uncached turns on navigation.
+    const visible=enabled()?nodes().filter(n=>{
       const m=records.get(rowKey(n))
-      if(row&&isFinalResponse(n)&&m&&(opt.statHistory||m.at>=since))keep.add(footer(row,m,n.dataset.responseUpdateItem))
+      return m&&(opt.statHistory||m.at>=since)&&isFinalResponse(n)&&n.clientWidth
+    }):[]
+    for(const n of visible){
+      const row=n.querySelector('.turn-action-controls')
+      if(row)keep.add(footer(row,records.get(rowKey(n)),n.dataset.responseUpdateItem))
     }
     for(const el of document.querySelectorAll('.cp-usage'))if(!keep.has(el))el.remove()
     if(owner&&(!owner.isConnected||!opt.statDetails))hide()
@@ -103,7 +112,7 @@ function attachMetrics(opt,signal){
   window[key]={
     request(){
       if(!enabled()||document.hidden)return null
-      const refs=nodes().filter(n=>isFinalResponse(n)&&!records.has(rowKey(n)))
+      const refs=nodes().filter(n=>!records.has(rowKey(n))&&isFinalResponse(n)&&n.clientWidth)
       if(!refs.length)return null
       const id=idOf(refs.at(-1))
       return {id,turns:[...new Set(refs.filter(n=>idOf(n)===id).map(turnOf))].reverse()}

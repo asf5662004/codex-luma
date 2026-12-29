@@ -75,8 +75,15 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     state.historyOpen=history.open
     if(results.childElementCount)state.open=openKeys()
   }
+  function preferredSource(){
+    const preferred=read(storage)
+    return ['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy'
+  }
+  function selectSource(next){
+    source=next;state=cache[source];state.background=true
+  }
   function activate(next){
-    source=next;state=cache[source];viewSettings(false)
+    selectSource(next);viewSettings(false)
     results.replaceChildren();input.value=''
     page.sourceChanged?.();render();history.open=!!state.historyOpen&&!history.hidden
     showStatus();tick();page.scrollTop=state.scroll
@@ -268,16 +275,22 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     }
     const accounts=current.accounts,p=current.pool
     const nextReset=Math.min(...accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt))).filter(at=>at>now()))
-    if(nextReset-now()<=hour)resetTimer=setTimeout(tick,nextReset-now())
     if(!accounts.some(a=>a.id===state.selected))state.selected=''
     const {selected}=state
-    const readings=accounts.filter(a=>!selected||a.id===selected).flatMap(a=>(a.windows||[])
-      .filter(w=>!outlook(a,w).outdated&&Number.isFinite(w.remainingPercent))
-      .map(w=>({type:typeLabel(w.type),left:w.remainingPercent,reset:Date.parse(w.resetAt)})))
-    readings.sort((a,b)=>a.left-b.left)
-    const expires=Math.min(nextReset,(Date.parse(current.updatedAt)||state.received)+900000)
-    page.updateRing?.(readings[0]?.left??null,readings.length?()=>readings.slice(0,3).map(r=>
-      translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null,expires)
+    // A cached reading is useful only while its original quota window is still open.
+    const readings=accounts.filter(a=>!selected||a.id===selected).flatMap(a=>a.windows.flatMap(w=>{
+      const reset=Date.parse(w.resetAt),updated=Date.parse(w.updatedAt||a.updatedAt||current.updatedAt)
+      const cached=state.failed||outlook(a,w).outdated
+      if(!Number.isFinite(w.remainingPercent)||reset<=now()||(cached&&!(reset>now())))return []
+      return [{type:typeLabel(w.type),left:w.remainingPercent,reset,updated,cached:!!cached}]
+    }))
+    readings.sort((a,b)=>a.cached-b.cached||a.left-b.left)
+    const balance=readings[0],freshUntil=(Date.parse(current.updatedAt)||state.received)+900000
+    const deadline=Math.min(nextReset,...readings.filter(r=>!r.cached).map(r=>Math.min(freshUntil,(r.updated||state.received)+900000)))
+    if(deadline-now()<=hour)resetTimer=setTimeout(()=>{render();if(active)showStatus();tick()},Math.max(0,deadline-now()))
+    page.updateRing?.(balance?.left??null,balance&&!balance.cached?()=>readings.filter(r=>!r.cached).slice(0,3).map(r=>
+      translateLuma(r.type)+' · '+pct(r.left)+(Number.isFinite(r.reset)?' · '+formatMessage('usage.reset',{date:display(r.reset).slice(5)}):'')).join('\n'):null,
+      balance?.cached?{failed:state.failed,updated:Number.isFinite(balance.updated)?display(balance.updated):'—'}:null)
     if(!active)return
     const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
     title()
@@ -340,7 +353,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     }
   }
   function request(s,confirm=false){
-    if(signal.aborted||(!active&&!s.current)||s!==state||!send||s.job||s.blocked)return
+    if(signal.aborted||(!active&&!s.background)||s!==state||!send||s.job||s.blocked)return
     const {source,identity,endpoint}=s,kind=identity?'load':'state',id=crypto.randomUUID()
     s.attempt=now();s.error=s.code=s.recovery=''
     const timer=setTimeout(()=>page.receiveQuota(id,{code:'timeout',error:'查询超时，请重试。'}),confirm?90000:35000)
@@ -386,6 +399,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         s.current=d;s.received=now();s.checkRecovery=false
       }
     }
+    s.failed=!!s.error
     if(s===state){render();if(active)showStatus()}
   }
   $('#quota-apply').onclick=()=>{
@@ -396,14 +410,22 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     state.endpoint=addr;state.blocked=false;request(state,true)
   }
   $('#quota-refresh').onclick=()=>{state.blocked=false;request(state)}
-  page.connectQuota=fn=>{send=fn;if(active)tick()}
+  // Account state and the desktop bridge may arrive in either order.
+  page.startQuota=defaultSource=>{
+    page.defaultSource=defaultSource
+    if(active||signal.aborted)return
+    const next=preferredSource()
+    if(source===next&&state.background)return
+    if(source!==next)page.updateRing?.(null)
+    selectSource(next);tick()
+  }
+  page.connectQuota=fn=>{send=fn;tick()}
   function visible(value){
     active=value
     if(!active){
       saveView();viewSettings(false);title();results.replaceChildren();renderHistory([]);page.refreshing?.(false);return
     }
-    const preferred=read(storage)
-    activate(['official','proxy'].includes(preferred)?preferred:page.defaultSource||'proxy')
+    activate(preferredSource())
   }
   signal.addEventListener('abort',()=>{
     active=false;clearTimeout(resetTimer)
@@ -411,7 +433,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   },{once:true})
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!active)tick()},{signal})
   function tick(){
-    if(signal.aborted||(!active&&(!state.current||document.hidden)))return
+    if(signal.aborted||(!active&&(!state.background||document.hidden)))return
     const {current,attempt,job,blocked}=state,time=now()
     const resets=current?.accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt)))||[]
     const due=resets.some(at=>at>attempt&&at<=time)
@@ -439,6 +461,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     for(const a of current.accounts){
       if(selected&&selected!==a.id)continue
       const name=accountName(a)
+      const until=Date.parse(a.subscriptionActiveUntil)
+      if(Number.isFinite(until)&&!a.stale&&!stale){
+        events.push({at:until,name,subscription:true,expiry:true,plan:planLabel(a.plan),future:until>now()})
+      }
       for(const w of a.windows){
         const at=Date.parse(w.resetAt)
         if(w.durationSeconds>=86400&&at>now()&&!w.stale&&!a.stale&&!stale)events.push({at,name,subscription:true,period:typeLabel(w.type),future:true})

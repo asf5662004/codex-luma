@@ -70,10 +70,13 @@ function routeLabels(root,selectedId,runningId){
     const names=db?.prepare("SELECT 1 FROM sqlite_master WHERE name='route_names'").get()&&
       db.prepare('SELECT display_name FROM route_names WHERE id=?')
     const label=id=>id&&names?.get(id)?.display_name||''
-    const imports=imported(db).map(({name,id})=>{
-      const {url,model}=revision(id,root)
-      return {name:label(id)||name,id,url,model}
-    })
+    const imports=[]
+    for(const {name,id} of imported(db)){
+      try{
+        const {url,model}=revision(id,root)
+        imports.push({name:label(id)||name,id,url,model})
+      }catch{/* A stale optional import must not block the launcher. */}
+    }
     return {displayName:label(selectedId),runningDisplayName:label(runningId),imports}
   }finally{db?.close()}
 }

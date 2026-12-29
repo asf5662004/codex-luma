@@ -79,6 +79,8 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       usage.after(native);panel.place()
       const requests=[]
       page.connectQuota(f=>requests.push(f));page.connect(id=>page.receive(id,{plans:[],history:[]}))
+      el('#provider-form').renderAccount({ready:true,signedIn:false,version:'start'})
+      check(requests.length===1&&requests[0].source==='proxy'&&el('#usage-popup').hidden,'账号就绪后自动查询且不打开浮窗')
       usage.click()
       check(!el('#usage-popup').hidden&&el('#usage-popup').offsetWidth===380&&drawer.hidden&&requests.length===1,'按需打开独立用量浮窗')
       el('#quota-config').click();check(el('#quota-proxy p').offsetHeight&&el('#quota-proxy p').innerText.includes('API Key'),'密钥外发警告保持可见')
@@ -94,8 +96,23 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       el('[data-source=proxy]').click();check(requests.at(-1).source==='proxy','切回第三方')
       el('#usage-close').click()
       const reading={type:'weekly',remainingPercent:64,resetAt:new Date(Date.now()+7200000).toISOString()}
-      page.receiveQuota(requests.at(-1).id,{identity:'old',data:{updatedAt:new Date().toISOString(),pool:{total:1},accounts:[{id:'demo',windows:[reading]}]}})
+      page.receiveQuota(requests.at(-1).id,{identity:'old',data:{updatedAt:new Date().toISOString(),pool:{total:1},accounts:[{id:'demo',name:'Demo',windows:[reading]}]}})
       check(usage.querySelector('circle:last-child').getAttribute('stroke-dasharray')==='64 100'&&usage.title.includes('64%')&&el('#usage-popup').hidden,'关窗后圆弧和悬停提示同步更新')
+      usage.click()
+      const arc=usage.querySelector('circle:last-child'),freshColor=arc.style.color
+      const sample=(stale,remainingPercent)=>{
+        el('#quota-refresh').click()
+        page.receiveQuota(requests.at(-1).id,{identity:'old',data:{stale,updatedAt:new Date().toISOString(),pool:{total:1},accounts:[{id:'demo',name:'Demo',windows:[{...reading,remainingPercent,updatedAt:stale?new Date(2026,11,28,18,25).toISOString():new Date().toISOString()}]}]}})
+      }
+      sample(true,57)
+      check(arc.getAttribute('stroke-dasharray')==='57 100'&&arc.style.color!==freshColor&&usage.title.includes('18:25')&&usage.ariaLabel.includes('缓存'),'过期灰环显示原始采样时间')
+      root.host.applyLanguage({mode:'en',system:'en'})
+      check(usage.title.includes('Cached')&&usage.title.includes('57%'),'缓存提示切换英文')
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      sample(false,64);check(arc.style.color===freshColor&&!usage.title.includes('缓存'),'恢复彩色环')
+      el('#quota-refresh').click();page.receiveQuota(requests.at(-1).id,{code:'timeout',error:'timeout'})
+      check(usage.title.includes('查询失败')&&usage.title.includes('64%')&&arc.style.color!==freshColor,'失败提示缓存')
+      sample(false,64);el('#usage-close').click()
       icon.click()
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
       check(appearance.querySelector('#pick')&&appearance.querySelector('[name=bubble]')&&workspace.querySelector('[name=compact]')&&workspace.querySelector('[name=readTable]')&&workspace.querySelector('[name=statHistory]'),'视觉和阅读设置归属')
@@ -241,6 +258,8 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
           check(el('#close').getBoundingClientRect().right<=drawer.getBoundingClientRect().right,theme+w+' 关闭按钮')
           for(const [i,tab] of root.querySelectorAll('nav button').entries()){
             tab.click()
+            check(el('footer').firstElementChild===el('#reset')&&el('#reset').offsetWidth&&el('#reset svg[aria-hidden=true]'),tab.dataset.tab+' 页脚左侧恢复默认')
+            check(styleOf('#reset').color===styleOf('#about').color,theme+' 页脚按钮同色')
             const content=el('#content')
             check(!root.querySelectorAll('article')[i].hidden&&content.scrollWidth<=content.clientWidth,theme+w+' '+tab.textContent+' 溢出')
             const article=root.querySelectorAll('article')[i],tips=article.querySelectorAll('.panel-info')

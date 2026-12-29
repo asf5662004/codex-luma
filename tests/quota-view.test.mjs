@@ -147,6 +147,31 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       refreshed.resets.push({...recovery,accountId:'other',reason:'cycle'});refresh()
       check(day().querySelector('.rc-sub'),'另一个账号独立重置')
       $('#rc-account').value='acct';$('#rc-account').onchange();check(!day().querySelector('.rc-sub'),'按账号独立归并')
+      const [one,two]=refreshed.accounts
+      one.subscriptionActiveUntil=at(1);two.subscriptionActiveUntil=at(1.25);refresh()
+      check(day().querySelector('.rc-expiry')&&day().querySelector('.rc-done')&&$('.rc-legend .rc-expiry').textContent==='订阅到期','同日保留全局重置和订阅到期')
+      const markerColors=()=>[...day().querySelectorAll('small i')].map(dot=>getComputedStyle(dot).backgroundColor)
+      const unselected=markerColors()
+      day().click();check(new Set(unselected).size===2&&String(markerColors())===String(unselected),'选中日保留到期菱形和重置圆点原色')
+      check($('#rc-selection .rc-expiry').textContent.includes('23:32')&&$('#rc-selection .rc-expiry').textContent.includes('Pro'),'本地截止时间和套餐')
+      $('#rc-account').value='';$('#rc-account').onchange();day().click()
+      check(day().querySelectorAll('i.rc-expiry').length===1&&root.querySelectorAll('#rc-selection .rc-expiry').length===2,'多账号同日一个标记、独立明细')
+      $('[data-kind=subscription]').click();check(root.querySelectorAll('#rc-list .rc-expiry').length===2,'订阅筛选包含到期')
+      delete two.subscriptionActiveUntil;one.subscriptionActiveUntil=at(168);refresh()
+      check(!day().querySelector('.rc-expiry')&&!$('#rc-selection .rc-expiry'),'续费后清理旧日标记')
+      root.querySelectorAll('.rc-month button')[2].click()
+      check($('#rc-grid .rc-expiry').closest('button').textContent==='3','跨年按本地日期显示')
+      one.stale=true;refresh();check(!$('#rc-grid .rc-expiry'),'失效数据不显示到期标记')
+      root.querySelectorAll('.rc-month button')[0].click();one.stale=false;delete one.subscriptionActiveUntil
+      refreshed.resets=[{...recovery,reason:'cycle'}];refresh()
+      page.connect(id=>page.receive(id,{history:[],plans:[{id:'next',pending:true,posted:now,at:now+60000}]}))
+      $('#rc-refresh').click()
+      for(const light of [true,false]){
+        root.host.toggleAttribute('data-light',light)
+        const before=markerColors();check(new Set(before).size===3,'三类标记具有独立配色')
+        day().click();check(markerColors().every((color,i)=>color===before[i]&&color!==getComputedStyle(day()).backgroundColor),'选中日保留三色标记')
+        day().click()
+      }
       controller.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message}
   </script>`)
@@ -180,6 +205,9 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       page.refreshing=v=>busy=v;page.accountChanged(true,'a');page.connectionChanged('v1')
       page.connect(id=>{globalLoads++;page.receive(id,{history:[],plans:[]})})
       page.connectQuota(r=>{requests.push(r);if(r.kind==='state')page.receiveQuota(r.id,{identity:r.source})})
+      check(!requests.length,'等待来源就绪')
+      page.startQuota('proxy');page.startQuota('proxy')
+      check(requests.length===2&&last().kind==='load'&&!last().confirm&&!globalLoads&&!metric(),'启动仅查一次当前额度，不查询日历')
       visible(true);const proxy=last();choose('official');const official=last()
       choose('proxy');choose('official');refresh();check(requests.length===4&&busy,'在途请求合并')
       reply(official,80);reply(proxy,65);check(metric()==='80%'&&!busy,'迟到响应不覆盖当前来源')
@@ -191,7 +219,7 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       now++;tick();check(requests.length===5&&busy&&metric()==='65%'&&!$('#quota-status').textContent,'五分钟无闪屏更新')
       page.receiveQuota(last().id,{code:'timeout',error:'查询超时，请重试。'})
       check(!busy&&metric()==='65%'&&$('.q-outlook')&&$('#quota-time').textContent,'失败保留有效值和时间')
-      now+=600001;tick();check(!$('.q-outlook')&&$('#quota-results').textContent.includes('暂停预测'),'过期停预测')
+      now+=600001;tick();check(ring===65&&!$('.q-outlook')&&$('#quota-results').textContent.includes('暂停预测'),'过期停预测')
       const reset=at(75000);reply(last(),55,reset);now+=59999;tick();check(requests.length===6,'近重置不提前重复请求')
       now++;tick();check(requests.length===7,'近重置一分钟刷新');reply(last(),50,reset)
       now+=15000;tick();check(requests.length===8&&!$('.q-outlook'),'到点立即复查');reply(last(),99)
@@ -220,7 +248,21 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       now+=300000;tick();reply(last(),88);check(ring===88,'失败后下轮恢复')
       page.connectionChanged('v3');now+=960000;tick()
       check(ring===null&&requests.length===count+4,'连接失效后停止后台查询')
-      controller.abort();document.querySelector('output').textContent='pass'
+      controller.abort()
+      const next=document.createElement('article'),session=new AbortController()
+      document.body.append(next);localStorage.setItem('luma-quota-source','official')
+      mountResetCalendar(next,session.signal);next.updateRing=v=>ring=v
+      Object.defineProperty(document,'hidden',{configurable:true,value:true})
+      next.startQuota('proxy');const bind=()=>next.connectQuota(r=>requests.push(r))
+      bind();tick();check(requests.length===count+4,'隐藏启动暂不查询')
+      delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));bind()
+      check(requests.length===count+5&&last().source==='official'&&last().kind==='state','恢复后只查询上次选中来源')
+      next.receiveQuota(last().id,{code:'timeout',error:'timeout'});now+=300000;tick()
+      check(requests.length===count+6,'首次失败后台重试')
+      next.receiveQuota(last().id,{identity:'official'});check(last().kind==='load'&&!last().confirm,'后台不触发授权')
+      next.receiveQuota(last().id,{code:'signed_out',error:'signed out'});now+=300000;tick();bind()
+      check(requests.length===count+7&&ring===null,'未登录暂停且不切换来源')
+      session.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message+' '+requests.length+' / '+globalLoads}
   </script>`)
   const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']})

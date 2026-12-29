@@ -175,9 +175,13 @@
         <strong id="leave-title">配置尚未保存</strong><p id="leave-message"></p>
         <div class="config-actions"><button id="discard-changes">放弃修改</button><button id="keep-editing" autofocus>继续编辑</button><button class="primary" id="save-changes">保存</button></div>
       </dialog>
-      <footer><a href="https://github.com/asf5662004/codex-luma" target="_blank" rel="noopener noreferrer">Codex Luma</a><span id="saved" role="status"></span><button class="link" id="reset">恢复默认</button><button class="link" id="about" aria-expanded="false" aria-controls="credits">关于与许可</button></footer>
+      <footer>
+        <button class="link" id="reset"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>恢复默认</button>
+        <span id="saved" role="status"></span>
+        <button class="link" id="about" aria-expanded="false" aria-controls="credits">关于与许可</button>
+      </footer>
       <div id="credits" hidden>
-        <div class="credits-head"><strong>Codex Luma ${versionLabel}</strong><button id="check-update" type="button">检查更新</button></div>
+        <div class="credits-head"><strong><a href="https://github.com/asf5662004/codex-luma" target="_blank" rel="noopener noreferrer">Codex Luma</a> ${versionLabel}</strong><button id="check-update" type="button">检查更新</button></div>
         <p>由 @asf5662004 独立维护。2026-12-15 修改了阅读排版、配色、设置面板和性能统计。与 OpenAI 或上游作者无官方关联。</p>
         <p>基于 <a href="https://github.com/RecursiveEcho/codex-obsidian-prism" target="_blank" rel="noopener noreferrer">Codex Prism · RecursiveEcho</a>，原作 <a href="https://github.com/RMvdesi/obsidian-prism" target="_blank" rel="noopener noreferrer">Obsidian Prism · © 2026 RMvdesi</a>。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。</p>
         <p>GPL-3.0-only · 不提供担保。<a href="https://github.com/asf5662004/codex-luma/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a> · <a href="https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">完整第三方声明</a></p>
@@ -277,6 +281,9 @@
   }
   window.addEventListener('luma-language',placeSidebar,{signal})
   signal.addEventListener('abort',restoreSidebar,{once:true})
+  function defaultQuotaSource(ready=initial?.ready,signedIn=account.dataset.action==='logout'){
+    return ready?'proxy':initial?.chatGPT||signedIn?'official':'proxy'
+  }
   function renderAccount(info){
     const data=info&&typeof info==='object'?info:{}
     if(data.version!==undefined)usagePage.connectionChanged?.(data.version)
@@ -284,6 +291,7 @@
       const signature=JSON.stringify([data.email,data.plan,data.matched,data.workspaceRevision,!!data.error])
       if(accountSignature!==signature){accountSignature=signature;accountRevision++}
       usagePage.accountChanged?.(data.error?undefined:data.signedIn,accountRevision)
+      usagePage.startQuota(defaultQuotaSource(data.ready,data.signedIn))
     }
     $('#writing')?.updatePredictionStatus?.(data)
     const pending=data.pending??(data.mainMode&&data.runningMode!==data.mainMode)
@@ -784,23 +792,20 @@
     #luma-usage-entry:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
     #luma-usage-entry[data-floating]{position:fixed;bottom:8px;left:8px;z-index:999;background:Canvas;color:CanvasText}`
   document.head.append(usageStyle)
-  let nativeUsage,lastPercent=null,expiry,summary,ringExpires
-  function updateRing(percent,describe,expires){
-    ringExpires=expires
-    summary=describe
-    clearTimeout(expiry)
-    if(Number.isFinite(percent))expiry=setTimeout(()=>updateRing(null),Math.max(0,expires-Date.now()))
-    lastPercent=percent
+  let nativeUsage,lastRing=[null]
+  function updateRing(percent,describe,cached){
+    lastRing=[percent,describe,cached]
     const arc=usageButton.querySelector('circle:last-child')
     arc.setAttribute('stroke-dasharray',`${percent===0?100:percent??0} 100`)
-    arc.style.color=percent<10?'#cc3845':percent<30?'#ce7918':'#168465'
-    usageButton.title=Number.isFinite(percent)?formatMessage('usage.ring',{percent:percent+'%'}):formatMessage('usage.title')
+    arc.style.color=cached?'GrayText':percent<10?'#cc3845':percent<30?'#ce7918':'#168465'
+    const key=cached?(cached.failed?'usage.failedRing':'usage.cachedRing'):'usage.ring'
+    usageButton.title=Number.isFinite(percent)?formatMessage(key,{percent:percent+'%',date:cached?.updated}):formatMessage('usage.title')
     usageButton.setAttribute('aria-label',usageButton.title)
-    if(summary)usageButton.title+='\n'+summary()
+    if(describe)usageButton.title+='\n'+describe()
   }
   usagePage.refreshing=value=>$('#usage-refresh').setAttribute('aria-busy',String(value))
   usagePage.updateRing=updateRing
-  window.addEventListener('luma-language',()=>updateRing(lastPercent,summary,ringExpires),{signal});updateRing(null)
+  window.addEventListener('luma-language',()=>updateRing(...lastRing),{signal});updateRing(null)
   function placeUsage(){
     const side=document.querySelector('aside.app-shell-left-panel')
     const launcher=side?.querySelector('[data-skydive-launcher]')
@@ -828,7 +833,7 @@
     if(!show)calendar(false)
     popup.hidden=!show;syncDrawerStyle();usageButton.setAttribute('aria-expanded',String(show))
     if(show){
-      usagePage.defaultSource=initial?.ready?'proxy':initial?.chatGPT||account.dataset.action==='logout'?'official':'proxy'
+      usagePage.defaultSource??=defaultQuotaSource()
       placeUsage();$('#usage-close').focus({preventScroll:true})
     }else{usageButton.hidden=false;hideUsageHelp();if(focus)usageButton.focus({preventScroll:true})}
     if(show)calendar(true)
@@ -841,7 +846,7 @@
     if(login&&account.dataset.action==='login'&&!account.disabled&&sendRequest)request('login')
     else (login?account:url).focus()
   }
-  signal.addEventListener('abort',()=>{clearTimeout(expiry);nativeUsage?.removeAttribute('data-luma-replaced-usage');usageStyle.remove();usageButton.remove()},{once:true})
+  signal.addEventListener('abort',()=>{nativeUsage?.removeAttribute('data-luma-replaced-usage');usageStyle.remove();usageButton.remove()},{once:true})
 
   function tab(id){
     if(!Object.hasOwn(tabs,id)||id!==$('article:not([hidden])')?.dataset.page&&!canLeave(()=>tab(id)))return false
@@ -854,7 +859,6 @@
     all('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===id))
     nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2
     all('article').forEach(page=>page.hidden=page.dataset.page!==id)
-    $('#saved').hidden=$('#reset').hidden=id==='account'||id==='assistant'
     if(form.hidden)leaveForm();else maybeLoad()
     content.scrollTop=scrollPositions.get(id)||0
     return true

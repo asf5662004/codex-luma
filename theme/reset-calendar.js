@@ -56,7 +56,7 @@ function mountResetCalendar(page,signal){
   let month=today(),selected='',filter='all',data,send,timer,timeout,inflight,active=false,attempt=0,drawnDay=''
   page.innerHTML=`
     <section id="quota-view"></section>
-    <div class="rc-row" id="rc-head"><strong>全局重置</strong>${panelHelp('reset-help','全局重置与日历','按本地时间显示。日历仅标记一天及以上的订阅周期，备用额度不计入统计。中文为本地摘要，详情可查看英文。全局记录不代表个人额度已到账。')}<small id="rc-time"></small><button class="link" id="rc-refresh">刷新</button></div>
+    <div class="rc-row" id="rc-head"><strong>全局重置</strong>${panelHelp('reset-help','全局重置与日历','')}<small id="rc-time"></small><button class="link" id="rc-refresh">刷新</button></div>
     <div id="rc-status" role="status"></div>
     <div id="rc-body" hidden>
       <div id="rc-plans"></div>
@@ -84,6 +84,7 @@ function mountResetCalendar(page,signal){
     quota.filter($('#rc-account'));drawGrid();drawList()
     for(const item of page.querySelectorAll('#rc-list [data-fold]'))if(open.includes(item.dataset.event))item.open=true
   }})
+  setMessage($('#reset-help'),'usage.calendarHelp')
   setMessage($('.rc-month>strong'),'usage.calendar')
   $('#q-meta').after($('#rc-account').parentElement)
   history.querySelector('.fold-title').after($('#rc-head'),$('#rc-body'))
@@ -144,23 +145,24 @@ function mountResetCalendar(page,signal){
     }
     return [...history,...events]
   }
+  function eventKind(r){
+    return r.expiry?'expiry':r.subscription?'sub':r.banked?'bank':r.pending?'plan':'done'
+  }
+  window.addEventListener('luma-language',()=>{if(active)drawGrid()},{signal})
+  const eventDay=r=>r.at&&dateKey(r.pending&&r.end||r.at)
   function drawGrid(){
     const y=month.getFullYear(),m=month.getMonth(),grid=$('#rc-grid')
     $('.rc-month button strong').textContent=`${y} 年 ${m+1} 月`
     grid.replaceChildren(...Array.from('一二三四五六日',s=>node('span',s)))
     const dates=new Map()
     for(const r of [...(data?.plans||[]),...calendarEvents()]){
-      if(!r.at)continue
-      const cursor=new Date(Math.max(r.at,month.getTime()))
-      cursor.setHours(0,0,0,0)
-      while(cursor.getFullYear()===y&&cursor.getMonth()===m&&cursor<=(r.end||r.at)){
-        const key=dateKey(cursor)
-        if(!dates.has(key))dates.set(key,[])
-        dates.get(key).push(r)
-        cursor.setDate(cursor.getDate()+1)
-      }
+      const key=eventDay(r)
+      if(!key)continue
+      if(!dates.has(key))dates.set(key,[])
+      dates.get(key).push(r)
     }
-    const labels={sub:'订阅',done:'全局重置',plan:'预告',wait:'待确认',bank:'备用'}
+    const hasExpiry=[...dates.values()].some(rows=>rows.some(r=>r.expiry))
+    const labels={sub:hasExpiry?formatMessage('usage.sub'):'订阅',expiry:formatMessage('usage.expiry'),done:'全局重置',plan:'预告',wait:'待确认',bank:'备用'}
     const types=new Set()
     drawnDay=dateKey(Date.now())
     for(let i=1;i<=new Date(y,m+1,0).getDate();i++){
@@ -171,12 +173,12 @@ function mountResetCalendar(page,signal){
       button.setAttribute('aria-label',key+'，'+rows.length+' 条记录')
       button.setAttribute('aria-pressed',String(key===selected))
       if(rows.length){
-        const kinds=new Set(rows.map(r=>r.subscription?'sub':r.pending&&waiting(r)?'wait':r.banked?'bank':r.pending?'plan':'done'))
+        const kinds=new Set(rows.map(r=>r.pending&&waiting(r)?'wait':eventKind(r)))
         const dots=node('small')
         dots.setAttribute('aria-hidden','true')
         for(const k of kinds){types.add(k);dots.append(node('i',null,'rc-'+k))}
         button.className='rc-'+(kinds.has('wait')?'wait':kinds.values().next().value)
-        button.title=[...kinds].map(k=>labels[k]).join('、')
+        button.title=[...kinds].map(k=>translateLuma(labels[k])).join(lumaLocale==='en'?', ':'、')
         button.setAttribute('aria-description',button.title)
         button.append(dots)
         button.onclick=()=>{
@@ -196,20 +198,22 @@ function mountResetCalendar(page,signal){
     const target=$('#rc-selection')
     target.replaceChildren()
     if(!selected)return
-    const events=[...calendarEvents(),...(data?.plans||[])].filter(r=>r.at&&dateKey(r.at)<=selected&&dateKey(r.end||r.at)>=selected)
+    const events=[...calendarEvents(),...(data?.plans||[])].filter(r=>eventDay(r)===selected)
     for(const r of events.sort((a,b)=>a.at-b.at)){
-      const kind=r.subscription?'sub':r.banked?'bank':r.pending?'plan':'done'
+      const kind=eventKind(r)
       const card=node('div',null,'rc-day rc-'+kind),head=node('div',null,'rc-row')
       const stamp=t=>r.dateOnly?dateKey(t):display(t).slice(5).replace('-','/')
       head.append(setMessage(node('b'),'usage.'+kind),node('span',stamp(r.at)+(r.end?' – '+stamp(r.end):r.qualifier||'')))
       const note=node('div'),until=deadline(r)-Date.now()
       const time=()=>translateLuma(duration(until))
-      if(r.subscription&&r.future)setMessage(note,'usage.future',()=>({period:translateLuma(r.period),time:time()}))
+      if(r.expiry){
+        note.translate=false;note.textContent=[r.name,r.plan].filter(Boolean).join(' · ')
+      }else if(r.subscription&&r.future)setMessage(note,'usage.future',()=>({period:translateLuma(r.period),time:time()}))
       else if(r.subscription)setMessage(note,'usage.'+(['cycle','recovery'].includes(r.reason)?r.reason:'unknown'))
       else if(r.pending&&deadline(r)&&until>0)setMessage(note,'usage.pending',()=>({time:time()}))
       else if(r.pending)setMessage(note,waiting(r)?'usage.wait':'usage.notice')
       else if(!r.banked)setMessage(note,'usage.confirmed')
-      if(r.subscription&&r.name){
+      if(r.subscription&&!r.expiry&&r.name){
         const name=node('span',r.name+' · ');name.translate=false;note.prepend(name)
       }
       card.append(head,note);target.append(card)
@@ -219,10 +223,10 @@ function mountResetCalendar(page,signal){
     showDay()
     for(const b of page.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===filter))
     $('#rc-clear').hidden=!selected
-    $('#rc-clear').textContent=selected+'  × 清除日期'
+    setMessage($('#rc-clear'),'usage.clearDate',{date:selected})
     const events=calendarEvents()
     const rows=[...events,...(selected?data?.plans||[]:[])].filter(r=>
-      (!selected||dateKey(r.at)===selected||(r.end&&dateKey(r.at)<=selected&&dateKey(r.end)>=selected))&&
+      (!selected||eventDay(r)===selected)&&
       (filter==='all'||filter==='subscription'&&r.recoveries?.length||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
     rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const kind=filter==='all'?'':$('[data-kind][aria-pressed=true]').textContent
@@ -234,6 +238,12 @@ function mountResetCalendar(page,signal){
     list.replaceChildren(...rows.map(r=>{
       if(!r.subscription)return detail(r)
       const item=node('div',null,'rc-sub-event')
+      if(r.expiry){
+        const label=node('span',[r.name,r.plan].filter(Boolean).join(' · '),'rc-expiry')
+        label.translate=false
+        item.append(label,setMessage(node('div'),'usage.termEnd',{date:display(r.at)}))
+        return item
+      }
       const caption=node('span',' · '+r.period,'rc-sub'),name=node('span','◆ '+r.name)
       name.translate=false;caption.prepend(name)
       item.append(caption,node('div',display(r.at)+(r.future?' 预计周期重置':r.reason==='cycle'?' 检测到周期更新':r.reason==='recovery'?' 检测到额度回升':' 订阅变动，原因待确认')))
@@ -338,6 +348,7 @@ function mountResetCalendar(page,signal){
     selected='';drawGrid();drawList()
   })
   for(const b of page.querySelectorAll('[data-kind]'))b.onclick=()=>{filter=b.dataset.kind;drawList()}
+  timer=setInterval(quota.tick,10000)
   signal.addEventListener('abort',()=>{clearInterval(timer);clearTimeout(timeout);clearTimeout(retryTimer);active=false},{once:true})
   return visible=>{
     if(active===visible)return

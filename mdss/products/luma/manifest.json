@@ -10,7 +10,7 @@
     "light",
     "dark"
   ],
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "sources": [
     {
       "type": "repo",
@@ -28,7 +28,7 @@
       "trustLevel": "measured",
       "label": "macOS 27.2.1 Chrome 159.0.8154.113，简体中文与英文，模拟账号和用量",
       "path": "source/snapshots/index.json",
-      "capturedAt": "2026-12-28"
+      "capturedAt": "2026-12-29"
     }
   ],
   "files": {
@@ -37,13 +37,33 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.5",
+  "version": "1.2.9",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-29",
+      "version": "1.2.9",
+      "summary": "重置日历加大标记，使用玫红、绿色和亮蓝区分订阅、全局重置和预告。选中日期时保留圆点和到期菱形原色，更新含同日到期场景的中英文深浅色用量截图。"
+    },
+    {
+      "date": "2026-12-29",
+      "version": "1.2.8",
+      "summary": "四个设置页签左下角统一显示灰色回转箭头和恢复默认，悬停变红。更新双语深浅色页脚截图。"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "1.2.7",
+      "summary": "新增订阅到期与额度重置同日的中英文深浅色场景，使用模拟账号验证菱形标记和两条独立详情。"
+    },
+    {
+      "date": "2026-12-28",
+      "version": "1.2.6",
+      "summary": "启动增强后自动查询当前来源，20 张中英文深浅色设置页截图的侧栏圆环显示模拟剩余额度。"
+    },
     {
       "date": "2026-12-28",
       "version": "1.2.5",

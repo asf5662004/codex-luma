@@ -69,6 +69,62 @@ static NSArray<NSRunningApplication *> *clients(void){
 @end
 
 @implementation Assistant
+- (NSString *)productTitle{
+    NSString *version=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSString *title=[@"Codex Luma v" stringByAppendingString:version?:@"—"];
+#ifdef LUMA_DEV
+    return [title stringByAppendingString:@" · DEV"];
+#else
+    return title;
+#endif
+}
+- (void)update:(id)sender{
+#ifdef LUMA_DEV
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=[self productTitle];
+    alert.informativeText=LumaText(@"开发版从本地源码运行。请更新源码并重新构建开发版启动器。");
+    [alert addButtonWithTitle:LumaText(@"知道了")];
+    [NSApp activateIgnoringOtherApps:YES];
+    [alert runModal];
+#else
+    openBundle(self.parent,@[@"--update",@"0"],NO);
+#endif
+}
+- (void)about:(id)sender{
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=LumaText(@"关于与许可");
+    alert.window.title=alert.messageText;
+    alert.informativeText=[self productTitle];
+    NSMutableAttributedString *body=[NSMutableAttributedString new];
+    void (^append)(NSString *,NSString *)=^(NSString *text,NSString *url){
+        NSMutableDictionary *attrs=[@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:NSColor.labelColor} mutableCopy];
+        if(url)attrs[NSLinkAttributeName]=[NSURL URLWithString:url];
+        [body appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:attrs]];
+    };
+    append(LumaText(@"由 @asf5662004 独立维护。2026-12-15 修改了阅读排版、配色、设置面板和性能统计。与 OpenAI 或上游作者无官方关联。"),nil);
+    append(@"\n\n",nil);
+    append(LumaText(@"基于"),nil);
+    append(@"Codex Prism · RecursiveEcho",@"https://github.com/RecursiveEcho/codex-obsidian-prism");
+    append(LumaText(@"，原作"),nil);
+    append(@"Obsidian Prism · © 2026 RMvdesi",@"https://github.com/RMvdesi/obsidian-prism");
+    append(LumaText(@"。感谢 0DNANCY、ATtacK030130、LLYSH-HANNARI、yiheng8023 等贡献者，以及 HeiGe 和 Dynamic Skin。"),nil);
+    append(@"\n\n",nil);
+    append(LumaText(@"GPL-3.0-only · 不提供担保。"),nil);
+    append(LumaText(@"许可证"),@"https://github.com/asf5662004/codex-luma/blob/main/LICENSE");
+    append(@" · ",nil);
+    append(LumaText(@"完整第三方声明"),@"https://github.com/asf5662004/codex-luma/blob/main/theme/THIRD_PARTY_NOTICES.md");
+    NSTextField *field=[NSTextField wrappingLabelWithString:@""];
+    field.selectable=YES;
+    field.allowsEditingTextAttributes=YES;
+    field.attributedStringValue=body;
+    field.preferredMaxLayoutWidth=380;
+    field.frame=NSMakeRect(0,0,380,ceil([field.cell cellSizeForBounds:NSMakeRect(0,0,380,CGFLOAT_MAX)].height)+4);
+    alert.accessoryView=field;
+    [alert addButtonWithTitle:LumaText(@"知道了")];
+    [alert addButtonWithTitle:LumaText(@"检查更新")];
+    [NSApp activateIgnoringOtherApps:YES];
+    if([alert runModal]==NSAlertSecondButtonReturn)[self update:nil];
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)notification{
     NSURL *url=NSBundle.mainBundle.bundleURL;
     for(int i=0;i<4;i++)url=url.URLByDeletingLastPathComponent;
@@ -81,14 +137,31 @@ static NSArray<NSRunningApplication *> *clients(void){
     if(![[NSBundle bundleWithURL:url].bundleIdentifier isEqual:parentID]){[NSApp terminate:nil];return;}
     self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     self.item.button.image=[NSImage imageWithSystemSymbolName:@"sparkles" accessibilityDescription:@"Codex Luma"];
-#ifdef LUMA_DEV
-    self.item.button.toolTip=@"Codex Luma · DEV";
-#else
-    self.item.button.toolTip=@"Codex Luma";
-#endif
+    self.item.button.toolTip=[self productTitle];
     NSMenu *menu=[NSMenu new];
     menu.delegate=self;
     self.item.menu=menu;
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--verify-helper"]){
+        // Exercise the real status item without watching or restarting Codex.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/2),dispatch_get_main_queue(),^{
+            [self menuNeedsUpdate:menu];
+            NSString *version=[[NSBundle bundleWithURL:self.parent] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+            NSString *expected=[NSString stringWithFormat:@"Codex Luma v%@%@",version,[parentID hasSuffix:@".dev"]?@" · DEV":@""];
+            NSInteger about=[menu indexOfItemWithTarget:self andAction:@selector(about:)];
+            if(version.length && [self.item.button.toolTip isEqual:expected] &&
+               [[menu itemAtIndex:0].title isEqual:expected] && about>=0 &&
+               [[menu itemAtIndex:about].title isEqual:LumaText(@"关于与许可")] &&
+               self.item.visible && self.item.button.window && self.item.button.image &&
+               self.item.menu==menu && menu.delegate==self){
+                printf("LUMA_MENU_READY=%d",getpid());
+                fflush(stdout);
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                [NSApp terminate:nil];
+            });
+        });
+        return;
+    }
     self.seen=clients().firstObject;
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(launched:) name:NSWorkspaceDidLaunchApplicationNotification object:nil];
 }
@@ -96,7 +169,8 @@ static NSArray<NSRunningApplication *> *clients(void){
     [menu removeAllItems];
     BOOL enabled=[preferences() boolForKey:@"enabled"];
     NSString *status=self.pending?LumaText(@"正在切换…"):!enabled?LumaText(@"已暂停"):([preferences() boolForKey:@"ask"]?LumaText(@"B · 切换前询问"):LumaText(@"A · 自动加载"));
-    [menu addItemWithTitle:[@"Codex Luma · " stringByAppendingString:status] action:nil keyEquivalent:@""];
+    [menu addItemWithTitle:[self productTitle] action:nil keyEquivalent:@""];
+    [menu addItemWithTitle:status action:nil keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:LumaText(@"打开 Codex") action:@selector(start:) keyEquivalent:@""].target=self;
     [menu addItemWithTitle:LumaText(@"登录账号…") action:@selector(account:) keyEquivalent:@""].target=self;
@@ -108,6 +182,9 @@ static NSArray<NSRunningApplication *> *clients(void){
 #else
     [menu addItemWithTitle:LumaText(@"启动设置…") action:@selector(settings:) keyEquivalent:@""].target=self;
 #endif
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:LumaText(@"检查更新…") action:@selector(update:) keyEquivalent:@""].target=self;
+    [menu addItemWithTitle:LumaText(@"关于与许可") action:@selector(about:) keyEquivalent:@""].target=self;
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:LumaText(@"退出助手") action:@selector(terminate:) keyEquivalent:@""].target=NSApp;
 }

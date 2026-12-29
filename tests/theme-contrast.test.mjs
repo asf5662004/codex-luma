@@ -330,6 +330,7 @@ test('日光水晶使用纯白底，切换壁纸恢复颗粒，黑曜石仍为�
   try{
     const file=join(dir,'theme.html')
     writeFileSync(file,`<!doctype html><style>${read('theme.css')}</style>
+      <div id="root"><aside class="app-shell-left-panel"></aside><div data-user-message-bubble></div></div>
       <div id="cp-world"><div id="cp-grain"></div></div><div data-theme="native" style="background:var(--color-surface)"></div>
       <div data-composer-surface-variant><div class="ProseMirror"><p class="placeholder"></p></div></div>
       <div data-response-update-host><div class="turn-action-controls"><button class="cp-usage">usage</button></div></div>
@@ -344,6 +345,13 @@ test('日光水晶使用纯白底，切换壁纸恢复颗粒，黑曜石仍为�
       }
       document.documentElement.dataset.cpPrism='crystal'
       const style=(q,p)=>getComputedStyle(document.querySelector(q),p)
+      for(const theme of ['crystal','obsidian']){
+        document.documentElement.dataset.cpPrism=theme
+        const bubble=style('[data-user-message-bubble]')
+        if(bubble.backdropFilter!=='none'||bubble.backgroundColor==='rgba(0, 0, 0, 0)')throw Error(theme+' bubble')
+        for(const target of ['aside','[data-composer-surface-variant]'])if(!style(target).backdropFilter.includes('blur('))throw Error(target)
+      }
+      document.documentElement.dataset.cpPrism='crystal'
       rows.push(['.hljs-attr','.hljs-string','.text-codex-git-added','.cp-usage','.placeholder'].map(q=>{
         const s=style(q,q==='.placeholder'?'::before':null)
         return [s.color,+s.opacity]

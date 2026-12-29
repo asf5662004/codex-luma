@@ -2,16 +2,27 @@
 #import <Cocoa/Cocoa.h>
 #ifdef STANDALONE
 #import "update.h"
+#endif
+#if defined(STANDALONE) || defined(LUMA_DEV)
 #import "assistant.h"
 #endif
 #import "account.h"
 #import "lifetime.h"
-#ifndef STANDALONE
+#ifdef STANDALONE
+static int finishLaunch(int workerPID, NSRunningApplication *client, BOOL verify){
+    BOOL restored=restoreHelper(verify);
+    if(verify)return restored?0:1;
+    return client?checkForUpdates(workerPID,client):0;
+}
+#else
 @interface SourceSession : NSObject <NSApplicationDelegate>
 @property(nonatomic,strong) NSRunningApplication *client;
 @end
 @implementation SourceSession
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+#ifdef LUMA_DEV
+    ensureHelper(NSBundle.mainBundle.bundleURL);
+#endif
     [self.client activateWithOptions:0];
     return NO;
 }
@@ -20,6 +31,15 @@
 int main(int argc,const char **argv){
  @autoreleasepool {
   [NSApplication sharedApplication];
+#if defined(STANDALONE) || defined(LUMA_DEV)
+  BOOL verifyMenu=argc==2 && !strcmp(argv[1],"--verify-helper");
+#ifdef LUMA_DEV
+  BOOL restored=restoreHelper(verifyMenu);
+  if(verifyMenu)return restored?0:1;
+#else
+  if(verifyMenu)return finishLaunch(0,nil,YES);
+#endif
+#endif
 #ifdef STANDALONE
   NSString *dir=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"engine"];
   BOOL preflight=argc==2 && !strcmp(argv[1],"--preflight");
@@ -74,8 +94,7 @@ retryLaunch:
        if(app.processIdentifier==clientPID)client=app;
      }
 #ifdef STANDALONE
-     restoreHelper();
-     return client?checkForUpdates(workerPID,client):0;
+     return finishLaunch(workerPID,client,NO);
 #else
      NSString *entry=[NSString stringWithFormat:@"%@  %@\n",NSDate.date,log];
      [entry writeToFile:[dir stringByAppendingPathComponent:@".last-launch"] atomically:YES encoding:NSUTF8StringEncoding error:nil];

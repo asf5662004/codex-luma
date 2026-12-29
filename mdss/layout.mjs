@@ -52,6 +52,8 @@ export async function checkLayout(root,scene){
           q('#quota-config').click();await Promise.resolve()
           if(!visible(q('#q-alias-input'))||q('#q-alias').scrollWidth>q('#q-alias').clientWidth+1)fail('账号备注输入框不可用或溢出')
           q('#quota-config').click()
+          q('#rc-grid i.rc-expiry').closest('button').click();await Promise.resolve()
+          if(!visible(q('#rc-selection .rc-expiry'))||!visible(q('#rc-selection .rc-sub')))fail('订阅到期与同日重置未并列展示')
           q('.q-details').open=true
           const body=q('#reset-calendar'),switcher=q('.q-sources'),top=switcher.getBoundingClientRect().top
           body.scrollTop=body.scrollHeight
@@ -81,6 +83,7 @@ export async function checkLayout(root,scene){
             if(Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)fail('重叠 '+name(a)+' / '+name(b))
           }
         }
+        if(calendar){q('#rc-grid button[aria-pressed=true]').click();await Promise.resolve()}
       }
     }
   }

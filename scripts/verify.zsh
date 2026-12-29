@@ -44,6 +44,10 @@ if [[ $mode == release ]]; then
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose "$app"
 fi
+[[ $(plutil -extract CFBundleIdentifier raw "$helper/Contents/Info.plist") == io.github.asf5662004.codex-luma.helper ]]
+helper_archs=$(lipo -archs "$helper/Contents/MacOS/LumaHelper")
+[[ $helper_archs == *arm64* && $helper_archs == *x86_64* ]]
+HOME="$tmp" "$app/Contents/MacOS/CodexLuma" --verify-helper | grep -Fx LUMA_MENU_VERIFIED
 HOME="$tmp" "$app/Contents/MacOS/CodexLuma" --verify-updater
 if [[ -x /Applications/ChatGPT.app/Contents/Resources/node ]]; then
   (cd "$tmp" && HOME="$tmp" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$app/Contents/MacOS/CodexLuma" --preflight)

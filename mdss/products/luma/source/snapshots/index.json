@@ -11,6 +11,7 @@
     {"id":"assistant", "page":"assistant"},
     {"id":"calendar", "page":"calendar"},
     {"id":"calendar-signed-out", "page":"calendar", "signedOut":true},
+    {"id":"calendar-expiry", "page":"calendar", "expiry":true},
     {"id":"calendar-early", "page":"calendar", "early":true},
     {"id":"account-compact", "page":"account", "viewport":[600,600], "drawerWidth":380}
   ]

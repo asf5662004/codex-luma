@@ -133,6 +133,18 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         toggle.click()
         visible(false);check(stopped,'停止轮询');visible(true);check(count===3&&!historyBox.open,'复用缓存且重新进入时折叠');toggle.click()
         const base=Date.now();Date.now=()=>base+61000;tick();check(count===4&&historyBox.open,'临近一分钟刷新保留展开')
+        const local=(day,h,m)=>new Date(2096,11,day,h,m).getTime()
+        Date.now=()=>local(29,9,11)
+        const done={...data.history[0],id:'29',url:'https://x.com/thsottiaux/status/29',at:local(29,7,32)}
+        const plan={...done,id:'30',url:'https://x.com/thsottiaux/status/30',pending:true,posted:local(29,8,58),at:local(29,16,0),end:local(30,15,59)}
+        data.history=[done];data.plans=[plan];$('#rc-refresh').click();$('.rc-month button:nth-child(2)').click()
+        const dateButton=d=>$('#rc-grid button[aria-label^="2096-12-'+d+'，"]')
+        check(dateButton(29).querySelector('.rc-done')&&!dateButton(29).querySelector('.rc-plan'),'起始日只显示已确认重置')
+        dateButton(29).click();check($('#rc-selection').children.length===1&&$('#rc-list').children.length===1,'起始日详情和记录排除跨日预告')
+        check(dateButton(30).querySelector('.rc-plan'),'结束日显示预告')
+        dateButton(30).click();check($('#rc-selection').textContent.includes('12/29 16:00 – 12/30 15:59')&&$('#rc-list').children.length===1,'结束日保留完整预告时间')
+        data.history.push({...done,id:plan.id,url:plan.url,at:local(29,22,0)});data.plans=[];$('#rc-refresh').click()
+        check(dateButton(30).disabled&&!$('#rc-selection').children.length&&dateButton(29).getAttribute('aria-label').includes('2 条'),'确认后清除预告并按实际日归档')
         controller.abort();document.querySelector('output').textContent='pass'
       }catch(e){document.querySelector('output').textContent=e.message}
     </script>`)
@@ -168,7 +180,11 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
           const accounts=f.source==='proxy'?[account('a'),account('b')]:[{...account('c'),name:'林可'}]
           page.receiveQuota(f.id,error?{error,code:error}:{identity:f.source,data:{accounts,updatedAt:at(0),stale,pool:{total:accounts.length,available:1,abnormal:0,exhausted:1}}})
         })
-        check(!loads,'页面关闭');visible(true)
+        let ring
+        page.updateRing=value=>ring=value
+        page.startQuota('proxy')
+        check(loads===1&&ring===0&&!$('#quota-results').children.length,'未开窗也能显示耗尽圆环')
+        visible(true)
         const cards=page.querySelectorAll('.q-account .q-window')
         check(cards[0].textContent.includes('5 小时')&&cards[1].textContent.includes('每周'),'周期由短到长')
         check(loads===1&&!page.querySelector('img')&&cards[1].querySelector('.q-track div').style.width==='72%'&&cards[1].querySelector('.q-track i').style.left==='50%'&&$('.q-outlook').innerText.includes('提前 2 天 3 小时'),'进度条与文本')

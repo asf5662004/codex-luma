@@ -1,7 +1,7 @@
 // Local, read-only account limits. Credentials never cross the renderer bridge.
 import {execFile,spawn} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
+import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -48,7 +48,10 @@ function sanitize(data){
       return {type:w.type,updatedAt:iso(w.updatedAt),usedPercent:percent(w.usedPercent),remainingPercent:percent(w.remainingPercent),elapsedPercent:percent(w.elapsedPercent),
         durationSeconds:number(w.durationSeconds),resetAt:iso(w.resetAt),stale:outdated,forecast}
     })
-    return {id:a.id,name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
+    // v1 emits UTC seconds. Reject local dates and invalid dates normalized by Date.parse.
+    const until=!stale&&iso(a.subscriptionActiveUntil)
+    const validUntil=until&&until.replace('.000Z','Z')===a.subscriptionActiveUntil
+    return {id:a.id,...(validUntil?{subscriptionActiveUntil:until}:{}),name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
       status:statuses.includes(a.status)?a.status:'unknown',updatedAt:iso(a.updatedAt)||iso(data.updatedAt),stale,windows}
   })
   const ids=new Set(accounts.map(a=>a.id)),p=data.pool
@@ -104,8 +107,26 @@ function withUsageHistory(data,root,scope,now){
   }
   return data
 }
-function withCycleStarts(data,root,scope){
+// Older proxy caches included the connection revision. Recreate only filenames
+// for this quota endpoint, without reading route credentials or unrelated caches.
+function legacyCycleStarts(root,[identity,target],base){
+  const identities=new Set([identity])
+  try{
+    for(const id of readdirSync(join(root,'luma-routes'))){
+      if(!/^[a-f0-9-]{36}$/.test(id))continue
+      for(const mode of [null,'proxy','chatgpt'])identities.add(hash(['proxy',hash([id,mode]),base]))
+    }
+  }catch{/* Windows and unmanaged connections may have no route directory. */}
+  const starts={}
+  for(const id of identities){
+    const file=hash(['cycle-starts',[id,target]])+'.json'
+    Object.assign(starts,readLocal(root,file))
+  }
+  return starts
+}
+function withCycleStarts(data,root,scope,legacy){
   const file=hash(['cycle-starts',scope])+'.json',known=readLocal(root,file)||{},starts={}
+  let previous
   for(const r of data.resets){
     if(r.reason!=='recovery')continue
     const key=hash([r.accountId,r.type,r.at]),account=data.accounts.find(a=>a.id===r.accountId)
@@ -113,6 +134,10 @@ function withCycleStarts(data,root,scope){
     const start=Date.parse(w?.resetAt)-w?.durationSeconds*1000
     if(Number.isFinite(known[key]))starts[key]=known[key]
     else if(!account?.stale&&!w?.stale&&Math.abs(start-Date.parse(r.at))<=3600000)starts[key]=start
+    else if(legacy){
+      previous??=legacy()
+      if(Number.isFinite(previous[key])&&Math.abs(previous[key]-Date.parse(r.at))<=3600000)starts[key]=previous[key]
+    }
     if(starts[key])r.cycleStart=starts[key]
   }
   if(Object.keys(starts).some(key=>starts[key]!==known[key])){
@@ -183,7 +208,7 @@ async function readOfficial(load,root,verifiedCli,timeout=15000){
         const identity=hash(['official',result.userId||a.email,a.workspaceName,a.planType])
         if(id===4){
           if(profile.identity!==identity)fail('changed')
-          return {...profile,limits,name:a.name,email:a.email}
+          return {...profile,limits,userId:result.userId,name:a.name,email:a.email}
         }
         profile={identity,plan:a.planType}
         if(!load)return profile
@@ -193,6 +218,26 @@ async function readOfficial(load,root,verifiedCli,timeout=15000){
     }
     fail(expired?'timeout':'unavailable')
   }finally{clearTimeout(timer);child.stdin.end();child.kill()}
+}
+// The local identity snapshot is optional. Never use token expiry or a quota reset as a billing date.
+function officialSubscriptionUntil(root,profile){
+  try{
+    const auth=JSON.parse(readFileSync(join(root,'auth.json'),'utf8'))
+    if(auth.auth_mode!=='chatgpt')return
+    const {account_id,id_token}=auth.tokens
+    const claims=JSON.parse(Buffer.from(id_token.split('.')[1],'base64url').toString('utf8'))
+    const info=claims['https://api.openai.com/auth']
+    if(!account_id||info?.chatgpt_account_id!==account_id)return
+    const {accountId}=profile.limits
+    if(accountId&&accountId!==account_id)return
+    if(profile.userId&&info.user_id&&profile.userId!==info.user_id)return
+    if(!accountId&&!(profile.userId&&profile.userId===info.user_id)&&!(profile.email&&profile.email===claims.email))return
+    const value=info.chatgpt_subscription_active_until
+    if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value))return
+    const day=value.slice(0,10)
+    if(iso(day)?.slice(0,10)!==day)return
+    return iso(value)?.replace(/\.\d{3}Z$/,'Z')
+  }catch{return undefined}
 }
 function localUsage(profile,root,now){
   const limits=profile.limits,quota=limits?.rateLimitsByLimitId?.codex??limits?.rateLimits
@@ -241,7 +286,8 @@ function localUsage(profile,root,now){
   const stale=windows.every(w=>w.stale)
   const status=stale?'unknown':windows.some(w=>!w.stale&&w.remainingPercent===0)?'exhausted':
     limits.ordinaryUsageAllowed===false?'abnormal':limits.ordinaryUsageAllowed===true?'available':'unknown'
-  const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows}
+  const account={id,plan:plan(quota.planType||profile.plan),status,stale,updatedAt:stamp,windows,
+    subscriptionActiveUntil:officialSubscriptionUntil(root,profile)}
   const data=sanitize({version:'1',accounts:[account],updatedAt:stamp,stale,pool:{total:1},resets})
   data.accounts[0].name=mailbox(profile.email)||displayName(profile.name)||'ChatGPT'
   // Local hourlyPercent measures the full cycle. Keep recent observations separate.
@@ -308,7 +354,8 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
           account.name=connectionName+' · '+account.name.replace(/^账号\s*/,'')
         }
       }
-      return {identity,data:withUsageHistory(withCycleStarts(data,root,scope),root,scope,clock())}
+      withCycleStarts(data,root,['proxy',target],()=>legacyCycleStarts(root,scope,base.href))
+      return {identity,data:withUsageHistory(data,root,scope,clock())}
     }catch(error){
       const code=error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
       return {identity,code,error:errors[code]||errors.unavailable}

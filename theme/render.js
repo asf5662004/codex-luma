@@ -66,7 +66,7 @@
   const glowEl=create('canvas','cp-glow',world)
   const fieldEl=create('canvas','cp-waves',world)
   let glow,field,waves,mascots,observer,resizeObserver,raf,layoutTimer
-  let surface,composer,area,thread,busy=false,activeUntil=0,last=0,lastGlow=0,phaseAt=0
+  let surface,composer,area,sceneRatio,viewportWidth,viewportHeight,thread,busy=false,activeUntil=0,last=0,lastGlow=0,phaseAt=0
   function dispose(){
     delete window[Symbol.for('local.reader.prism.dispose')]
     objects.abort()
@@ -160,14 +160,17 @@
         if (thread?opt.conversation:opt.ripples) field.draw(now,palette,reduced)
         last=now
       }
-      if (opt.glow && (!lastGlow || now-lastGlow>=(busy?32:100))) {
-        const phase=busy?'running':phaseAt&&now-phaseAt<1400?'complete':'idle'
+      // The 2D fallback computes each pixel on the UI thread. Reuse a still frame until invalidated.
+      const animateGlow=opt.glow&&!reduced&&glow.mode==='webgl2'
+      if (opt.glow && (!lastGlow || (animateGlow&&now-lastGlow>=(busy?32:100)))) {
+        const phase=!animateGlow?'idle':busy?'running':phaseAt&&now-phaseAt<1400?'complete':'idle'
         const fx=aura.computeConvAuraOptics(phase,phaseAt,now,!light,busy,{},opt.aura)
-        glow.draw(now,{...fx,conv:thread,dark:!light,still:reduced,spectrum:opt.spectrum,
-          wpPalette:opt.spectrum===source.spectrum?colors:null,ambientIntensity:opt.ambient/100,continuous:true})
+        glow.draw(now,{...fx,conv:thread,dark:!light,still:!animateGlow,spectrum:opt.spectrum,
+          wpPalette:opt.spectrum===source.spectrum?colors:null,ambientIntensity:opt.ambient/100,continuous:animateGlow})
         lastGlow=now
       }
-      if(!reduced&&(moving||field.busy()||busy||now<activeUntil)) raf=requestAnimationFrame(draw)
+      const animateField=(thread?opt.conversation:opt.ripples)&&(moving||field.busy()||(!thread&&now<activeUntil))
+      if(!reduced&&(animateField||(animateGlow&&(busy||now<activeUntil)))) raf=requestAnimationFrame(draw)
     }
     function wake(ms=2500){
       activeUntil=performance.now()+ms
@@ -230,17 +233,23 @@
       if(k==='habitat'||k==='mascot')mascots?.setHabitatPreview(opt.habitat)
       if(k==='wallpaper'||k==='motion'||k==='enabled')playback()
       if(!area)return
-      if(k==='enabled'&&v){scene();wake()}
+      if(k==='enabled'&&v)scene(true)
       if(['focalX','focalY','fit','opacity','grain','wallpaper','motion','exposure','blur','theme'].includes(k))optics()
       if(['ambient','spectrum','glow','ripples','conversation','aura','motion','theme'].includes(k)){
         field.invalidate();glow.invalidate();last=lastGlow=0;drawOnce()
       }
     }
-    function scene() {
+    function scene(force=false) {
       const r=surface.getBoundingClientRect()
       if(!r.width||!r.height) return
       const ratio=Math.min(devicePixelRatio,1.5)
+      // A replacement main element can have exactly the same canvas geometry.
+      if(!force&&area&&palette.conv===thread&&sceneRatio===ratio&&viewportWidth===innerWidth&&viewportHeight===innerHeight&&
+        area.x===r.x&&area.y===r.y&&area.width===r.width&&area.height===r.height)return
       area=r
+      sceneRatio=ratio
+      viewportWidth=innerWidth
+      viewportHeight=innerHeight
       world.style.setProperty('--cp-left',r.left+'px')
       world.style.setProperty('--cp-width',r.width+'px')
       fieldEl.hidden=!(thread?opt.conversation:opt.ripples)
@@ -252,7 +261,8 @@
         Object.assign(canvas.style,{left:r.left+'px',bottom:innerHeight-r.bottom+'px',width:r.width+'px',height:height+'px'})
       }
       if (!glow) glow=rc.mountBrandHorizonGlow(glowEl,{conv:thread,width:r.width,height:h,dpr:ratio})
-      glow.resize(r.width,h,ratio)
+      // A soft gradient needs fewer samples than the overlaid glyphs.
+      glow.resize(r.width,h,glow.mode==='2d' ? .5 : ratio)
       const cols=Math.ceil(r.width/rc.RIPPLE.cellWidth),rows=Math.ceil(r.height/rc.RIPPLE.cellHeight)
       fieldEl.width=Math.round(cols*rc.RIPPLE.cellWidth*ratio)
       fieldEl.height=Math.round(rows*rc.RIPPLE.cellHeight*ratio)
@@ -315,8 +325,7 @@
     }
     function fit(){
       if(!surface?.isConnected||!surface.clientWidth) return refresh()
-      const r=surface.getBoundingClientRect()
-      if(!area||r.width!==area.width||r.height!==area.height||r.x!==area.x) scene()
+      scene()
       place()
     }
     function impulse(e){
@@ -396,7 +405,7 @@
       playback()
       if(document.hidden){cancelAnimationFrame(raf);raf=0;return}
       current()
-      if(surface?.isConnected) {scene();place()}
+      if(surface?.isConnected) {scene();wake();place()}
     })
   } catch(e) {
     dispose()

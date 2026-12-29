@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createQuotaService} from '../theme/quota-service.mjs'
@@ -31,6 +32,17 @@ test('额度复用已保存连接，先匿名探测，再读取脱敏信息，�
   assert.doesNotMatch(JSON.stringify([state,reply]),/secret|private/)
   assert.deepEqual(calls.map(([url,o])=>[url,o.headers.Authorization,o.redirect]),[['https://proxy.test/luma/v1/health',undefined,'error'],[state.defaultEndpoint,'Bearer test-secret','error']])
   assert.deepEqual(routeForm(root),before)
+})
+test('双端只接收当前账号明确的订阅有效期，不使用凭证到期或用量重置时间',async t=>{
+  const root=temporary(t),until='2031-01-31T18:15:00Z'
+  for(const windows of [false,true])for(const [value,stale] of [[until,false],[until,true],[null,false],['2031-02-30T00:00:00Z',false],['2031-02-01',false]]){
+    const account={...sample.accounts[0],subscriptionActiveUntil:value,expiresAt:until,id_token:{exp:123},stale}
+    const data={...sample,accounts:[account]}
+    const request=createQuotaService({root,proxy,windows:windows?async()=>({data}):null,send:async url=>json(url.endsWith('/health')?health:data)})
+    const row=(await request(load)).data.accounts[0]
+    assert.equal(row.subscriptionActiveUntil,value===until&&!stale?'2031-01-31T18:15:00.000Z':undefined)
+    assert.ok(!('id_token' in row)&&!('expiresAt' in row))
+  }
 })
 test('不兼容服务、重定向、限流与无效密钥均停止请求',async()=>{
   for(const [first,last,expected] of [[json({}),null,'unsupported'],[{status:302},null,'unavailable'],[json(health),{status:429},'limited'],[json(health),{status:401},'auth'],[json(health),json({...sample,pool:{total:2}}),'unsupported']]){
@@ -91,6 +103,32 @@ test('共享账号池仅用同账号有效周期佐证回升，跨周期保留�
   w.resetAt=iso(start+2*week);assert.equal((await read())[0].cycleStart,start)
 })
 
+test('同一额度服务跨配置保留周期证据，旧记录仅迁移匹配的账号、周期和时间',async t=>{
+  const root=temporary(t),start=Date.parse('2026-12-28T08:25:03+08:00'),week=604800000
+  const at='2026-12-28T00:27:00.000Z',iso=n=>new Date(n).toISOString()
+  const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  const route=randomUUID(),target='https://proxy.test/luma/v1/quota'
+  mkdirSync(join(root,'luma-routes',route),{recursive:true});mkdirSync(join(root,'luma-quota'))
+  const old=hash(['proxy',hash([route,null]),config.url])
+  const file=join(root,'luma-quota',hash(['cycle-starts',[old,target]])+'.json')
+  writeFileSync(file,JSON.stringify({[hash(['anon1','weekly',at])]:start}))
+  let version='new',url=config.url
+  const w={type:'weekly',durationSeconds:604800,resetAt:iso(start+week+86400000)}
+  const r={accountId:'anon1',type:'weekly',at,reason:'recovery'}
+  const payload={...sample,updatedAt:iso(start+86400000),pool:{total:2},accounts:['anon1','anon2'].map(id=>({id,windows:[w]})),
+    resets:[r,{...r,accountId:'anon2'},{...r,type:'monthly'},{...r,at:iso(start+300000)},{...r,at:iso(start+86400000)}]}
+  const request=createQuotaService({root,proxy:async()=>({...config,url,version}),send:async u=>json(u.endsWith('/health')?health:payload)})
+  const starts=async service=>(await service(load)).data.resets.map(x=>x.cycleStart)
+  const expected=[start,undefined,undefined,undefined,start+86400000]
+  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
+  url=config.url;assert.deepEqual(await starts(request),expected)
+  rmSync(file);version='next';w.resetAt=iso(start+week*2)
+  assert.deepEqual(await starts(request),expected)
+  const windows=createQuotaService({root,windows:async form=>form.kind==='state'?{state:{...config,version:'windows'}}:{data:payload}})
+  assert.deepEqual(await starts(windows),expected)
+  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
+})
+
 test('订阅提前重置后由新样本重新计算预测，正常到期仍为独立周期',async t=>{
   const root=temporary(t),start=Date.UTC(2026,11,28,8,24),hour=3600000,week=168*hour
   let now=start-hour,usedPercent=82,reset=start+24*hour
@@ -140,4 +178,29 @@ test('ChatGPT 优先显示登录邮箱，缺失时回退姓名',async t=>{
   assert.equal(reply.data.accounts[0].name,email);assert.doesNotMatch(JSON.stringify(reply),/林可/)
   email='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'林可')
   name='';assert.equal((await request({kind:'load',source:'official'})).data.accounts[0].name,'ChatGPT')
+})
+
+test('官方订阅有效期只取匹配账号的本地身份信息，缺失和错配不影响额度',async t=>{
+  const root=temporary(t),account='workspace-A',now=Date.UTC(2026,11,20),until='2027-01-17T21:39:30+08:00'
+  const limits={accountId:account,rateLimits:{primary:{usedPercent:25,windowDurationMins:300,resetsAt:now/1000+3600}}}
+  const request=createQuotaService({root,clock:()=>now,official:async()=>({identity:'local',userId:'demo',email:'demo@example.test',limits})})
+  const query=async()=>{
+    const result=await request({kind:'load',source:'official'})
+    assert.equal(result.data.accounts[0].windows[0].remainingPercent,75)
+    assert.doesNotMatch(JSON.stringify(result),/private-claim|workspace-A|id_token/)
+    return result.data.accounts[0].subscriptionActiveUntil
+  }
+  function write(value,workspace=account,user='demo'){
+    const claims={'https://api.openai.com/auth':{chatgpt_account_id:workspace,user_id:user,chatgpt_subscription_active_until:value},extra:'private-claim'}
+    const id_token='fake.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.fake'
+    writeFileSync(join(root,'auth.json'),JSON.stringify({auth_mode:'chatgpt',tokens:{account_id:account,id_token}}))
+  }
+  assert.equal(await query(),undefined)
+  write(until);assert.equal(await query(),'2027-01-17T13:39:30.000Z')
+  write(until,'workspace-B');assert.equal(await query(),undefined)
+  write(until,account,'other');assert.equal(await query(),undefined)
+  write(until);limits.accountId='other';assert.equal(await query(),undefined)
+  limits.accountId=null;assert.equal(await query(),'2027-01-17T13:39:30.000Z')
+  for(const value of [null,'2030-01-01','not a date','2027-02-30T00:00:00Z']){write(value);assert.equal(await query(),undefined)}
+  writeFileSync(join(root,'auth.json'),'{');assert.equal(await query(),undefined)
 })

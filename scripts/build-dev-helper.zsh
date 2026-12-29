@@ -22,7 +22,7 @@ for target in "$bundle" "$helper"; do
     plutil -insert LumaSourcePath -string "$PWD" "$plist"
     name="Codex Luma DEV"
     executable=CodexLuma
-    clang -fobjc-arc -framework Cocoa launcher/main.m -o "$target/Contents/MacOS/$executable"
+    clang -DLUMA_DEV -fobjc-arc -framework Cocoa launcher/main.m launcher/settings.m -o "$target/Contents/MacOS/$executable"
   else
     identifier="$identifier.helper"
     name="Luma Helper DEV"
