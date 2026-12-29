@@ -89,7 +89,7 @@ async function launch(id,official){
   }catch(e){throw new LaunchError(`本机端口分配失败（${code(e)}），请检查系统网络限制。`)}
   finally{if(server.listening)await new Promise(resolve=>server.close(resolve))}
   if(closing)return
-  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.close();clearInterval(timer);stopUsage?.();stopUsage=null;report('ready:桌面应用已退出。')}
+  function exited(){if(process.platform==='win32')report('ui:unmanaged');child=null;session?.stopPanel?.();session?.close();session=null;clearInterval(timer);timer=null;stopUsage?.();stopUsage=null;report('ready:桌面应用已退出。')}
   const args=['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port]
   const direct=async(file,env)=>{
     const proc=spawn(file,args,{stdio:'ignore',detached:true,windowsHide:false,env})
@@ -149,16 +149,19 @@ async function launch(id,official){
   expectClient({port,exe,pid:child.pid})
 }
 async function restore(){
-  clearInterval(timer);stopUsage?.();stopUsage=null
+  clearInterval(timer);timer=null;stopUsage?.();stopUsage=null
   await refresh
   const c=session;session=null
-  c?.stopPanel?.()
-  if(!c||c.closed)return '当前无活动增强连接。'
-  try{
-    if(!c.lumaMounted)return '当前无活动增强连接。'
-    await c.evaluate(removeVisual)
-    return await c.evaluate(reader+'("off")')
-  }finally{c.close()}
+  if(!c)return '当前无活动增强连接。'
+  try{return await detach(c)}finally{c.close()}
+}
+async function detach(c){
+  c.stopPanel?.()
+  if(c.closed||!c.lumaMounted)return '当前无活动增强连接。'
+  await c.evaluate(removeVisual)
+  const result=await c.evaluate(reader+'("off")')
+  c.lumaMounted=false
+  return result
 }
 const loginMessage=()=>route?.official?'ChatGPT 账号模式停在登录页，增强未启用。请检查账号授权。':route?'第三方服务进程已启动，但仍显示登录页。未进入 Codex，增强未启用。':'原有配置启动，未加载第三方 API。当前是登录页，增强未启用。请退出桌面客户端后重新配置。'
 const unknownMessage='未确认 Codex 工作区，增强未启用。'
@@ -167,7 +170,7 @@ const message=state=>state==='enabled'?'enabled:已检测到 Codex 工作区，�
   state==='reader'?'reader:已检测到 Codex 工作区，仅阅读增强已启用。':state==='login'?loginMessage():unknownMessage
 async function mount(c){
   const page=await c.evaluate(probe)
-  if(page!=='codex')return page==='login'?'login':'unknown'
+  if(page!=='codex')return page
   const state=await ensureVisual(c)
   if(state==='已检测到其他主题实例')throw Error(state)
   if(state==='等待主界面'||state==='正在载入 Codex Luma')return 'pending'
@@ -178,6 +181,68 @@ async function mount(c){
   await attachPanel(c,route?.id,undefined,route?.official,routeReady)
   await c.evaluate(reader+'("ensure")')
   return c.evaluate(verifySurface)
+}
+// Once verified, the desktop process owns the monitor, not the current chat.
+function monitor(initial){
+  const desktop=child
+  let previous=initial,failures=0,retryAt=0,delay=3500,mounted=true
+  const active=()=>!closing&&child===desktop&&timer===watch
+  stopUsage=monitorUsage(()=>enabled(previous)?session:null,()=>{})
+  async function check(){
+    if(!routeReady())return 'unverified'
+    if(!session||session.closed){
+      session?.stopPanel?.();session=null
+      if(Date.now()<retryAt)return 'reconnecting'
+      try{
+        const pid=owner(port)
+        if(pid!==desktop.pid)return 'mismatch'
+        const next=await connect(port,pid)
+        if(!active()||!routeReady()){next.close();return 'unverified'}
+        // A socket loss need not have destroyed the original document.
+        next.lumaMounted=mounted
+        session=next
+        delay=3500;retryAt=0
+      }catch(error){
+        if(error.code==='OWNER_MISMATCH')return 'mismatch'
+        retryAt=Date.now()+delay;delay=Math.min(delay*2,30000)
+        return 'reconnecting'
+      }
+    }
+    const c=session
+    try{
+      const state=await mount(c)
+      if(state==='login'||state==='chatgpt')await detach(c)
+      else if(!enabled(state)&&c.lumaMounted){
+        // Keep the existing language lease alive without mounting on another page.
+        await c.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('provider-form')?.keepLanguage?.();return 'ok'})()`)
+      }
+      mounted=c.lumaMounted
+      failures=0
+      if(state==='login'&&route&&!route.official)return 'recovery'
+      return enabled(state)?state:'waiting'
+    }catch{
+      if(!c.closed&&++failures<3)return 'waiting'
+      c.stopPanel?.();c.close();failures=0
+      return 'reconnecting'
+    }
+  }
+  const watch=timer=setInterval(async()=>{
+    if(refresh||!active())return
+    refresh=check().catch(()=>'reconnecting')
+    const next=await refresh
+    refresh=null
+    if(!active())return
+    if(next==='unverified'||next==='mismatch'){
+      await restore().catch(()=>{})
+      if(child===desktop)report(next==='mismatch'?'无法确认调试端口归属，已停止连接。':unconfirmed())
+      return
+    }
+    if(previous===next)return
+    previous=next
+    report(next==='recovery'?'recovery:当前显示登录页。请保存工作，确认重启以恢复第三方 API。':
+      next==='waiting'?'waiting:返回会话后将自动恢复增强。':
+      next==='reconnecting'?'reconnecting:正在核验原客户端并尝试恢复增强。':message(next))
+  },3500)
 }
 async function start(id='',official=false){
   if(child&&id!==(route?.id??''))throw new LaunchError('连接设置已变化，请完全退出桌面应用后再启动。')
@@ -222,22 +287,7 @@ async function start(id='',official=false){
         reason=state==='pending'?'增强组件尚未就绪。':unknownMessage
         continue
       }
-      stopUsage=monitorUsage(()=>session,()=>{})
-      let previous=state
-      timer=setInterval(async()=>{
-        if(refresh)return
-        const c=session
-        if(!c||c.closed){c?.stopPanel?.();clearInterval(timer);stopUsage?.();report('连接已断开，请重新启用增强。');return}
-        if(!routeReady()){await restore().catch(()=>{});report(unconfirmed());return}
-        refresh=mount(c).catch(()=>'unknown')
-        const next=await refresh
-        refresh=null
-        if(c!==session)return
-        if(!enabled(next)){
-          await restore().catch(()=>{})
-          report(next==='login'&&route&&!route.official?'recovery:当前显示登录页。请保存工作，确认重启以恢复第三方 API。':message(next))
-        }else if(previous!==next){previous=next;report(message(next))}
-      },3500)
+      monitor(state)
       return message(state)
     }catch{await restore().catch(()=>{});throw new LaunchError(`${clientName} 已启动，界面增强加载失败。`)}
   }

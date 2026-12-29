@@ -5,7 +5,9 @@ export function surface(document,checkEngine=false){
   const has=(root,selector)=>Array.from(root.querySelectorAll(selector)).some(visible)
   if(has(document,'[data-desktop-login-surface]'))return 'login'
   const main=Array.from(document.querySelectorAll('#root main[data-app-shell-main-surface]')).find(visible)
-  if(!main||has(main,'[data-chatgpt-composer], [data-chatgpt-conversation-turn]')||
+  if(main&&has(main,'[data-chatgpt-composer], [data-chatgpt-conversation-turn]'))return 'chatgpt'
+  if(document.hidden)return 'background'
+  if(!main||
     !has(main,'[data-codex-composer-root] [data-codex-composer="true"], [data-local-conversation-final-assistant="true"]'))return 'unknown'
   if(!checkEngine)return 'codex'
   const dock=document.getElementById('cp-dock')

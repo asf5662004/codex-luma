@@ -18,10 +18,10 @@ function fixture(){
   writing.connectAssistant=send=>{writing.send=send}
   form.receive=writing.receive=(id,result)=>results.push([id,result])
   const c={send:async(method,{name})=>{assert.equal(method,'Runtime.addBinding');window[name]=payload=>c.onBinding({name,payload})},
-    evaluate:async code=>runInNewContext(code,{window,document})}
+    evaluate:async code=>runInNewContext(code,{window,document,setTimeout,clearTimeout})}
   const state={version:'A',saved:true,ready:true,url:'https://example.invalid/v1',model:'main',ids:['main','aux']}
   const invoke=async data=>{calls.push(data);return data.kind==='state'?{state}:data.kind==='save'?{state:{...state,version:'B'}}:{tested:true}}
-  return {c,calls,nodes,form,writing,invoke,results,window,state}
+  return {c,calls,nodes,form,writing,invoke,results,window,state,document}
 }
 test('Windows panel uses real element IDs, attaches once, and labels pending changes',async()=>{
   const {c,calls,nodes,form,writing,invoke,results}=fixture()
@@ -176,4 +176,104 @@ test('Windows 项目审阅请求仅走本地读取，不调用模型进程',asyn
   const id=randomUUID()
   await writing.send({id,kind:'project',version:'A',thread:'missing'})
   assert.equal(calls.length,1);assert.equal(results[0][0],id);assert.equal(results[0][1].project,'')
+})
+
+function languageFixture(){
+  const context=fixture()
+  const layers={'72216192':{},other:{}}
+  const original=function(name){
+    const values=layers[name]
+    return {name,__value:values,get:(key,fallback)=>values[key]??fallback}
+  }
+  const client={getLayer:original,getContext:()=>({user:{}})}
+  const value={client,renderVersion:0,isLoading:false}
+  let translation=false
+  const hook={memoizedState:0,queue:{dispatch:update=>{
+    hook.memoizedState=value.renderVersion=update(value.renderVersion)
+    translation=client.getLayer('72216192').get('enable_i18n',false)
+  }}}
+  const parent={memoizedProps:{client},memoizedState:hook}
+  const main={__reactFiber$test:{memoizedProps:{value},return:parent}}
+  context.document.querySelector=()=>main
+  const display=locale=>translation&&locale==='zh-CN'?'设置':'Settings'
+  return {...context,display,client,original,layers,value,main}
+}
+test('Windows 第三方免登录仅补全缺失的界面翻译默认值，跟随 Codex 选择并在登录后撤销',async()=>{
+  const {c,form,invoke,client,original,layers,value,display}=languageFixture()
+  await attachPanel(c,'A',invoke)
+  assert.equal(client.getLayer('72216192').get('enable_i18n',true),true)
+  assert.equal(display('zh-CN'),'Settings')
+  form.updateAccount({signedIn:false})
+  assert.equal(display('zh-CN'),'设置');assert.equal(display('en-US'),'Settings')
+  assert.equal(client.getLayer('other').get('enable_i18n',false),false)
+  assert.equal(client.getLayer('72216192').get('locale_source','IDE'),'IDE')
+  assert.deepEqual(layers['72216192'],{})
+  await attachPanel(c,'A',invoke);assert.equal(value.renderVersion,1)
+  layers['72216192'].enable_i18n=false
+  assert.equal(client.getLayer('72216192').get('enable_i18n',true),false)
+  form.updateAccount({signedIn:true});assert.equal(client.getLayer,original)
+  assert.equal(display('zh-CN'),'Settings')
+})
+test('Windows 官方模式、未知账号、已登录、明确配置或不兼容页面均不干预翻译',async()=>{
+  for(const [id,official,profile,explicit] of [['',false,{}],['A',true,{}],['A',false,{error:true}],['A',false,{signedIn:true}],['A',false,{},false],['A',false,{},true],['A',false,{},null]]){
+    const {c,form,invoke,client,original,layers,value}=languageFixture()
+    if(explicit!==undefined)layers['72216192'].enable_i18n=explicit
+    await attachPanel(c,id,invoke,official);form.updateAccount({signedIn:false,...profile})
+    assert.equal(client.getLayer,original);assert.equal(value.renderVersion,0)
+  }
+})
+
+test('Windows 语言补充等待兼容的匿名页面，收到配置、登录或失去增强连接时撤销',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {c,form,invoke,client,original,layers,value,main}=languageFixture()
+  const parent=main.__reactFiber$test.return
+  main.__reactFiber$test.return=null
+  await attachPanel(c,'A',invoke);form.updateAccount({signedIn:false})
+  assert.equal(client.getLayer,original)
+  main.__reactFiber$test.return=parent
+  const user={userID:'signed-in'};client.getContext=()=>({user})
+  await attachPanel(c,'A',invoke);assert.equal(client.getLayer,original)
+  delete user.userID
+  await attachPanel(c,'A',invoke);assert.notEqual(client.getLayer,original)
+  layers['72216192'].enable_i18n=false
+  await attachPanel(c,'A',invoke);assert.equal(client.getLayer,original)
+  delete layers['72216192'].enable_i18n
+  await attachPanel(c,'A',invoke);assert.notEqual(client.getLayer,original)
+  for(let i=0;i<10;i++){t.mock.timers.tick(3500);form.keepLanguage()}
+  assert.notEqual(client.getLayer,original)
+  t.mock.timers.tick(21000);assert.equal(client.getLayer,original);assert.equal(value.renderVersion,4)
+})
+
+test('Windows 仅刷新翻译组件的语言缓存，登录后撤销临时补充',async()=>{
+ const {c,form,invoke,main,client,original}=languageFixture()
+ const node=main.__reactFiber$test,layer=original('72216192')
+ const row=[1,2,3,4,client,'72216192',undefined,layer],other=[...row];other[5]='other'
+ const flag=[layer,false],alt=[...row]
+ node.memoizedProps.localeOverride='zh-CN';node.updateQueue={memoCache:{data:[flag,row,other]}}
+ node.alternate={updateQueue:{memoCache:{data:[flag,alt]}}}
+ await attachPanel(c,'A',invoke);form.updateAccount({signedIn:false})
+ try{
+ assert.equal(row[4],null);assert.equal(alt[4],null);assert.equal(other[4],client)
+ assert.deepEqual(flag,[layer,false]);row[4]=client
+ const pending=client.getLayer('72216192');assert.equal(pending.get('enable_i18n',false),true)
+ form.syncLanguage();assert.equal(row[4],client)
+ form.updateAccount({signedIn:true});assert.equal(row[4],null);assert.equal(client.getLayer,original);assert.equal(pending.get('enable_i18n',false),false)
+ }finally{form.clearLanguage()}
+})
+
+test('Windows 翻译缓存延迟挂载时重试，已读取后不重复刷新',async()=>{
+  const {c,form,invoke,main,client,original,value}=languageFixture()
+  const node=main.__reactFiber$test,layer=original('72216192')
+  const row=[1,2,3,4,client,'72216192',undefined,layer]
+  const hook=node.return.memoizedState
+  hook.queue.dispatch=update=>{hook.memoizedState=value.renderVersion=update(value.renderVersion)}
+  await attachPanel(c,'A',invoke);form.updateAccount({signedIn:false})
+  try{
+    node.memoizedProps.localeOverride='zh-CN'
+    node.updateQueue={memoCache:{data:[[layer,false],row]}}
+    form.syncLanguage();assert.equal(row[4],null);assert.equal(value.renderVersion,2)
+    row[4]=client
+    assert.equal(client.getLayer('72216192').get('enable_i18n',false),true)
+    form.syncLanguage();assert.equal(row[4],client);assert.equal(value.renderVersion,2)
+  }finally{form.clearLanguage()}
 })

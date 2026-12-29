@@ -54,9 +54,110 @@ function install(name,token,state){
     if(form.profile)form.updateAccount(form.profile)
     form.showRoute(data.pending?'waiting':data.runningMode,data.pending?'待重启':label,detail,data)
   }
+  // The desktop language picker defaults to enabled, but its translation loader
+  // defaults to disabled when anonymous sessions receive no language setting.
+  const languageLayer='72216192'
+  let fallback,expiry
+  function clearLanguage(){
+    if(!fallback)return
+    const {client,original,wrapped,refresh,observer}=fallback
+    fallback=null
+    observer?.disconnect()
+    clearTimeout(expiry)
+    if(client.getLayer===wrapped){client.getLayer=original;refresh()}
+  }
+  // The workspace check renews this every 3.5 s. Also restore after a lost connection.
+  function renew(){clearTimeout(expiry);expiry=setTimeout(clearLanguage,20000)}
+  // A transport reconnect can reuse the same DOM with a fresh panel binding.
+  form.clearLanguage?.()
+  form.clearLanguage=clearLanguage
+  form.keepLanguage=()=>{if(fallback)renew()}
+  function anonymous(client){
+    try{
+      const user=client.getContext()?.user
+      return user&&!user.userID&&!user.customIDs?.account_id
+    }catch{return false}
+  }
+  function missing(layer){
+    return layer?.name===languageLayer&&layer.__value&&typeof layer.get==='function'&&
+      !Object.hasOwn(layer.__value,'enable_i18n')&&layer.get('enable_i18n',false)===false&&layer.get('enable_i18n',true)===true
+  }
+  // The compiled locale provider memoizes getLayer by client identity, not renderVersion.
+  // Invalidate just that dependency when installing or removing the fallback.
+  function invalidateLocale(main,client){
+    let matched=false
+    for(let f=main[Object.keys(main).find(k=>k.startsWith('__reactFiber'))];f;f=f.return){
+      if(!Object.hasOwn(f.memoizedProps??{},'localeOverride'))continue
+      for(const node of [f,f.alternate]){
+        const rows=node?.updateQueue?.memoCache?.data
+        if(!Array.isArray(rows))continue
+        for(const row of rows){
+          if(!Array.isArray(row)||row.length!==8||row[4]!==client||row[5]!==languageLayer||row[6]!==undefined)continue
+          const layer=row[7]
+          if(layer?.name!==languageLayer||!rows.some(r=>Array.isArray(r)&&r[0]===layer&&typeof r[1]==='boolean'))continue
+          if(Object.isFrozen(row))continue
+          row[4]=null
+          matched=true
+        }
+      }
+      if(matched)break
+    }
+    return matched
+  }
+  form.syncLanguage=()=>{
+    try{
+      if(form.current?.runningMode!=='proxy'||form.profile?.signedIn!==false||form.profile.error)return clearLanguage()
+      const main=document.querySelector('#root main[data-app-shell-main-surface]')
+      if(!main)return clearLanguage()
+      // Match the mounted provider and its render counter before requesting a
+      // refresh. Do not emit a global SDK update or change the user's locale.
+      for(let f=main[Object.keys(main).find(k=>k.startsWith('__reactFiber'))];f;f=f.return){
+        const value=f.memoizedProps?.value,client=value?.client,parent=f.return
+        if(!client||typeof client.getLayer!=='function'||parent?.memoizedProps?.client!==client)continue
+        const counter=parent.memoizedState
+        if(value.isLoading!==false||!Number.isSafeInteger(value.renderVersion)||counter?.memoizedState!==value.renderVersion||
+           typeof counter.queue?.dispatch!=='function'||!anonymous(client))break
+        const original=fallback?.client===client?fallback.original:client.getLayer
+        if(!missing(original.call(client,languageLayer,{disableExposureLog:true})))break
+        if(fallback?.client===client&&client.getLayer===fallback.wrapped){
+          // The provider can mount after the first workspace check.
+          if(fallback.pending&&invalidateLocale(main,client)){
+            fallback.pending=false
+            counter.queue.dispatch(version=>version+1)
+          }
+          renew();return
+        }
+        clearLanguage()
+        const refresh=()=>{
+          const surface=document.querySelector('#root main[data-app-shell-main-surface]')??main
+          const invalidated=invalidateLocale(surface,client)
+          if(fallback?.wrapped===wrapped)fallback.pending=!invalidated
+          counter.queue.dispatch(version=>version+1)
+        }
+        function wrapped(name,...args){
+          const layer=original.call(this,name,...args)
+          if(name!==languageLayer||!missing(layer)||!anonymous(client))return layer
+          return {...layer,get:(key,...args)=>{
+            if(key!=='enable_i18n'||fallback?.wrapped!==wrapped||!anonymous(client))return layer.get(key,...args)
+            fallback.pending=false
+            return true
+          }}
+        }
+        const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!root.host.isConnected)clearLanguage()}):null
+        observer?.observe(document.body,{childList:true})
+        fallback={client,original,wrapped,refresh,observer}
+        client.getLayer=wrapped
+        renew()
+        refresh()
+        return
+      }
+      clearLanguage()
+    }catch{clearLanguage()}
+  }
   let workspace,workspaceRevision=0
   form.updateAccount=(profile,refresh=false)=>{
     form.profile=profile
+    form.syncLanguage()
     let matched=false,gate='待确认'
     try{
       const instances=Object.values(window.__STATSIG__?.instances??{})
@@ -95,6 +196,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
     const form=${root}?.getElementById('provider-form')
     if(form?.binding!==${JSON.stringify(c.panelName)})return 'missing'
     if(form.profile?.signedIn)form.updateAccount(form.profile,true)
+    else form.syncLanguage?.()
     return 'connected'
   })()`)==='connected')return
   const name=c.panelName??'lumaWindows'+randomUUID().replaceAll('-','')

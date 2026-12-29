@@ -10,7 +10,7 @@ sealed partial class Launcher
     bool pending,configured;
     LaunchAction primaryAction;
     bool CanAct=>start.Enabled&&!switching&&!managing&&!quitting;
-    bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader";
+    bool CanRestore=>CanAct&&managed&&phase is "enabled" or "reader" or "waiting" or "reconnecting";
     internal static bool Dark=>!SystemInformation.HighContrast&&Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is 0;
     internal static Color Ink(int rgb)=>Color.FromArgb(255,Color.FromArgb(rgb));
     internal static void PrimaryStyle(Button b){
@@ -103,7 +103,7 @@ sealed partial class Launcher
         }catch{configured=false;pending=false;modeLabel.Text=Localization.TextFor("配置无法读取");modelLabel.Text="—";}
         var state=LauncherState.Resolve(phase,configured,managed,pending);
         primaryAction=state.Action;heading.Text=Localization.TextFor(state.Title);start.Text=Localization.TextFor(state.Button);
-        dot.ForeColor=SystemInformation.HighContrast?ForeColor:Ink(state.Action switch{LaunchAction.Restart or LaunchAction.Configure=>0xc27d16,LaunchAction.Retry=>0xd94350,_=>0x15966b});
+        dot.ForeColor=SystemInformation.HighContrast?ForeColor:Ink(phase is "waiting" or "reconnecting"?0xc27d16:state.Action switch{LaunchAction.Restart or LaunchAction.Configure=>0xc27d16,LaunchAction.Retry=>0xd94350,_=>0x15966b});
         hint.Text=state.Action switch{
             LaunchAction.Inspect=>Localization.TextFor("退出客户端后可重新启动"),
             LaunchAction.Open=>Localization.TextFor("请从系统托盘的 Codex 图标返回原工作区"),LaunchAction.Restart=>Localization.TextFor("请先保存工作，确认后才会重启"),

@@ -180,7 +180,7 @@ test('主按钮使用统一启动入口，无需登录或调试端口也能单�
   p.stdin.end();assert.equal((await done)[0],0)
 })
 
-test('Windows 登录页、登录前设置、加载中切回登录和定时复检均不保留成功状态',{timeout:15000},async t=>{
+test('Windows 严格启动，切页等待、断线重连、登录隔离、拒绝错误进程及取消恢复',{timeout:20000},async t=>{
   const root=mkdtempSync(join(tmpdir(),'Luma 页面 '))
   t.after(()=>rmSync(root,{force:true,recursive:true}))
   mkdirSync(join(root,'theme'))
@@ -192,14 +192,25 @@ test('Windows 登录页、登录前设置、加载中切回登录和定时复检
   put('panel.mjs',`export async function attachPanel(){}`)
   put('worker.mjs',readFileSync('windows/worker.mjs','utf8')
     .replace("process.platform!=='win32'",'false').replace('wait(600)','wait(10)').replace('},3500)','},150)'))
-  put('runtime.mjs',`export const discover=()=>({name:'ChatGPT',appId:'store!App',exe:'ChatGPT.exe'}),
-    activate=()=>process.pid,expectClient=()=>{},confirmServer=()=>false,windowVisible=()=>false,owner=()=>process.pid,verify=()=>{}`)
+  put('runtime.mjs',`import {readFileSync} from 'node:fs'
+    export const discover=()=>({name:'ChatGPT',appId:'store!App',exe:'ChatGPT.exe'}),
+    activate=()=>process.pid,expectClient=()=>{},confirmServer=()=>false,windowVisible=()=>false,
+    owner=()=>readFileSync('page','utf8')==='wrong-owner'?process.pid+1:process.pid,verify=()=>{}`)
   put('connection.mjs',`import {appendFileSync,readFileSync} from 'node:fs'
     import {probe,verifySurface} from './surface.mjs'
-    export async function connect(){return {evaluate:async s=>{
+    export async function connect(){
+      appendFileSync('connections','C')
+      if(readFileSync('page','utf8')==='drop')throw Error('not ready')
+      if(readFileSync('page','utf8')==='slow')await new Promise(r=>setTimeout(r,300))
+      return {evaluate:async function(s){
       const mode=readFileSync('page','utf8')
-      if(s===probe)return mode==='login'?'login':'codex'
-      if(s===verifySurface)return mode==='ready'?'enabled':'login'
+      if(s===probe){
+        if(mode==='drop'){this.closed=true;throw Error('disconnected')}
+        if(mode==='error')throw Error('navigating')
+        if(['login','unknown','chatgpt','background'].includes(mode))return mode
+        return 'codex'
+      }
+      if(s===verifySurface)return mode==='ready'?'enabled':mode==='pending'?'pending':'login'
       if(s==='visual'){appendFileSync('calls','V');return mode==='setup'?'登录前设置':'Codex Luma dark'}
       if(s==='remove'){appendFileSync('calls','R');return 'removed'}
       if(s.endsWith('("ensure")'))appendFileSync('calls','E')
@@ -224,10 +235,35 @@ test('Windows 登录页、登录前设置、加载中切回登录和定时复检
     assert.equal(calls(),log)
   }
   assert.match(await start('ready'),/^enabled:.*增强已启用/)
-  put('page','login')
-  assert.match(await next(),/登录页.*增强未启用/)
-  assert.equal(calls(),'VRVERVER')
+  const connections=()=>readFileSync(join(root,'connections'),'utf8')
+  const original=connections(),removals=()=>calls().split('R').length-1,initialRemovals=removals()
+  for(const mode of ['unknown','background','pending','error']){
+    put('page',mode);assert.match(await next(),/^waiting:/)
+    if(mode==='unknown')await new Promise(r=>setTimeout(r,450))
+    assert.equal(removals(),initialRemovals);assert.equal(connections(),original)
+    put('page','ready');assert.match(await next(),/^enabled:/)
+  }
+  for(const page of ['chatgpt','login']){
+    put('page',page);assert.match(await next(),/^waiting:/)
+    assert.ok(calls().endsWith('R'))
+    put('page','ready');assert.match(await next(),/^enabled:/)
+  }
+  put('page','drop');assert.match(await next(),/^reconnecting:/)
+  put('page','ready');assert.match(await next(),/^enabled:/)
+  assert.ok(connections().length>original.length)
+  put('page','unknown');assert.match(await next(),/^waiting:/)
+  p.stdin.write('restore\n');assert.match(await next(),/^restored:/)
+  const stopped=calls();put('page','ready');await new Promise(r=>setTimeout(r,400));assert.equal(calls(),stopped)
   assert.match(await start('ready'),/^enabled:.*增强已启用/)
+  put('page','drop');assert.match(await next(),/^reconnecting:/)
+  put('page','wrong-owner');assert.match(await next(),/端口归属/)
+  const blocked=connections();put('page','ready');await new Promise(r=>setTimeout(r,400));assert.equal(connections(),blocked)
+  assert.match(await start('ready'),/^enabled:/)
+  put('page','drop');assert.match(await next(),/^reconnecting:/)
+  const before=connections();put('page','slow')
+  while(connections()===before)await new Promise(r=>setTimeout(r,10))
+  p.stdin.write('restore\n');assert.match(await next(),/^restored:/)
+  put('page','ready');await new Promise(r=>setTimeout(r,400));assert.equal(connections(),before+'C')
   assert.match(await start('login'),/登录页.*增强未启用/)
   p.stdin.end();assert.equal((await done)[0],0)
 })

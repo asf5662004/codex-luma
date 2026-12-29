@@ -95,7 +95,7 @@ export function verify(rows,expected){
     !Number.isSafeInteger(expected.pid)||expected.pid<=0||rows[0].pid!==expected.pid||
     !expected.exe||rows[0].exe?.toLowerCase()!==expected.exe.toLowerCase()||
     rows[0].sameUser!==true||!rows[0].started||expected.started&&expected.started!==rows[0].started)
-    throw Error('无法确认调试端口归属，已停止连接')
+    throw Object.assign(Error('无法确认调试端口归属，已停止连接'),{code:rows?.length?'OWNER_MISMATCH':'NO_LISTENER'})
   return rows[0].started
 }
 let target
