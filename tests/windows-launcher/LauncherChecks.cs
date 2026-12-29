@@ -136,7 +136,8 @@ sealed partial class Launcher
                     CheckPrompt(start.PerformClick,"dashboard shows tray instructions");
                     CheckPrompt(start.PerformClick,"repeated click shows instructions only");
                     options=options with{Ask=true};
-                    CheckPrompt(tray.ContextMenuStrip!.Items[3].PerformClick,"Luma tray shows the same instructions without restart confirmation");
+                    var trayPrimary=tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(item=>item.Text==Localization.TextFor("启动 Codex"));
+                    CheckPrompt(trayPrimary.PerformClick,"Luma tray shows the same instructions without restart confirmation");
                     Check(target.MainWindowHandle==0&&DesktopQuit.SingleVisibleWindow(target.Id)==0,"hidden workspace stays hidden");
                     await Command("show");await Command("painted");
                     Check(DesktopQuit.WindowState(target.Id)=="visible"&&DesktopQuit.SingleVisibleWindow(target.Id)==original,"native tray fixture returns original window");
