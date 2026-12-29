@@ -26,6 +26,7 @@ WizardStyle=modern
 Source: "..\dist\Codex-Luma-windows-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{autoprograms}\Codex Luma"; Filename: "{app}\CodexLuma.exe"
+Name: "{autodesktop}\Codex Luma"; Filename: "{app}\CodexLuma.exe"
 [Run]
 Filename: "{app}\CodexLuma.exe"; Flags: nowait; Check: IsLumaUpdate
 [Code]

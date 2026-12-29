@@ -45,7 +45,7 @@ Open **Theme → 界面语言 / Language** and choose **System**, **简体中文
 
 在 [正式发布页](https://github.com/asf5662004/codex-luma/releases/latest) 查看附件。
 
-**Windows x64** 下载 `Windows-x64` 对应的 `Setup.exe`（未签名），退出旧版托盘助手后安装。请先核对 SHA-256。支持自动检查的版本启动后会提示可用更新，确认后下载、校验并打开安装向导。v0.6.4 及更早版本需要先手动升级一次。详见 [Windows 使用说明](windows/README.md)。
+**Windows x64** 下载 `Windows-x64` 对应的 `Setup.exe`（未签名），退出旧版托盘助手后安装，完成后可从桌面或开始菜单打开。请先核对 SHA-256。支持自动检查的版本启动后会提示可用更新，确认后下载、校验并打开安装向导。v0.6.4 及更早版本需要先手动升级一次。详见 [Windows 使用说明](windows/README.md)。
 
 **macOS** 使用 DMG 安装或通过内置更新升级。
 
