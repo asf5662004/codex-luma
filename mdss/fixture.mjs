@@ -22,10 +22,14 @@ export async function showPanel(scene,defaults,css,mount){
   const weekly={type:'weekly',durationSeconds:604800,usedPercent:25,remainingPercent:75,elapsedPercent:50,
     resetAt:new Date(now+84*3600000).toISOString(),forecast:{status:'ample',projectedUsedPercent:50,recommendedDailyPercent:21.43}}
   if(scene.early)Object.assign(weekly,{usedPercent:5,remainingPercent:95,elapsedPercent:1.21,resetAt:new Date(now+166*3600000).toISOString(),forecast:{status:'insufficient',estimatedHoursLeft:37}})
+  if(scene.details){
+    Object.assign(planned,{at:now+2*3600000,end:now+26*3600000})
+    Object.assign(weekly,{usedPercent:17,remainingPercent:83,resetAt:new Date(now+162.54*3600000).toISOString(),forecast:{status:'normal',cycleHourlyPercent:3.12,recentHourlyPercent:3.21}})
+  }
   const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
     resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
   const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
-    accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
+    accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.details?[weekly]:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
   if(scene.page==='calendar'){
@@ -33,6 +37,7 @@ export async function showPanel(scene,defaults,css,mount){
     if(scene.signedOut||!scene.layout&&scene.early)q('[data-source=official]').click()
     if(scene.early&&!scene.layout)q('#rc-grid .rc-sub').click()
     if(scene.signedOut)q('#rc-grid .rc-plan').click()
+    if(scene.details)q('.q-details').open=true
     if(scene.expiry){
       q('#rc-grid i.rc-expiry').closest('button').click()
       if(!q('#rc-selection .rc-expiry')||!q('#rc-selection .rc-sub'))throw Error('缺少同日订阅到期或重置详情')

@@ -299,7 +299,7 @@ function mountResetCalendar(page,signal){
     $('#rc-refresh').textContent=error?'重试':'刷新'
   }
   function refresh(){
-    if(!active||inflight||retryTimer)return
+    if(inflight||retryTimer||(!active&&!quota.hasReadings()))return
     if(!send){status('本地助手未连接',true);return}
     attempt=Date.now();inflight=crypto.randomUUID();status(data?'更新中…':'正在获取重置记录…')
     const id=inflight
@@ -318,11 +318,12 @@ function mountResetCalendar(page,signal){
     }
     data=mergeCalendar(data,result)
     try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch{}
-    status();if(active)draw()
+    status();if(active)draw();else quota.global(data)
   }
   function tick(){
     quota.tick()
-    if(data)updateClock()
+    if(!active&&(document.hidden||!quota.hasReadings()||!send))return
+    if(active&&data)updateClock()
     const near=data?.plans.some(r=>deadline(r)&&Math.abs(deadline(r)-Date.now())<=3600000)
     if(Date.now()-Math.max(attempt,data?.direct?data.synced:0)>=(near?60000:300000))refresh()
   }
@@ -348,21 +349,20 @@ function mountResetCalendar(page,signal){
     selected='';drawGrid();drawList()
   })
   for(const b of page.querySelectorAll('[data-kind]'))b.onclick=()=>{filter=b.dataset.kind;drawList()}
-  timer=setInterval(quota.tick,10000)
+  try{
+    const saved=JSON.parse(localStorage.getItem(cacheKey))
+    if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
+  }catch{}
+  if(data)quota.global(data)
+  timer=setInterval(tick,10000)
   signal.addEventListener('abort',()=>{clearInterval(timer);clearTimeout(timeout);clearTimeout(retryTimer);active=false},{once:true})
   return visible=>{
     if(active===visible)return
     active=visible;clearInterval(timer);quota.visible(visible)
     if(!active){
-      timer=setInterval(quota.tick,10000)
+      timer=setInterval(tick,10000)
       $('#rc-selection').replaceChildren();clearTimeout(retryTimer);retryTimer=null
       $('#rc-overview').open=false;history.open=false;selected='';filter='all';return
-    }
-    if(!data){
-      try{
-        const saved=JSON.parse(localStorage.getItem(cacheKey))
-        if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
-      }catch{}
     }
     if(data)draw();else{drawGrid();drawList()}
     status(inflight?'更新中…':'');tick();timer=setInterval(tick,10000)

@@ -52,7 +52,7 @@ function sanitize(data){
     const until=!stale&&iso(a.subscriptionActiveUntil)
     const validUntil=until&&until.replace('.000Z','Z')===a.subscriptionActiveUntil
     return {id:a.id,...(validUntil?{subscriptionActiveUntil:until}:{}),name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
-      status:statuses.includes(a.status)?a.status:'unknown',updatedAt:iso(a.updatedAt)||iso(data.updatedAt),stale,windows}
+      status:statuses.includes(a.status)?a.status:'unknown',updatedAt:iso(a.updatedAt),stale,windows}
   })
   const ids=new Set(accounts.map(a=>a.id)),p=data.pool
   if(ids.size!==accounts.length||p.total!==accounts.length)fail('unsupported')
@@ -154,8 +154,10 @@ async function askMac(origin,target){
   end run`
   try{return (await promisify(execFile)('/usr/bin/osascript',['-e',script,origin,target],{timeout:50000})).stdout.trim()==='允许'}catch{return false}
 }
-async function requestJSON(send,url,key){
-  const response=await send(url,{method:'GET',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(9000),headers:key?{Authorization:'Bearer '+key}:{}})
+async function requestJSON(send,url,key,resetAt){
+  const headers=key?{Authorization:'Bearer '+key}:{}
+  if(key&&resetAt)headers['X-Luma-Reset-At']=String(resetAt)
+  const response=await send(url,{method:'GET',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(9000),headers})
   if(!response.ok)fail(response.status===429?'limited':response.status===404?'unsupported':key&&[401,403].includes(response.status)?'auth':'unavailable')
   if(Number(response.headers?.get('content-length'))>4194304)fail('unsupported')
   try{return await response.json()}catch{fail('unsupported')}
@@ -292,6 +294,7 @@ function localUsage(profile,root,now){
   data.accounts[0].name=mailbox(profile.email)||displayName(profile.name)||'ChatGPT'
   // Local hourlyPercent measures the full cycle. Keep recent observations separate.
   for(const [i,w] of data.accounts[0].windows.entries()){
+    w.cycleStart=samples[w.type]?.start
     w.forecast.cycleHourlyPercent=w.forecast.hourlyPercent
     w.forecast.recentHourlyPercent=number(windows[i].forecast.recentHourlyPercent)
   }
@@ -319,9 +322,11 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
       if(form.identity&&form.identity!==identity)fail('changed')
       const target=quotaURL(form.endpoint||defaultEndpoint)
       if(!target.startsWith('https:')&&target!==defaultEndpoint)fail('invalid')
+      const age=Math.floor(clock()/1000)-form.resetAt
+      const resetAt=Number.isSafeInteger(form.resetAt)&&age>=0&&age<=300?form.resetAt:null
       let payload
       if(windows){
-        const reply=await windows({kind:'quota',version:config.version,endpoint:target,confirm:form.confirm===true})
+        const reply=await windows({kind:'quota',version:config.version,endpoint:target,confirm:form.confirm===true,...(resetAt?{resetAt}:{})})
         if(reply.code)fail(Object.hasOwn(errors,reply.code)?reply.code:'unavailable')
         if(reply.error)fail('unavailable')
         payload=reply.data
@@ -339,7 +344,7 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         const key=config.readKey?config.readKey():config.key
         if(!key)fail('unconfigured')
         if((await connection())?.version!==config.version)fail('changed')
-        payload=await requestJSON(send,target,key)
+        payload=await requestJSON(send,target,key,resetAt)
         if(Array.isArray(payload?.accounts)&&payload.accounts.some(a=>[a?.name,a?.email].some(v=>typeof v==='string'&&v.includes(key))))fail('unsupported')
       }
       if((await connection())?.version!==config.version)fail('changed')

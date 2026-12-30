@@ -37,13 +37,28 @@
     "rules": "rules.md",
     "snapshots": "source/snapshots/index.json"
   },
-  "version": "1.2.9",
+  "version": "1.2.12",
   "provenance": {
     "layout": "human",
     "tokens": "official",
     "snapshots": "measured"
   },
   "changelog": [
+    {
+      "date": "2026-12-29",
+      "version": "1.2.12",
+      "summary": "用量摘要显示最近重置倒计时，详情按重置时间和用量节奏分组。增加每周用量展开的双语深浅色截图。"
+    },
+    {
+      "date": "2026-12-29",
+      "version": "1.2.11",
+      "summary": "全局预告生效时以预告截止时间为标尺终点，竖线与耗尽标记同步换算。更新常规、到期与提前耗尽的双语深浅色用量截图。"
+    },
+    {
+      "date": "2026-12-29",
+      "version": "1.2.10",
+      "summary": "按较早的全局预告预测用量，标明预测时间。更新常规、到期和提前耗尽场景的中英文深浅色截图。"
+    },
     {
       "date": "2026-12-29",
       "version": "1.2.9",
