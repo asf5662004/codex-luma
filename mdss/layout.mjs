@@ -6,7 +6,7 @@ export async function checkLayout(root,scene){
   for(const mode of ['zh-CN','en','expanded']){
     if(mode==='expanded'){
       root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
-      if(!q('.q-outlook').textContent.includes('按周期均速，预计提前 9 小时 22 分钟 耗尽'))throw Error('切回中文后预测错误')
+      if(!q('.q-outlook').textContent.includes(scene.adaptive?'按综合速度，重置时预计剩余 61.4%':'按周期均速，预计提前 9 小时 22 分钟 耗尽'))throw Error('切回中文后预测错误')
       // Expand the resources before rendering so live messages and rerenders are stressed too.
       for(const dictionary of [lumaStrings,englishTabs])for(const [key,value] of Object.entries(dictionary)){
         dictionary[key]=value.replace(/\{[^}]+\}|[a-z]+/gi,w=>w.startsWith('{')?w:w+w.slice(0,Math.round(w.length*.4)))
@@ -47,6 +47,7 @@ export async function checkLayout(root,scene){
         }
         if(calendar){
           q('.q-details').open=false
+          if(scene.adaptive)q(".q-history").open=false
           const geometry=()=>[q('.q-window').offsetHeight,q('#rc-calendar').getBoundingClientRect().top].join('/')
           const before=geometry()
           if(visible(q('.q-events')))fail('近期预警在收起时占用空间')
@@ -60,18 +61,19 @@ export async function checkLayout(root,scene){
           q('#rc-grid i.rc-expiry').closest('button').click();await Promise.resolve()
           if(!visible(q('#rc-selection .rc-expiry'))||!visible(q('#rc-selection .rc-sub')))fail('订阅到期与同日重置未并列展示')
           q('.q-details').open=true
+          if(scene.adaptive)q('.q-history').open=true
           const body=q('#reset-calendar'),switcher=q('.q-sources'),top=switcher.getBoundingClientRect().top
           body.scrollTop=body.scrollHeight
           if(switcher.getBoundingClientRect().top!==top||switcher.getBoundingClientRect().bottom>body.getBoundingClientRect().top+1)fail('来源切换栏被滚动或遮挡')
           body.scrollTop=0
         }
-        if(mode==='expanded'&&calendar&&q('.q-outlook').textContent.includes('before reset'))fail('未加长预测文案')
+        if(mode==='expanded'&&calendar&&q('.q-outlook').textContent.includes(scene.adaptive?'left at reset':'before reset'))fail('未加长预测文案')
         if(drawer.offsetWidth!==width)fail('width '+width)
         if(mode==='en'){
           const text=drawer.innerText.replace('界面语言 / Language','').replaceAll('简体中文','')
           const leak=text.match(/.{0,12}[一-鿿].{0,18}/)
           if(leak)fail('漏译 '+leak[0])
-          if(calendar&&!q('.q-outlook').textContent.includes('9h 22m before reset'))fail(q('.q-outlook').textContent)
+          if(calendar&&!q('.q-outlook').textContent.includes(scene.adaptive?'61.4% left at reset':'9h 22m before reset'))fail(q('.q-outlook').textContent)
         }
         for(const el of drawer.querySelectorAll('.q-sources,.usage-head,#reset-calendar,header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
           if(!visible(el)||!el.clientWidth)continue

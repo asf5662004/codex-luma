@@ -40,7 +40,7 @@ export async function ensureVisual(connection){
 const pendingQuota=new WeakMap()
 export async function sendQuota(connection,form){
   const {id,kind,source,endpoint='',identity='',confirm}=form||{}
-  if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['state','load'].includes(kind)||!['official','proxy'].includes(source)||
+  if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['state','load','history','clear','resume'].includes(kind)||!['official','proxy'].includes(source)||
      typeof endpoint!=='string'||endpoint.length>2048||typeof identity!=='string'||identity.length>64)return
   const binding=connection.onBinding
   let reply={code:'unavailable',error:'本地助手繁忙，请稍后重试。'}
@@ -49,7 +49,7 @@ export async function sendQuota(connection,form){
     pendingQuota.set(connection,count+1)
     try{
       const {quotaRequest}=await import('./quota-service.mjs')
-      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true,resetAt:form.resetAt})
+      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true,resetAt:form.resetAt,token:form.token,plan:form.plan})
     }catch{}finally{pendingQuota.set(connection,pendingQuota.get(connection)-1)}
   }
   if(!connection.closed&&binding===connection.onBinding)await connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('reset-calendar')?.receiveQuota?.(${JSON.stringify(id)},${JSON.stringify(reply)});return 'ok'})()`).catch(()=>{})

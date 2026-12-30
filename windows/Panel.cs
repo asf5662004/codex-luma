@@ -71,10 +71,21 @@ internal static class Panel
                !info.TryGetProperty("status",out var status)||status.GetString()!="ok")return new {code="unsupported"};
             if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
             client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",saved.Key);
-            if(request.TryGetProperty("resetAt",out var stamp)&&stamp.TryGetInt64(out var resetAt)&&
+            var resource=Field("resource");
+            if(resource!=""){
+                var account=Field("account");
+                if(resource is not ("history" or "resets")||!System.Text.RegularExpressions.Regex.IsMatch(account,@"\A[a-zA-Z0-9_-]{1,96}\z")||
+                   !request.TryGetProperty("since",out var sinceValue)||!sinceValue.TryGetInt64(out var since)||since<=0)return new {code="invalid"};
+                target=new Uri(target.GetLeftPart(UriPartial.Path)+"/"+resource+"?accountId="+Uri.EscapeDataString(account)+"&since="+since+"&limit=5000");
+            }
+            if(resource==""&&request.TryGetProperty("resetAt",out var stamp)&&stamp.TryGetInt64(out var resetAt)&&
                DateTimeOffset.UtcNow.ToUnixTimeSeconds()-resetAt is >=0 and <=300)
                 client.DefaultRequestHeaders.Add("X-Luma-Reset-At",resetAt.ToString(System.Globalization.CultureInfo.InvariantCulture));
             using var resp=await client.GetAsync(target);
+            if((int)resp.StatusCode==429&&resp.Headers.RetryAfter is {} wait){
+                var delay=wait.Delta??(wait.Date-DateTimeOffset.UtcNow);
+                if(delay.HasValue)return new {code="limited",retry=delay.Value.TotalMilliseconds};
+            }
             if(!resp.IsSuccessStatusCode)return new {code=(int)resp.StatusCode switch {401 or 403=>"auth",429=>"limited",404=>"unsupported",_=>"unavailable"}};
             using var body=JsonDocument.Parse(await resp.Content.ReadAsByteArrayAsync());
             if(body.RootElement.TryGetProperty("accounts",out var accounts)&&accounts.ValueKind==JsonValueKind.Array){

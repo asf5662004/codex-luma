@@ -32,10 +32,11 @@ export async function showPanel(scene,defaults,css,mount){
     Object.assign(planned,{at:now+2*3600000,end:now+26*3600000})
     Object.assign(weekly,{usedPercent:17,remainingPercent:83,resetAt:new Date(now+162.54*3600000).toISOString(),forecast:{status:'normal',cycleHourlyPercent:3.12,recentHourlyPercent:3.21}})
   }
+  if(scene.adaptive)weekly.stats={start:now-2*3600000,base:0,days:14,average:12,remote:true,truncated:true,r1:2,r3:null}
   const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
     resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
-  const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{updatedAt:new Date(now).toISOString(),
-    accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.details?[weekly]:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
+  const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{historyToken:scene.layout?'fixture':null,updatedAt:new Date(now).toISOString(),
+    accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,coverage:scene.adaptive ? .85 : null,resets:1,amount:10,type:'weekly',used:weekly.usedPercent}],windows:scene.details?[weekly]:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
   if(scene.page==='optimizer'){

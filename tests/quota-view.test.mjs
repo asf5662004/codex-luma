@@ -1,3 +1,4 @@
+import {quotaForecast} from '../theme/quota-forecast.mjs'
 import {languageScript} from '../locales/catalog.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,6 +16,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
   writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><body><div id="dock"></div><output></output><script>
     ${read('panel-help.js')}
     ${languageScript()}
+    ${quotaForecast.toString()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const root=document.querySelector('#dock').attachShadow({mode:'open'})
@@ -49,6 +51,14 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
       check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details .fold-title').offsetHeight+1,'预测说明默认隐藏')
       check($('.q-reset').title.includes('01/03 08:05')&&$('.q-reset').textContent==='距订阅重置 6 天 9 小时 33 分钟','跨年重置时间')
+      const early={...weekly,usedPercent:5,remainingPercent:95,resetAt:at(168-194/60),stats:{start:now-194*60000,base:0,days:0,average:null}}
+      account.windows[0]=early;refresh()
+      check($('.q-outlook').textContent.includes('观察中')&&ring.text.includes('13.84%')&&!$('.q-depletion'),'冷启动仅展示预算')
+      Object.assign(early.stats,{days:14,average:12,remote:true,truncated:true});refresh()
+      check($('.q-outlook').textContent.includes('7 小时 39 分钟')&&ring.risk==='fast'&&$('.q-track .q-depletion')&&$('.q-pace').textContent.includes('14.51%'),'综合预测与侧栏、详情和标记一致')
+      Object.assign(early,{usedPercent:96,remainingPercent:4});early.stats.r1=8;refresh()
+      check($('.q-details').textContent.includes('30 分钟')&&ring.risk==='insufficient','紧急风险提示')
+      account.windows[0]=weekly;refresh()
       weekly.updatedAt=at(-.3);data.stale=true;refresh()
       check($('#quota-time').textContent==='22:14 采样'&&$('#quota-status').textContent.includes('缓存已过期')&&!$('.q-outlook'),'汇总更新不能掩盖18分钟前的旧样本')
       weekly.updatedAt=at(-.01);data.stale=false;refresh()
@@ -232,6 +242,7 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
   writeFileSync(file,`<!DOCTYPE html><meta charset="utf-8"><article style="height:130px;overflow:auto"></article><output></output><script>
     ${read('panel-help.js')}
     ${languageScript()}
+    ${quotaForecast.toString()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const page=document.querySelector('article'),$=s=>page.querySelector(s),controller=new AbortController()
