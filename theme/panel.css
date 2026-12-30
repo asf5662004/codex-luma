@@ -59,6 +59,8 @@ small{font-size:11px;line-height:16px;color:var(--muted)}
 #close:hover,#key-field button:enabled:hover{background:var(--subtle)}
 #upgrade{align-self:flex-start;margin:0 20px 8px}
 #upgrade-status:not(:empty){margin:0 20px 8px;overflow:auto;max-height:12vh;overflow-wrap:anywhere}
+#upgrade-status a{display:inline-flex;align-items:center;gap:4px;margin-inline-start:8px;white-space:nowrap;vertical-align:middle}
+#upgrade-status a::before{content:"";width:14px;height:14px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5'%3E%3Ccircle cx='8' cy='8' r='6.5'/%3E%3Cpath d='M8 7v4M8 4.5v1'/%3E%3C/svg%3E") center/contain no-repeat}
 nav{gap:0;margin:0 20px;background:var(--subtle);border-radius:10px;padding:4px;overflow:auto;flex:none;scrollbar-width:none}
 nav button{flex:1;min-width:max-content;white-space:nowrap;padding:0 5px;min-height:28px;border:none;background:none;color:var(--muted);border-radius:7px}
 nav [data-tab="account"]{flex:1.35}
