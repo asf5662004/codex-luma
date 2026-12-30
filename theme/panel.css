@@ -196,13 +196,13 @@ a{color:var(--accent)}
 #rc-grid button:enabled{font-weight:500}
 #rc-grid button[aria-current]{border-color:var(--accent)}
 #rc-grid button:is([aria-pressed=true],:enabled:hover){background:var(--selected);box-shadow:inset 0 0 0 1px currentColor}
-#rc-grid small{position:absolute;inset:auto 0 1px;display:flex;justify-content:center;gap:2px}
-#rc-grid i,.rc-legend span::before{content:"";display:inline-block;width:4px;height:4px;border-radius:50%;background:currentColor}
+#rc-grid small{position:absolute;inset:auto 0 0;display:flex;justify-content:center;gap:3px}
+#rc-grid i,.rc-legend span::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor}
 .rc-legend{display:flex;gap:2px 12px;flex-wrap:wrap}
-.rc-legend span::before{width:6px;height:6px;margin:0 5px 2px 0}
+.rc-legend span::before{width:7px;height:7px;margin:0 5px 1px 0}
 #reset-calendar .rc-bank{color:var(--muted)}
-#reset-calendar .rc-done{color:var(--success)}
-#reset-calendar .rc-plan{color:var(--accent)}
+#reset-calendar .rc-done{color:light-dark(#007442,#61e69d)}
+#reset-calendar .rc-plan{color:light-dark(#1555d4,#80b5ff)}
 #reset-calendar .rc-wait{color:var(--warning)}
 .rc-history{margin-top:12px;border-top:1px solid var(--line)}
 .rc-history>.fold-title span:last-child{color:var(--muted)}
@@ -264,7 +264,7 @@ a{color:var(--accent)}
 .q-verdict::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin:0 5px 2px 0}
 #rc-calendar{margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
 #rc-calendar label:not([hidden])+.rc-month{margin-top:10px}
-#reset-calendar .rc-sub{color:light-dark(#6841b1,#c5adff)}
+#reset-calendar .rc-sub{color:light-dark(#b41465,#ff91c5)}
 .rc-sub-event{padding:8px 0}
 @container(max-width:377px){nav button{padding-inline:2px}.rc-history>div button{padding-inline:5px}}
 .help-heading,#writing .title:has(.panel-info),.help-switch{display:flex;align-items:center;justify-content:flex-start;gap:2px}
@@ -378,11 +378,8 @@ footer #reset{color:var(--danger)}
 .rc-month>div button{border:0;color:var(--muted);padding:0 4px}
 .rc-month button strong{font-weight:500;font-size:13px}
 .rc-legend{justify-content:center;margin:9px 0}
-#rc-grid button[aria-pressed=true]{background:var(--ink);color:var(--surface);box-shadow:none}
-#reset-calendar #rc-grid .rc-done[aria-pressed=true]{background:var(--success);color:var(--surface)}
-#reset-calendar #rc-grid .rc-plan[aria-pressed=true]{background:var(--accent);color:var(--surface)}
-#reset-calendar #rc-grid .rc-sub[aria-pressed=true]{background:light-dark(#6841b1,#c5adff);color:var(--surface)}
-#rc-grid [aria-pressed=true] small i:only-child{color:var(--surface)}
+#rc-grid button[aria-pressed=true]{background:color-mix(in srgb,currentColor 10%,var(--surface));border-color:currentColor;box-shadow:none}
+#rc-grid button[aria-pressed=true] small{bottom:1px}
 .rc-day{background:color-mix(in srgb,currentColor 9%,var(--surface));border-radius:11px;padding:10px 12px;margin-top:8px}
 .rc-day b:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin:0 6px 2px 0}
 .rc-day>.rc-row+div{font-size:12px;color:var(--muted);margin:3px 0 0 13px}

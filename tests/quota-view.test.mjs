@@ -147,6 +147,16 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       refreshed.resets.push({...recovery,accountId:'other',reason:'cycle'});refresh()
       check(day().querySelector('.rc-sub'),'另一个账号独立重置')
       $('#rc-account').value='acct';$('#rc-account').onchange();check(!day().querySelector('.rc-sub'),'按账号独立归并')
+      refreshed.resets=[{...recovery,reason:'cycle'}];refresh()
+      page.connect(id=>page.receive(id,{history:[],plans:[{id:'next',pending:true,posted:now,at:now+60000}]}))
+      $('#rc-refresh').click()
+      for(const light of [true,false]){
+        root.host.toggleAttribute('data-light',light)
+        const colors=()=>[...day().querySelectorAll('small i')].map(dot=>getComputedStyle(dot).backgroundColor)
+        const before=colors();check(new Set(before).size===3,'三类标记具有独立配色')
+        day().click();check(colors().every((color,i)=>color===before[i]&&color!==getComputedStyle(day()).backgroundColor),'选中日保留三色标记')
+        day().click()
+      }
       controller.abort();document.querySelector('output').textContent='pass'
     }catch(e){document.querySelector('output').textContent=e.message}
   </script>`)

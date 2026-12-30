@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {createHash,randomUUID} from 'node:crypto'
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createQuotaService} from '../theme/quota-service.mjs'
@@ -89,6 +90,32 @@ test('共享账号池仅用同账号有效周期佐证回升，跨周期保留�
   w.stale=true;assert.equal((await read())[0].cycleStart,undefined);w.stale=false
   assert.deepEqual((await read()).map(x=>[x.reason,x.cycleStart]),[['recovery',start],['cycle',undefined],['unknown',undefined],['recovery',undefined]])
   w.resetAt=iso(start+2*week);assert.equal((await read())[0].cycleStart,start)
+})
+
+test('同一额度服务跨配置保留周期证据，旧记录仅迁移匹配的账号、周期和时间',async t=>{
+  const root=temporary(t),start=Date.parse('2026-12-28T08:25:03+08:00'),week=604800000
+  const at='2026-12-28T00:27:00.000Z',iso=n=>new Date(n).toISOString()
+  const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  const route=randomUUID(),target='https://proxy.test/luma/v1/quota'
+  mkdirSync(join(root,'luma-routes',route),{recursive:true});mkdirSync(join(root,'luma-quota'))
+  const old=hash(['proxy',hash([route,null]),config.url])
+  const file=join(root,'luma-quota',hash(['cycle-starts',[old,target]])+'.json')
+  writeFileSync(file,JSON.stringify({[hash(['anon1','weekly',at])]:start}))
+  let version='new',url=config.url
+  const w={type:'weekly',durationSeconds:604800,resetAt:iso(start+week+86400000)}
+  const r={accountId:'anon1',type:'weekly',at,reason:'recovery'}
+  const payload={...sample,updatedAt:iso(start+86400000),pool:{total:2},accounts:['anon1','anon2'].map(id=>({id,windows:[w]})),
+    resets:[r,{...r,accountId:'anon2'},{...r,type:'monthly'},{...r,at:iso(start+300000)},{...r,at:iso(start+86400000)}]}
+  const request=createQuotaService({root,proxy:async()=>({...config,url,version}),send:async u=>json(u.endsWith('/health')?health:payload)})
+  const starts=async service=>(await service(load)).data.resets.map(x=>x.cycleStart)
+  const expected=[start,undefined,undefined,undefined,start+86400000]
+  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
+  url=config.url;assert.deepEqual(await starts(request),expected)
+  rmSync(file);version='next';w.resetAt=iso(start+week*2)
+  assert.deepEqual(await starts(request),expected)
+  const windows=createQuotaService({root,windows:async form=>form.kind==='state'?{state:{...config,version:'windows'}}:{data:payload}})
+  assert.deepEqual(await starts(windows),expected)
+  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
 })
 
 test('订阅提前重置后由新样本重新计算预测，正常到期仍为独立周期',async t=>{

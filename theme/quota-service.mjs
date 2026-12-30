@@ -1,7 +1,7 @@
 // Local, read-only account limits. Credentials never cross the renderer bridge.
 import {execFile,spawn} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
+import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -104,8 +104,26 @@ function withUsageHistory(data,root,scope,now){
   }
   return data
 }
-function withCycleStarts(data,root,scope){
+// Older proxy caches included the connection revision. Recreate only filenames
+// for this quota endpoint, without reading route credentials or unrelated caches.
+function legacyCycleStarts(root,[identity,target],base){
+  const identities=new Set([identity])
+  try{
+    for(const id of readdirSync(join(root,'luma-routes'))){
+      if(!/^[a-f0-9-]{36}$/.test(id))continue
+      for(const mode of [null,'proxy','chatgpt'])identities.add(hash(['proxy',hash([id,mode]),base]))
+    }
+  }catch{/* Windows and unmanaged connections may have no route directory. */}
+  const starts={}
+  for(const id of identities){
+    const file=hash(['cycle-starts',[id,target]])+'.json'
+    Object.assign(starts,readLocal(root,file))
+  }
+  return starts
+}
+function withCycleStarts(data,root,scope,legacy){
   const file=hash(['cycle-starts',scope])+'.json',known=readLocal(root,file)||{},starts={}
+  let previous
   for(const r of data.resets){
     if(r.reason!=='recovery')continue
     const key=hash([r.accountId,r.type,r.at]),account=data.accounts.find(a=>a.id===r.accountId)
@@ -113,6 +131,10 @@ function withCycleStarts(data,root,scope){
     const start=Date.parse(w?.resetAt)-w?.durationSeconds*1000
     if(Number.isFinite(known[key]))starts[key]=known[key]
     else if(!account?.stale&&!w?.stale&&Math.abs(start-Date.parse(r.at))<=3600000)starts[key]=start
+    else if(legacy){
+      previous??=legacy()
+      if(Number.isFinite(previous[key])&&Math.abs(previous[key]-Date.parse(r.at))<=3600000)starts[key]=previous[key]
+    }
     if(starts[key])r.cycleStart=starts[key]
   }
   if(Object.keys(starts).some(key=>starts[key]!==known[key])){
@@ -308,7 +330,8 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
           account.name=connectionName+' · '+account.name.replace(/^账号\s*/,'')
         }
       }
-      return {identity,data:withUsageHistory(withCycleStarts(data,root,scope),root,scope,clock())}
+      withCycleStarts(data,root,['proxy',target],()=>legacyCycleStarts(root,scope,base.href))
+      return {identity,data:withUsageHistory(data,root,scope,clock())}
     }catch(error){
       const code=error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
       return {identity,code,error:errors[code]||errors.unavailable}

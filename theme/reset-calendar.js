@@ -144,21 +144,17 @@ function mountResetCalendar(page,signal){
     }
     return [...history,...events]
   }
+  const eventDay=r=>r.at&&dateKey(r.pending&&r.end||r.at)
   function drawGrid(){
     const y=month.getFullYear(),m=month.getMonth(),grid=$('#rc-grid')
     $('.rc-month button strong').textContent=`${y} 年 ${m+1} 月`
     grid.replaceChildren(...Array.from('一二三四五六日',s=>node('span',s)))
     const dates=new Map()
     for(const r of [...(data?.plans||[]),...calendarEvents()]){
-      if(!r.at)continue
-      const cursor=new Date(Math.max(r.at,month.getTime()))
-      cursor.setHours(0,0,0,0)
-      while(cursor.getFullYear()===y&&cursor.getMonth()===m&&cursor<=(r.end||r.at)){
-        const key=dateKey(cursor)
-        if(!dates.has(key))dates.set(key,[])
-        dates.get(key).push(r)
-        cursor.setDate(cursor.getDate()+1)
-      }
+      const key=eventDay(r)
+      if(!key)continue
+      if(!dates.has(key))dates.set(key,[])
+      dates.get(key).push(r)
     }
     const labels={sub:'订阅',done:'全局重置',plan:'预告',wait:'待确认',bank:'备用'}
     const types=new Set()
@@ -196,7 +192,7 @@ function mountResetCalendar(page,signal){
     const target=$('#rc-selection')
     target.replaceChildren()
     if(!selected)return
-    const events=[...calendarEvents(),...(data?.plans||[])].filter(r=>r.at&&dateKey(r.at)<=selected&&dateKey(r.end||r.at)>=selected)
+    const events=[...calendarEvents(),...(data?.plans||[])].filter(r=>eventDay(r)===selected)
     for(const r of events.sort((a,b)=>a.at-b.at)){
       const kind=r.subscription?'sub':r.banked?'bank':r.pending?'plan':'done'
       const card=node('div',null,'rc-day rc-'+kind),head=node('div',null,'rc-row')
@@ -222,7 +218,7 @@ function mountResetCalendar(page,signal){
     $('#rc-clear').textContent=selected+'  × 清除日期'
     const events=calendarEvents()
     const rows=[...events,...(selected?data?.plans||[]:[])].filter(r=>
-      (!selected||dateKey(r.at)===selected||(r.end&&dateKey(r.at)<=selected&&dateKey(r.end)>=selected))&&
+      (!selected||eventDay(r)===selected)&&
       (filter==='all'||filter==='subscription'&&r.recoveries?.length||filter===(r.subscription?'subscription':r.banked?'banked':'reset')))
     rows.sort((a,b)=>a.future&&b.future?a.at-b.at:b.at-a.at)
     const kind=filter==='all'?'':$('[data-kind][aria-pressed=true]').textContent
