@@ -17,9 +17,9 @@ async function* files(dir,depth=0){
 }
 // Work in bytes so a partially written line or CRLF never shifts the next offset.
 async function scan(path,thread,info,old,record,signal,clock){
-  if(old?.retry||old?.ino!==info.ino||old.size>info.size||old.size===info.size&&old.modified!==info.mtimeMs)old=null
+  if(old?.rateVersion!==2||old.retry||old?.ino!==info.ino||old.size>info.size||old.size===info.size&&old.modified!==info.mtimeMs)old=null
   if(old?.size===info.size)return old
-  const result={ino:info.ino,size:info.size,modified:info.mtimeMs,offset:old?.offset||0,desktop:old?.desktop,provider:old?.provider||'',rows:[...old?.rows||[]]}
+  const result={rateVersion:2,ino:info.ino,size:info.size,modified:info.mtimeMs,offset:old?.offset||0,desktop:old?.desktop,provider:old?.provider||'',rows:[...old?.rows||[]]}
   result.profiles=structuredClone(old?.profiles||{})
   const state={clock,rows:new Map(),profiles:result.profiles,previous:old?.previous},contexts=new Map()
   let tail=[],offset=result.offset

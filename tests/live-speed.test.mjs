@@ -100,6 +100,11 @@ test('切换会话后相同统计不再触发页面刷新，更新和关闭仍�
   api.receive('a',[{id:'1',output:13127,input:1,reason:912,calls:29,first:6194,ms:500694,decodeTokens:13097,decodeMs:267825.919,approximate:true,reconstructed:true}])
   assert.match(label.textContent,/速度 ≈ 48.9 tok\/s.*整轮输出 13,127 tok/)
   assert.match(label.dataset.detail,/按事件时间重建耗时.*\n.*13,097 tok/)
+  const body={id:'1',output:1000,input:5,reason:1,calls:3,bodyRate:true,answers:[{tokens:300,ms:3000}]}
+  api.receive('a',[{...body,partial:{calls:2,tokens:500,ms:4000}}])
+  assert.match(label.textContent,/速度 ≈ 125.0 tok\/s/);assert.match(label.dataset.detail,/有效调用 2\/3，输出 Token 覆盖率 50.0%/)
+  api.receive('a',[body]);assert.match(label.textContent,/正文 100.0 tok\/s/);assert.match(label.dataset.detail,/仅最终正文/);assert.match(label.dataset.detail,/0\/3.*正文单独计算/)
+  assert.doesNotMatch(label.dataset.detail,/输出含推理/)
   opt.enabled=false;render()
   assert.equal(label,null)
 })

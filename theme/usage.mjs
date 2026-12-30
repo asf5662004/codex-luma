@@ -109,34 +109,43 @@ function decodeTiming(state,t,row,answer){
   const normal=samples.filter(s=>!s.compaction)
   if(!normal.length||new Set(normal.map(s=>s.model).filter(Boolean)).size>1)return
   const single=samples.length===1
-  if(normal.some(s=>s.ms!=null&&(!count(s.ms)||!s.ms)||s.first!=null&&!count(s.first)))return
   const missing=normal.some(s=>s.ms==null)
-  const times=missing&&state.clock?.(t,samples)
-  if(missing&&!times){
-    if(state.clock&&t.start&&samples.some(s=>s.items?.length)&&row.at<=Date.now()&&row.at+10000>Date.now()){
-      row.retry=true
-      return
-    }
-    if(!single||t.tool||samples[0].toolOnly||samples[0].items?.some(item=>item.type.endsWith('_call'))||!count(row.first)||!(row.ms>row.first))return
+  const times=missing?state.clock?.(t,samples):null
+  const incomplete=samples.some((s,i)=>!s.compaction&&s.ms==null&&!times?.[i])
+  if(incomplete&&state.clock&&t.start&&samples.some(s=>s.items?.length)&&row.at<=Date.now()&&row.at+10000>Date.now()){
+    row.retry=true
   }
-  const timed=samples.flatMap((s,i)=>s.compaction?[]:[{output:s.output,ms:s.ms??(times?times[i][0]/1000:row.ms-row.first),
-    first:s.first??(i===0?row.first:null)??times?.[i]?.[1]??0,
-    toolOnly:s.toolOnly||!!s.items?.length&&s.items.every(item=>item.type.endsWith('_call'))}])
-  if(timed.some(s=>!Number.isFinite(s.ms)||s.ms<=0)||timed.reduce((n,s)=>n+s.ms,0)>row.ms)return
+  const estimate=single&&!row.retry&&!t.tool&&!normal[0].toolOnly&&!normal[0].items?.some(item=>item.type.endsWith('_call'))&&
+    count(row.first)&&row.ms>row.first?row.ms-row.first:null
+  const timed=[]
+  for(const [i,s] of samples.entries()){
+    if(s.compaction||s.ms!=null&&(!count(s.ms)||!s.ms)||s.first!=null&&!count(s.first))continue
+    const time=times?.[i],ms=s.ms??(time?time[0]/1000:estimate)
+    if(!Number.isFinite(ms)||ms<=0)continue
+    timed.push({output:s.output,ms,first:s.first??(i===0?row.first:null)??time?.[1]??0,
+      toolOnly:s.toolOnly||!!s.items?.length&&s.items.every(item=>item.type.endsWith('_call'))})
+  }
+  if(!timed.length||timed.reduce((n,s)=>n+s.ms,0)>row.ms)return
   const profile=JSON.stringify([normal[0].model||t.model,t.effort,t.tier])
   state.profiles??={}
   const history=state.profiles[profile]??=[]
-  let us=0,tokens=0
+  let us=0,tokens=0,calls=0
   for(const s of timed){
     if(!reliableRate(s,history))continue
-    if(s.ms>=1000)history.push(s.output*1000/s.ms)
-    us+=Math.round(s.ms*1000);tokens+=s.output
+    if(!row.retry&&s.ms>=1000)history.push(s.output*1000/s.ms)
+    us+=Math.round(s.ms*1000);tokens+=s.output;calls++
   }
-  if(!us){row.filtered=true;return}
+  if(!us){if(!row.retry)row.filtered=true;return}
+  // Keep partial observations out of the model comparison and trend inputs.
+  if(calls<normal.length){
+    row.partial={tokens,ms:us/1000,calls}
+    return
+  }
   row.decodeMs=us/1000
   row.decodeTokens=tokens
+  row.decodeCalls=calls
   row.approximate=missing
-  if(times)row.reconstructed=true
+  if(times?.some(Boolean))row.reconstructed=true
 }
 export function record(state,event){
   const b=event.payload
@@ -227,7 +236,12 @@ export function record(state,event){
     const tokens=exact??estimateTokens(answer.text)
     if(tokens>0)row.answers=[{item:answer.item,tokens,ms:answer.ms,...(exact===null?{estimated:true}:{})}]
   }
-  if(!b.error&&!['failed','interrupted','cancelled','canceled'].includes(b.status))decodeTiming(state,t,row,answer)
+  if(!b.error&&!['failed','interrupted','cancelled','canceled'].includes(b.status)){
+    const body=row.answers?.[0]
+    if(body&&answer.phase!=='commentary'&&(!row.ms||body.ms<=row.ms)&&
+      (body.estimated||row.output==null||body.tokens<=row.output)&&reliableRate({output:body.tokens,ms:body.ms,first:0},[]))row.bodyRate=true
+    decodeTiming(state,t,row,answer)
+  }
   if(row.retry&&state.pending){
     delete t.messages
     state.pending.set(t.id,t)
@@ -249,6 +263,7 @@ export async function lookup(id,turns){
   for(const [id,t] of state.pending){
     const row=state.rows.get(id)
     delete row.retry
+    delete row.partial
     decodeTiming(state,t,row)
     if(!row.retry)state.pending.delete(id)
   }

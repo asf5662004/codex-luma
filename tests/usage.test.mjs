@@ -63,7 +63,7 @@ test('单次调用含推理，按总耗时减首字等待估算，重复记录�
   emit('task_complete',{duration_ms:113976,time_to_first_token_ms:10105})
   const r=rows.get('test');assert.equal(r.output,5048);assert.equal(r.calls,1);assert.equal(r.decodeMs,103871);assert.equal(r.approximate,true)
 })
-test('多次调用逐次计时，缺少任一时长或用量冲突则不计算速度',()=>{
+test('逐次计时缺失只影响当前调用，用量冲突不推算',()=>{
   for(const mode of ['ok','missing','conflict','retry']){
     const {emit,rows,state}=fixture()
     response(state,'a',200,4000);response(state,'b',300,mode==='missing'?undefined:2000)
@@ -71,6 +71,7 @@ test('多次调用逐次计时，缺少任一时长或用量冲突则不计算�
     if(mode==='retry')emit('token_count',{info:{last_token_usage:{input_tokens:50,output_tokens:300,reasoning_output_tokens:2}}})
     emit('task_complete',{duration_ms:90000,time_to_first_token_ms:5000})
     const r=rows.get('test');assert.equal(r.decodeMs,mode==='ok'?6000:undefined);assert.equal(r.first,5000);assert.equal(r.ms,90000)
+    assert.deepEqual(r.partial,mode==='missing'?{tokens:200,ms:4000,calls:1}:undefined)
     if(mode==='ok'){assert.equal(r.output,500);assert.equal(r.approximate,false)}
   }
 })
@@ -105,4 +106,20 @@ test('快速统计在读取进行中合并通知，不触发面板和语音，�
     for(const code of calls){assert.match(code,/request\(true\)/);assert.doesNotMatch(code,/voiceHistory|luma.performance/)}
   }finally{stop()}
   await stop.refresh();assert.equal(calls.length,2)
+})
+
+test('缺少中间调用时只加权首尾调用，正文不能覆盖有效统计',()=>{
+  const {emit,state,rows}=fixture()
+  response(state,'a',100,2000);response(state,'b',600);response(state,'c',400,3000)
+  emit('item_completed',{item:{id:'text',phase:'final_answer',type:'AgentMessage'},started_at_ms:1000,completed_at_ms:2000,content_token_count:80})
+  emit('task_complete',{duration_ms:18000})
+  const r=rows.get('test');assert.equal(r.output,1100);assert.deepEqual(r.partial,{calls:2,tokens:500,ms:5000})
+  assert.equal(r.decodeMs,undefined)
+})
+test('正文回退仅使用成功回复，排除进度消息、异常速率和失败轮次',()=>{
+  for(const [phase,status,tokens,expected] of [['final_answer','completed',100,true],['commentary','completed',100,false],['final_answer','failed',100,false],['final_answer','completed',1000,false]]){
+    const {emit,rows}=fixture()
+    emit('item_completed',{item:{id:'m',type:'AgentMessage',phase},started_at_ms:1000,completed_at_ms:1800,content_token_count:tokens})
+    emit('task_complete',{status,duration_ms:5000});assert.equal(!!rows.get('test').bodyRate,expected)
+  }
 })

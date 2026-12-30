@@ -72,15 +72,29 @@ function attachMetrics(opt,signal){
   }
   function footer(row,m){
     const label=[],more=[]
-    const tokens=m.decodeTokens??m.output
-    const speed=m.decodeMs>0&&tokens>0?(m.approximate?'≈ ':'')+(tokens*1000/m.decodeMs).toFixed(1)+' tok/s':'—'
-    const rate=formatMessage('perf.footer',{speed})
+    const partial=m.partial,body=!m.decodeMs&&!partial&&m.bodyRate&&m.answers?.[0]
+    const tokens=body?.tokens??partial?.tokens??m.decodeTokens??m.output
+    const ms=body?.ms??partial?.ms??m.decodeMs
+    const approximate=body?body.estimated:partial||m.approximate
+    const speed=ms>0&&tokens>0?(approximate?'≈ ':'')+(tokens*1000/ms).toFixed(1)+' tok/s':'—'
+    const rate=formatMessage(body?'perf.bodyRate':'perf.footer',{speed})
     if(opt.statSpeed)label.push(rate)
     more.push(rate)
-    if(m.decodeMs)more.push(formatMessage('perf.timing',{time:(m.approximate?'≈ ':'')+(m.decodeMs/1000).toFixed(3)}))
-    else more.push(formatMessage(m.filtered?'perf.filtered':'perf.missing'))
-    if(m.approximate)more.push(formatMessage(m.reconstructed?'perf.reconstructed':'perf.estimated'))
-    if(tokens<m.output)more.push(formatMessage('perf.included',{tokens:format(tokens)}))
+    if(body){
+      more.push(formatMessage('perf.bodyOnly',{tokens:format(tokens),time:(ms/1000).toFixed(3)}))
+      if(m.calls&&m.output)more.push(formatMessage('perf.bodyCoverage',{total:m.calls}))
+      if(body.estimated)more.push(formatMessage('perf.bodyEstimate'))
+    }else if(ms){
+      more.push(formatMessage(partial?'perf.partialRate':'perf.fullRate'))
+      more.push(formatMessage('perf.timing',{time:(m.approximate?'≈ ':'')+(ms/1000).toFixed(3)}))
+      if(m.approximate)more.push(formatMessage(m.reconstructed?'perf.reconstructed':'perf.estimated'))
+      if(tokens<m.output)more.push(formatMessage('perf.included',{tokens:format(tokens)}))
+    }else more.push(formatMessage(m.filtered?'perf.filtered':'perf.missing'))
+    if(!body&&ms&&m.calls&&m.output){
+      const valid=partial?.calls??m.decodeCalls??m.calls
+      const coverage=100*tokens/m.output
+      more.push(formatMessage('perf.coverage',{valid,total:m.calls,percent:coverage.toFixed(1)}))
+    }
     if(m.first!=null){
       if(opt.statFirst)label.push('首字 '+time(m.first))
       more.push('首字时间　'+time(m.first))
@@ -192,7 +206,7 @@ function attachLiveSpeed(opt,signal){
   badge.className='cp-live-speed'
   badge.dataset.markdownCopy='exclude'
   if(typeof watchLanguage==='function')watchLanguage(badge,signal)
-  badge.title='按最近 3 秒新增的可见正文估算，完成后以正文统计为准'
+  badge.title='按最近 3 秒新增的可见正文估算，完成后以页脚统计为准'
   let scope,turn,rate,painted,item,phase,phaseAt
   function reset(){
     scope=null
