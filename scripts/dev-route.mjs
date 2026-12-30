@@ -33,7 +33,9 @@ export function launchOptions(){
   const selected=state.mainMode==='chatgpt'?{id:'chatgpt'}:selectRoute('launch',state.version)
   const wrapper=resource('scripts/managed-codex')
   accessSync(wrapper,constants.X_OK)
-  return ['--env','CODEX_CLI_PATH='+wrapper,'--env','CODEX_APP_SERVER_FORCE_CLI=1','--env','LUMA_ROUTE_ID='+selected.id,'--env','CODEX_HOME='+home]
+  // Local Work uses exec-server with its own login and sandbox flags, outside the app-server route.
+  return ['--env','CODEX_CLI_PATH='+wrapper,'--env','CODEX_APP_SERVER_FORCE_CLI=1',
+    '--env','CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH='+cli,'--env','LUMA_ROUTE_ID='+selected.id,'--env','CODEX_HOME='+home]
 }
 export function routed(pid,table,endpoint='',managed=false){
   const rows=table.trim().split('\n').map(line=>line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/)).filter(Boolean)

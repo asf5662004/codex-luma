@@ -113,6 +113,8 @@ async function launch(id,official){
     settings.env.LUMA_DESKTOP=exe
     if(!app.cli)throw new LaunchError('官方运行时未确认，已停止启动。')
     settings.env.LUMA_EXPECTED_RUNTIME=app.cli
+    // Keep Local Work out of the app-server bridge and its process identity tracking.
+    settings.env.CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH=app.cli
     const ready=!official&&(await import('./account.mjs')).hasSession()&&
       await (await import('./theme/quota-service.mjs')).launchAccountReady(app.cli)
     settings.env.LUMA_ACCOUNT_READY=ready?'1':'0'
