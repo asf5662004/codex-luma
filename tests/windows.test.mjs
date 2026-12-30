@@ -272,7 +272,7 @@ import {launchSettings,serverArguments,prepare} from '../windows/route.mjs'
 const revision='b'.repeat(32)
 const request={ticket:'a'.repeat(32),url:'https://example.invalid/v1/',model:'demo/test',args:['-c','features.code_mode_host=true','app-server','--analytics-default-enabled','-c','features.windows_sandbox_service=true']}
 test('第三方启动保留工作区，桌面进程不继承旧密钥或地址，每次使用独立标识',()=>{
-  const env={CODEX_HOME:'原目录',OpenAI_API_KEY:'dummy',CODEX_API_KEY:'dummy',LUMA_ROUTE_KEY_OLD:'dummy',CODEX_APP_SERVER_OPENAI_BASE_URL:'dummy'}
+  const env={CODEX_HOME:'原目录',Codex_Tpp_Local_Executor_Cli_Path:'dummy',OpenAI_API_KEY:'dummy',CODEX_API_KEY:'dummy',LUMA_ROUTE_KEY_OLD:'dummy',CODEX_APP_SERVER_OPENAI_BASE_URL:'dummy'}
   const a=launchSettings(revision,'Luma.exe',env)
   assert.equal(a.env.CODEX_HOME,'原目录');assert.equal(a.env.CODEX_CLI_PATH,'Luma.exe')
   assert.equal(a.env.CODEX_APP_SERVER_FORCE_CLI,'1');assert.equal(a.env.LUMA_CONNECTION,revision)
@@ -311,7 +311,7 @@ test('首次配置后走第三方启动，商店拦截、服务未确认、登�
     function spawn(file,args,{env}){
       if(file==='ChatGPT.exe'||process.env.MODE==='blocked')throw Object.assign(Error(),{code:'EPERM'})
       if(env.LUMA_ACCOUNT_READY!==(process.env.MODE==='ready'?'1':'0'))throw Error()
-      if(env.LUMA_EXPECTED_RUNTIME!=='verified-cli.exe'||!file.endsWith('chatgpt-desktop.exe')||!args.includes('codex://threads/new')||env.LUMA_CONNECTION!=='${revision}'||!env.CODEX_CLI_PATH.endsWith('CodexLuma.exe'))throw Error()
+      if(env.CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH!=='verified-cli.exe'||env.LUMA_EXPECTED_RUNTIME!=='verified-cli.exe'||!file.endsWith('chatgpt-desktop.exe')||!args.includes('codex://threads/new')||env.LUMA_CONNECTION!=='${revision}'||!env.CODEX_CLI_PATH.endsWith('CodexLuma.exe'))throw Error()
       if(process.env.MODE!=='missing')writeFileSync(join(local,'Codex Luma Preview07',env.LUMA_LAUNCH+'.pid'),String(process.pid))
       const child=Object.assign(new EventEmitter(),{pid:42+launches++,unref(){}});if(process.env.MODE==='restart'&&launches===1)setTimeout(()=>child.emit('exit'),350);queueMicrotask(()=>child.emit('spawn'));return child
     }`))

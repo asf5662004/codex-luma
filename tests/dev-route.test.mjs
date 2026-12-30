@@ -79,6 +79,8 @@ test('托管代理按账号状态启动，未登录使用代理密钥，不改�
    assert.equal(probe.status,0,probe.stderr)
    const options=JSON.parse(probe.stdout)
    assert.ok(options.some(v=>v.endsWith('/managed-codex')))
+   assert.ok(options.includes('CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH='+cli))
+   assert.equal(spawnSync('/bin/zsh',['-f',join(home,'wrapper'),'-c','forced_login_method="chatgpt"','app-server'],{env:{CODEX_HOME:home}}).status,64)
    const result=spawnSync('/bin/zsh',['-f',join(home,'wrapper'),'app-server'],
      {env:{CODEX_HOME:home,LUMA_ACCOUNT_READY:'1',LUMA_PROXY_CHATGPT_AUTH:String(!signed)},encoding:'utf8'})
    assert.equal(result.status,0)

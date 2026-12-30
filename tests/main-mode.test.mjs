@@ -52,6 +52,17 @@ test('隔离真实 app-server，覆盖第三方供应商、模型目录与地址
   const wrapper=resolve('scripts/managed-codex'),env={HOME:root,CODEX_HOME:root,PATH:process.env.PATH,LUMA_ROUTE_ID:'chatgpt',OPENAI_API_KEY:'fake',OPENAI_BASE_URL:'https://example.invalid',HTTPS_PROXY:'http://127.0.0.1:1',HTTP_PROXY:'http://127.0.0.1:1'}
   assert.equal(spawnSync(wrapper,['app-server','--stdio'],{env}).status,78)
   writeFileSync(join(root,'auth.json'),auth);set('chatgpt')
+  const launch=spawnSync(process.execPath,['--input-type=module','-e',
+    `import {desktopLaunchOptions} from './scripts/dev-route.mjs';console.log(JSON.stringify(await desktopLaunchOptions()))`],{env,encoding:'utf8'})
+  assert.equal(launch.status,0,launch.stderr)
+  const options=JSON.parse(launch.stdout)
+  assert.ok(options.includes('CODEX_CLI_PATH='+wrapper))
+  assert.ok(options.includes('LUMA_ROUTE_ID=chatgpt'))
+  const executor=options.find(v=>v.startsWith('CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH='))?.split('=')[1]
+  assert.equal(executor,cli)
+  const help=spawnSync(executor,['-c','forced_login_method="chatgpt"','exec-server','--help'],{cwd:root,env,encoding:'utf8'})
+  assert.equal(help.status,0,help.stderr)
+  assert.match(help.stdout,/--environment-id/)
   const p=track(spawn(wrapper,['app-server','--stdio'],{cwd:root,env}))
   const lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   let id=0

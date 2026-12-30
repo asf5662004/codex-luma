@@ -10,7 +10,7 @@ export function launchSettings(id,launcher,env=process.env){
   if(!identifier.test(id))throw Error('无效的连接编号')
   const ticket=randomUUID().replaceAll('-','')
   const childEnv={...env,CODEX_CLI_PATH:launcher,CODEX_APP_SERVER_FORCE_CLI:'1',LUMA_CONNECTION:id,LUMA_LAUNCH:ticket}
-  for(const name of Object.keys(childEnv))if(/^(OPENAI_API_KEY|CODEX_API_KEY|OPENAI_BASE_URL|CODEX_APP_SERVER_(OPENAI|CHATGPT)_BASE_URL|LUMA_ROUTE_KEY_.*)$/i.test(name))delete childEnv[name]
+  for(const name of Object.keys(childEnv))if(/^(CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH|OPENAI_API_KEY|CODEX_API_KEY|OPENAI_BASE_URL|CODEX_APP_SERVER_(OPENAI|CHATGPT)_BASE_URL|LUMA_ROUTE_KEY_.*)$/i.test(name))delete childEnv[name]
   return {id,ticket,env:childEnv}
 }
 export function serverArguments({url,model,ticket,args,official=false,signedIn=false},catalog,exclude=[]){
