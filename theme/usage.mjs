@@ -1,5 +1,6 @@
 // Local, read-only Codex turn metrics. Keep message bodies out of metrics.
 // Voice history uses only spoken segments and IDs of explicitly promoted Markdown.
+import {performanceIndex} from './performance.mjs'
 import {homedir} from 'node:os'
 import {join,basename,sep} from 'node:path'
 import {execFileSync} from 'node:child_process'
@@ -169,12 +170,31 @@ export function monitorUsage(connection,log){
   let pending=false,lastError=''
   const api="window[Symbol.for('local.reader.usage')]"
   const voice="window[Symbol.for('local.luma.voiceHistory')]"
+  const performance="window[Symbol.for('local.luma.performance')]"
+  const load=performanceIndex(home,record)
+  let job
+  async function report(c,request){
+    const controller=new AbortController()
+    job=controller
+    const send=async data=>{
+      if(c!==connection()||controller.signal.aborted)return false
+      return await c.evaluate(`String(${performance}?.receive(${request.id},${JSON.stringify(data)}))`)==='true'
+    }
+    try{
+      const {rows,...status}=await load({from:request.from,rebuild:request.rebuild,signal:controller.signal})
+      for(let i=0;i<rows.length;i+=500)if(!await send({rows:rows.slice(i,i+500)}))return
+      await send({done:true,...status})
+    }catch{await send({error:true}).catch(()=>{})}
+    finally{if(job===controller)job=null}
+  }
   async function tick(){
     const c=connection()
     if(!c||c.closed||pending)return
     pending=true
     try{
-      const [req,page]=JSON.parse(await c.evaluate(`JSON.stringify([${api}?.request(),${voice}?.request()])`))
+      const [req,page,query]=JSON.parse(await c.evaluate(`JSON.stringify([${api}?.request(),${voice}?.request(),${performance}?.request()])`))
+      if(!query)job?.abort()
+      else if(!job&&Number.isSafeInteger(query.id)&&Number.isSafeInteger(query.from))void report(c,query)
       if(page&&uuid.test(page.id)&&Array.isArray(page.turns)){
         const turns=page.turns.filter(t=>uuid.test(t)).slice(0,100)
         await lookup(page.id,turns)
@@ -195,5 +215,5 @@ export function monitorUsage(connection,log){
     }finally{pending=false}
   }
   const timer=setInterval(tick,1500)
-  return ()=>clearInterval(timer)
+  return ()=>{clearInterval(timer);job?.abort()}
 }

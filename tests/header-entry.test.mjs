@@ -23,6 +23,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
     </form></main><output></output><script>
     ${read('thread-width.js')}
     ${read('panel-help.js')}
+    ${read('performance.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     ${['composer','predictions','role-memory','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
@@ -547,6 +548,7 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
     <output></output><script>
     ${read('thread-width.js')}
     ${read('panel-help.js')}
+    ${read('performance.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const lumaLanguage={mode:'zh-CN',system:'zh-CN'}

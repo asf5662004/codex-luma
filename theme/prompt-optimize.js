@@ -324,6 +324,7 @@ function mountWriting(panel,parentSignal){
   const popupStyle=root.querySelector('style')
   popupStyle.remove()
   function syncPopupStyle(){
+    host.toggleAttribute('data-modal',dialog.open)
     if(!dialog.open&&!tip.matches(':popover-open'))popupStyle.remove()
     else if(!popupStyle.isConnected)root.prepend(popupStyle)
   }
