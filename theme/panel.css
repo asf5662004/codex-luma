@@ -240,6 +240,7 @@ a{color:var(--accent)}
 .q-section strong{color:var(--ink);font-weight:600}
 .q-section b{color:var(--ink);font-weight:500}
 .q-window:is([data-risk=ample],[data-risk=normal]){--risk:var(--success)}
+.q-window[data-adaptive][data-risk=normal]{--risk:var(--accent)}
 .q-window[data-risk=fast]{--risk:var(--warning)}
 .q-window:is([data-risk=insufficient],[data-risk=exhausted]){--risk:var(--danger)}
 .q-window[data-risk=unknown]{--risk:var(--muted)}

@@ -1,3 +1,4 @@
+import {quotaForecast} from '../theme/quota-forecast.mjs'
 import {languageScript} from '../locales/catalog.mjs'
 import {checkLayout} from './layout.mjs'
 import {execFileSync} from 'node:child_process'
@@ -24,7 +25,7 @@ const helpers=['thread-width','panel-help','quota-view','reset-calendar','compos
 const language=`const lumaLanguage={mode:'zh-CN',system:'zh-CN'};\n${languageScript()}`
 const defaults=source('render.js').match(/const defaults=\{[\s\S]*?\n  (?=const systemDark)/)?.[0]
 if(!defaults)throw Error('请核对 theme/render.js 中的面板默认设置')
-const script=`${language}\n${helpers.map(name=>source(name+'.js')).join('\n')}
+const script=`${quotaForecast.toString()}\n${language}\n${helpers.map(name=>source(name+'.js')).join('\n')}
 const source={blur:7},currentPrism={aura:'balanced',spectrum:'neon',glow:true,ripples:true,conversation:true}
 ${defaults}
 const mount=${source('panel.js')};
@@ -75,8 +76,8 @@ function difference(expected,actual,file){
 let count=0,failures=0
 try{
   if(layout){
-    for(const scale of [1,1.25,1.5,2])for(const theme of spec.themes){
-      const scene={layout:true,scale,drawerWidth:406,theme,page:'calendar',early:true,pending:true,locale:'zh-CN'}
+    for(const adaptive of [true,false])for(const scale of [1,1.25,1.5,2])for(const theme of spec.themes){
+      const scene={layout:true,adaptive,scale,drawerWidth:406,theme,page:'calendar',early:true,pending:true,locale:'zh-CN'}
       const html=browser(`<script>const scene=${JSON.stringify(scene)}</script><script src="panel.js"></script>`,
         ['--window-size=700,900','--force-device-scale-factor='+scale])
       const title=html.match(/<title>(.*?)<\/title>/s)?.[1]
