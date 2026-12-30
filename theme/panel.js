@@ -690,7 +690,7 @@
   document.head.append(style)
   const drawerStyle=$('style')
   function syncDrawerStyle(){
-    if(fallback.hidden&&$('#drawer').hidden&&popup.hidden)drawerStyle.remove()
+    if(fallback.hidden&&$('#drawer').hidden&&popup.hidden&&(!perf||perf.panel.hidden))drawerStyle.remove()
     else if(!drawerStyle.isConnected)root.prepend(drawerStyle)
   }
   icon.onclick=()=>open($('#drawer').hidden)
@@ -785,11 +785,24 @@
   usageButton.id='luma-usage-entry';usageButton.type='button'
   usageButton.setAttribute('aria-haspopup','dialog');usageButton.setAttribute('aria-expanded','false')
   usageButton.innerHTML='<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><circle cx="12" cy="12" r="10" opacity=".32"/><circle cx="12" cy="12" r="10" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 12 12)"/></svg>'
+  const perf=setup?null:mountPerformance(root,opt,signal,focus=>showPerformance(false,focus))
+  function showPerformance(show,focus=false){
+    if(!perf||show===!perf.panel.hidden)return
+    if(show){
+      if(!$('#drawer').hidden){if(!canLeave(()=>showPerformance(true)))return;open(false,false)}
+      showUsage(false)
+    }
+    perf.visible(show);syncDrawerStyle();placeUsage()
+    if(!show&&focus)perf.entry.focus({preventScroll:true})
+  }
+  if(perf)perf.entry.onclick=()=>showPerformance(perf.panel.hidden,true)
   const usageStyle=document.createElement('style')
   usageStyle.textContent=`[data-luma-replaced-usage]{display:none!important}
-    #luma-usage-entry{display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:pointer;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
-    #luma-usage-entry[hidden]{display:none}
-    #luma-usage-entry:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
+    :is(#luma-usage-entry,#luma-performance-entry){display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:pointer;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
+    :is(#luma-usage-entry,#luma-performance-entry)[hidden]{display:none}
+    :is(#luma-usage-entry,#luma-performance-entry):is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
+    body:has(#luma-writing[data-modal]) #luma-performance-entry[data-floating]{display:none}
+    #luma-performance-entry[data-floating]{position:fixed;bottom:8px;left:48px;z-index:999;background:Canvas;color:CanvasText}
     #luma-usage-entry[data-floating]{position:fixed;bottom:8px;left:8px;z-index:999;background:Canvas;color:CanvasText}`
   document.head.append(usageStyle)
   let nativeUsage,lastRing=[null]
@@ -828,6 +841,12 @@
     else if(usageButton.parentElement!==(bar||document.body))(bar||document.body).append(usageButton)
     usageButton.toggleAttribute('data-floating',!anchor&&!bar)
     usageButton.toggleAttribute('hidden',!anchor&&!bar&&!popup.hidden)
+    if(perf){
+      if(perf.entry.nextElementSibling!==usageButton)usageButton.before(perf.entry)
+      perf.entry.toggleAttribute('data-floating',!anchor&&!bar)
+      perf.entry.toggleAttribute('hidden',!anchor&&!bar&&(!popup.hidden||!$('#drawer').hidden||!perf.panel.hidden))
+      if(!perf.panel.hidden)perf.panel.style.left=Math.max(8,Math.min((side?.getBoundingClientRect().right||0)+10,innerWidth-perf.panel.offsetWidth-10))+'px'
+    }
     native?.toggleAttribute('data-luma-replaced-usage',true)
     if(!popup.hidden){
       const left=Math.max(8,Math.min((side?.getBoundingClientRect().right||0)+10,innerWidth-popup.offsetWidth-10))+'px'
@@ -836,6 +855,7 @@
   }
   function showUsage(show,focus=false){
     if(show===!popup.hidden)return
+    if(show)showPerformance(false)
     if(show&&!$('#drawer').hidden){
       if(!canLeave(()=>showUsage(true)))return
       open(false,false)
@@ -845,7 +865,7 @@
     if(show){
       usagePage.defaultSource??=defaultQuotaSource()
       placeUsage();$('#usage-close').focus({preventScroll:true})
-    }else{usageButton.hidden=false;hideUsageHelp();if(focus)usageButton.focus({preventScroll:true})}
+    }else{usageButton.hidden=false;placeUsage();hideUsageHelp();if(focus)usageButton.focus({preventScroll:true})}
     if(show)calendar(true)
   }
   usageButton.onclick=()=>showUsage(popup.hidden,true)
@@ -879,7 +899,8 @@
     const page=$('article:not([hidden])').dataset.page
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
     $('#drawer').hidden=!show
-    if(show)showUsage(false)
+    if(show){showUsage(false);showPerformance(false)}
+    placeUsage()
     fallback.hidden=show||entry.isConnected
     syncDrawerStyle()
     icon.part.toggle('expanded',show)
@@ -940,6 +961,7 @@
   }
   root.addEventListener('keydown',e=>e.stopPropagation())
   window.addEventListener('keydown',e=>{
+    if(perf&&!perf.panel.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();showPerformance(false,true);return}
     if(!popup.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!hideUsageHelp())showUsage(false,true);return}
     if(leave.open){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();leave.close()}return}
     if(e.isComposing||document.getElementById('luma-writing')?.shadowRoot.querySelector('dialog[open]'))return
@@ -954,8 +976,9 @@
     }
   },{capture:true,signal})
   document.addEventListener('pointerdown',e=>{
+    if(perf&&!perf.panel.hidden&&!e.composedPath().includes(perf.panel)&&!e.composedPath().includes(perf.entry))showPerformance(false)
     if(!popup.hidden&&!e.composedPath().includes(popup)&&!e.composedPath().includes(usageButton))showUsage(false)
-    if(!$('#drawer').hidden&&!e.composedPath().includes(usageButton)&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
+    if(!$('#drawer').hidden&&!e.composedPath().includes(perf?.entry)&&!e.composedPath().includes(usageButton)&&!e.composedPath().includes(host)&&!e.composedPath().includes(entry)&&!e.target.closest('#cp-friends'))open(false,false)
   },{capture:true,signal})
   window.addEventListener('resize',placeEntry,{signal})
   signal.addEventListener('abort',()=>{style.remove();entry.remove();host.remove()},{once:true})

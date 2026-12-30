@@ -21,7 +21,7 @@ if((!layout&&process.platform!==spec.platform)||!existsSync(chrome)){
 }
 const work=mkdtempSync(join(tmpdir(),'luma-mdss-'))
 const output=mkdtempSync(join(tmpdir(),'luma-screens-'))
-const helpers=['thread-width','panel-help','quota-view','reset-calendar','composer','predictions','role-memory','prompt-optimize','metrics']
+const helpers=['thread-width','panel-help','performance','quota-view','reset-calendar','composer','predictions','role-memory','prompt-optimize','metrics']
 const language=`const lumaLanguage={mode:'zh-CN',system:'zh-CN'};\n${languageScript()}`
 const defaults=source('render.js').match(/const defaults=\{[\s\S]*?\n  (?=const systemDark)/)?.[0]
 if(!defaults)throw Error('请核对 theme/render.js 中的面板默认设置')
