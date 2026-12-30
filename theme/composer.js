@@ -15,7 +15,7 @@ function composerRow(editor){
 function composerSnapshot(editor){
   if(composerBlocker(editor))return null
   // Formatted drafts can be read, but replacing them would discard formatting.
-  const copyOnly=!!editor.querySelector(':not(p,br,span),span:not(:empty)[style]')||
+  const formatted=!!editor.querySelector(':not(p,br,span),span:not(:empty)[style]')||
     [...editor.childNodes].some(n=>n.nodeName!=='P')
   function inline(node){
     if(node.nodeType===3)return node.data
@@ -27,15 +27,15 @@ function composerSnapshot(editor){
     const line=inline(p)
     return line==='\n'&&p.querySelectorAll('br').length===1?'':line
   }
-  const text=copyOnly?editor.innerText:[...editor.childNodes].map(paragraph).join('\n')
+  const text=formatted?editor.innerText:[...editor.childNodes].map(paragraph).join('\n')
   const row=composerRow(editor)
-  return {editor,text,copyOnly,thread:row?.dataset.responseUpdateThread,turn:row?.dataset.responseUpdateTurn,route:location.href}
+  return {editor,text,formatted,thread:row?.dataset.responseUpdateThread,turn:row?.dataset.responseUpdateTurn,route:location.href}
 }
 function sameDraft(a,b){
-  return !!a&&!!b&&a.editor===b.editor&&a.thread===b.thread&&a.turn===b.turn&&a.route===b.route&&a.text===b.text&&a.copyOnly===b.copyOnly
+  return !!a&&!!b&&a.editor===b.editor&&a.thread===b.thread&&a.turn===b.turn&&a.route===b.route&&a.text===b.text&&a.formatted===b.formatted
 }
-function writeDraft(snapshot,value){
-  if(snapshot.copyOnly)return false
+function writeDraft(snapshot,value,allowFormatLoss=false){
+  if(snapshot.formatted&&!allowFormatLoss)return false
   const {editor}=snapshot
   if(!sameDraft(snapshot,composerSnapshot(editor)))return false
   editor.focus({preventScroll:true})
@@ -44,6 +44,19 @@ function writeDraft(snapshot,value){
   range.selectNodeContents(editor)
   selection.removeAllRanges()
   selection.addRange(range)
+  if(snapshot.formatted){
+    // Chromium inherits list containers and inline marks when inserting into a selection.
+    const paragraphs=value.split('\n').map(line=>{
+      const block=document.createElement('p')
+      if(line)block.textContent=line
+      else block.append(document.createElement('br'))
+      return block
+    })
+    editor.replaceChildren(...paragraphs)
+    selection.collapse(editor.lastChild,editor.lastChild.childNodes.length)
+    editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:value}))
+    return composerSnapshot(editor)?.text===value
+  }
   if(!document.execCommand('insertText',false,value))return false
   if(composerSnapshot(editor)?.text===value)return true
   // Undo only our synchronous insertion if the editor normalized it unexpectedly.

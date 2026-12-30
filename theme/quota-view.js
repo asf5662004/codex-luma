@@ -140,14 +140,30 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   const history=node('div',null,'q-history')
   history.append(setMessage(node('div',null,'fold-title'),'usage.history'),setMessage(node('small'),'usage.record'),node('div'))
   mountFold(history);history.hidden=true;page.append(history)
+  const tokenCount=r=>r?(r.input+r.output).toLocaleString():'—'
+  const tokenSplit=r=>({input:r.input.toLocaleString(),output:r.output.toLocaleString()})
+  function tokenHistory(list,{days,models}){
+    const breakdown=(label,r)=>{
+      const item=row(label,tokenCount(r));item.firstChild.translate=false
+      list.append(item,setMessage(node('small'),'usage.ioTokens',tokenSplit(r)))
+    }
+    if(!days.length){list.append(setMessage(node('small'),'usage.noTurns'));return}
+    for(const day of days)breakdown(display(day.at).slice(0,10),day)
+    list.append(setMessage(node('strong'),'usage.byModel'))
+    for(const model of models)breakdown(model.model||formatMessage('usage.noModel'),model)
+  }
   function renderHistory(accounts){
     const {selected}=state
+    const remote=source==='proxy'&&state.current?.mode!=='local'
+    const tokens=state.current?.tokens
+    setMessage(history.querySelector('small'),tokens?'usage.byDay':remote?'usage.serverRecord':'usage.record')
     const list=history.lastChild;list.replaceChildren()
+    if(tokens)tokenHistory(list,tokens)
     for(const a of accounts){
       if(selected&&a.id!==selected||!a.history?.length)continue
       if(accounts.length>1){const name=node('strong',accountName(a));name.translate=false;list.append(name)}
       for(const r of a.history){
-        const item=row(display(r.at).slice(5),'')
+        const item=row(remote?new Date(r.at+8*hour).toISOString().slice(5,16).replace('T',' '):display(r.at).slice(5),'')
         setMessage(item.lastChild,'usage.snapshot',()=>({period:translateLuma(typeLabel(r.type)),percent:pct(r.used)}))
         list.append(item)
         if(Number.isFinite(r.coverage)){
@@ -156,18 +172,13 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         }
       }
     }
-    const token=accounts.length&&state.current?.historyToken
+    const token=(source==='official'||state.current?.mode==='local'||tokens)&&state.current?.historyToken
     if(token){
-      const manage=(kind,key,prompt)=>{
-        const button=setMessage(node('button',null,'link'),key)
-        button.onclick=e=>{
-          if(!e.isTrusted||state.current?.historyToken!==token||!window.confirm(formatMessage(prompt)))return
-          extraRequest(state,kind)
-        }
-        list.append(button)
+      const button=setMessage(node('button',null,'link'),'usage.clearLocal')
+      button.onclick=e=>{
+        if(e.isTrusted&&state.current?.historyToken===token&&window.confirm(formatMessage(source==='official'?'usage.confirmOfficial':'usage.confirmLocal')))clearHistory(state)
       }
-      manage('clear','usage.clearLocal',source==='proxy'?'usage.confirmLocal':'usage.confirmOfficial')
-      if(state.current.historyPaused&&source==='proxy')manage('resume','usage.resumeLocal','usage.confirmResume')
+      list.append(button)
     }
     history.hidden=!list.childElementCount
     if(history.hidden)history.open=false
@@ -200,8 +211,16 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
   function outlook(account,w){
     const {current,stale}=state
     const reset=Date.parse(w.resetAt),left=reset-now(),usedAt=Date.parse(w.updatedAt||account.updatedAt||current.updatedAt)
-    const outdated=stale||current.stale||account.stale||w.stale||left<=0||usedAt>now()||now()-usedAt>=15*60000
+    const outdated=state.failed||stale||current.stale||account.stale||w.stale||left<=0||usedAt>now()||now()-usedAt>=15*60000
     const f=w.forecast||{},used=w.usedPercent,elapsed=w.elapsedPercent,remaining=w.remainingPercent
+    if(source==='proxy'&&current.mode!=='local'){
+      const p=w.prediction
+      const result={reset,left,outdated,risk:'unknown',target:reset,unsupported:current.predictionSupported===false}
+      if(outdated)return result
+      if(remaining===0||f.status==='exhausted')return {...result,risk:'exhausted'}
+      if(!p||p.target<=now())return result
+      return {...result,...p}
+    }
     const plan=!outdated&&plans.find(r=>planTime(r)>now()&&planTime(r)<reset)
     const target=plan?planTime(plan):reset
     const waiting=!plan&&plans.some(r=>planTime(r)<=now()&&planTime(r)<reset&&planTime(r)>reset-w.durationSeconds*1000)
@@ -212,6 +231,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       const adaptive=quotaForecast(w,usedAt,target)
       return {...result,...adaptive,stats:w.stats,stamp:usedAt,short:w.durationSeconds<=86400}
     }
+    if(current.mode==='local')return {...result,unsupported:true}
     if(!Number.isFinite(remaining)||!(left>0)||!Object.hasOwn(labels,f.status)||f.status==='unknown')return result
     if(!Number.isFinite(used)||!(elapsed>0&&elapsed<100)||!(w.durationSeconds>0))return result
     // A measured cycle can start at a refill, later than the nominal window start.
@@ -244,8 +264,10 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(r.cooling)return ['usage.cooling']
     if(r.low)return ['usage.lowBalance',{percent:pct(r.left)}]
   }
+  const observing=r=>r?.observing&&r.risk==='unknown'&&!r.stats?.unavailable
   function describeReading(r,others){
-    const lines=[[r.name,translateLuma(r.type),translateLuma(labels[r.risk])].join(' · ')]
+    const lines=[[r.name,translateLuma(r.type),observing(r)?formatMessage('usage.observing'):translateLuma(labels[r.risk])].join(' · ')]
+    if(r.unsupported)lines.push(formatMessage('usage.noPrediction'))
     const alert=alertMessage(r)
     if(alert)lines.push(formatMessage(alert[0],typeof alert[1]==='function'?alert[1]():alert[1]))
     if(r.observing||Number.isFinite(r.projected)){
@@ -259,16 +281,36 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(others)lines.push(formatMessage('usage.otherRisks',{count:others}))
     return lines.join('\n')
   }
+  function drawTokenDetails(tokens,w,summary,schedule,pace){
+    const {windows,days}=tokens,weekly=w.type==='weekly',usage=windows[weekly?168:5]
+    const metric=(key,value)=>{
+      const line=row('',value);setMessage(line.firstChild,'usage.'+key);pace.append(line)
+    }
+    summary.append(setMessage(node('div',null,'q-outlook'),usage?'usage.tokenSpent':'usage.noTurns',{count:tokenCount(usage)}),
+      setMessage(node('span',null,'q-reset'),'usage.tokenReset'))
+    schedule.append(setMessage(node('strong'),'usage.resetTimes'),setMessage(node('div'),'usage.tokenReset'))
+    pace.append(setMessage(node('strong'),'usage.pace'),setMessage(node('div'),weekly?'usage.dayBudget':'usage.hourBudget',{percent:'—'}))
+    metric('tokenForecast','—')
+    if(usage)pace.append(setMessage(node('div'),'usage.ioTokens',tokenSplit(usage)))
+    metric('tokenRecent',tokenCount(windows[1])+' / '+tokenCount(windows[3]))
+    if(weekly){
+      metric('todayTokens',tokenCount(days.find(d=>display(d.at).slice(0,10)===display(now()).slice(0,10))))
+      metric('dailyMean',days.length?Math.round(days.reduce((sum,r)=>sum+r.input+r.output,0)/days.length).toLocaleString():'—')
+    }
+    pace.append(setMessage(node('div'),'usage.tokenHint'))
+  }
   function drawWindow(account,w,open){
     const box=node('div',null,'q-window'),remaining=w.remainingPercent
-    const result=outlook(account,w)
+    const tokens=state.current.tokens
+    const result=tokens?{risk:'unknown'}:outlook(account,w)
     const {reset,left,outdated,risk,exhaust,rate,recent,recentRate,limit,target,plan,waiting}=result
     const predict=result.observing||risk!=='unknown'&&risk!=='exhausted'
     const early=exhaust&&exhaust<target
     box.dataset.risk=risk
     if(result.stats)box.dataset.adaptive='true'
     const heading=node('div',null,'rc-row q-heading')
-    heading.append(node('span',typeLabel(w.type)),node('span',outdated?'数据已过期，暂停预测':labels[risk],'q-verdict'))
+    const period=tokens?setMessage(node('span'),w.type==='weekly'?'usage.tokenWeek':'usage.tokenFive'):node('span',typeLabel(w.type))
+    heading.append(period,node('span',outdated?'数据已过期，暂停预测':labels[risk],'q-verdict'))
     const metric=node('div',null,'q-metric')
     metric.append(node('span','剩余 '),node('strong',pct(remaining)))
     heading.append(metric);box.append(heading)
@@ -276,114 +318,125 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     details.append(summary)
     const schedule=node('div',null,'q-section q-events')
     const pace=node('div',null,'q-section q-pace')
-    const stamp=t=>display(t).slice(5).replace('-','/')
-    const planKey=plan&&(plan.end?'usage.windowMark':plan.qualifier==='前'?'usage.byMark':plan.qualifier==='左右'?'usage.aroundMark':'usage.planMark')
-    const notice=plan&&formatMessage(planKey,{start:stamp(plan.at),end:stamp(target)})
-    const depletion=recent||exhaust
-    const warning=depletion&&formatMessage(recent?'usage.recentMark':'usage.emptyMark',{date:stamp(depletion)})
-    // The display scale changes with the notice. Keep the measured usage rate independent.
-    const time=now(),nominal=reset-w.durationSeconds*1000
-    const start=w.stats?.start>=nominal&&w.stats.start<=time?w.stats.start:plan&&w.cycleStart>=nominal&&w.cycleStart<=time?w.cycleStart:nominal
-    const span=target-start,position=at=>100*(at-start)/span
-    const elapsed=(plan||w.stats)&&span>0&&start<=time?position(time):w.elapsedPercent
-    const used=w.usedPercent
-    if(Number.isFinite(used)){
-      const bar=node('div',null,'q-track'),fill=node('div')
-      fill.style.width=used+'%';bar.append(fill)
-      fill.title=formatMessage('usage.barUsed',{percent:pct(used)})
-      if(Number.isFinite(remaining))bar.title=formatMessage('usage.barLeft',{percent:pct(remaining)})
-      bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',typeLabel(w.type)+'已用额度');bar.setAttribute('aria-valuenow',String(used))
-      if(Number.isFinite(elapsed)){
-        const mark=node('i');mark.style.left=elapsed+'%';bar.append(mark)
-        mark.title=formatMessage(plan?'usage.planElapsed':'usage.cycleElapsed',{percent:pct(elapsed)})
-        if(span>0)mark.title+=' · '+display(start)+' – '+display(target)
-        bar.setAttribute('aria-valuetext',fill.title+' · '+mark.title)
-      }
-      function mark(time,kind,label){
-        if(!(span>0&&time>now()&&time<=target&&time>=start)||outdated)return
-        const point=node('span',null,kind)
-        point.style.left=position(time)+'%'
-        point.title=label;point.tabIndex=0;point.setAttribute('aria-label',label)
-        bar.append(point)
-        bar.classList.add('q-marked')
-        bar.setAttribute('aria-valuetext',(bar.getAttribute('aria-valuetext')||fill.title)+' · '+label)
-      }
-      if(plan)mark(target,'q-plan',notice)
-      if(depletion)mark(depletion,'q-depletion',warning)
-      box.append(bar)
-    }
-    if(predict){
-      const forecast=setMessage(node('div',null,'q-outlook'),...prediction(result))
-      forecast.title=formatMessage(result.weight?'usage.blendedBasis':'usage.forecastBasis')
-      summary.append(forecast)
-      const alert=alertMessage({...result,left:remaining})
-      if(alert)summary.append(setMessage(node('span',null,'q-outlook'),...alert))
+    if(tokens){
+      const bar=node('div',null,'q-track q-unavailable')
+      bar.title=formatMessage('usage.tokenMissing');bar.setAttribute('aria-hidden','true');box.append(bar)
       heading.querySelector('.q-verdict').remove()
-    }else summary.append(heading.querySelector('.q-verdict'))
-    if(reset){
-      const when=left>31*24*hour||left<0?display(reset):display(reset).slice(5).replace('-','/')
-      const resetRow=node('span',null,'q-reset')
-      const personal=['usage.personalReset',{date:when}]
-      if(left>0){
-        setMessage(resetRow,plan?'usage.planCountdown':'usage.subscriptionCountdown',()=>({time:countdown(target-time)}))
-      }else resetRow.textContent='待更新'
-      if(plan){
-        resetRow.classList.add('q-planned')
-        schedule.append(node('div',notice,'q-plan'))
+      drawTokenDetails(tokens,w,summary,schedule,pace)
+      details.append(schedule,pace)
+    }else drawQuotaDetails()
+    function drawQuotaDetails(){
+      const stamp=t=>display(t).slice(5).replace('-','/')
+      const planKey=plan&&(plan.end?'usage.windowMark':plan.qualifier==='前'?'usage.byMark':plan.qualifier==='左右'?'usage.aroundMark':'usage.planMark')
+      const notice=plan&&formatMessage(planKey,{start:stamp(plan.at),end:stamp(target)})
+      const depletion=recent||exhaust
+      const warning=depletion&&formatMessage(recent?'usage.recentMark':'usage.emptyMark',{date:stamp(depletion)})
+      // The display scale changes with the notice. Keep the measured usage rate independent.
+      const time=now(),nominal=reset-w.durationSeconds*1000
+      const cycle=result.stats?.start
+      const start=cycle>=nominal-60000&&cycle<=time?cycle:plan&&w.cycleStart>=nominal&&w.cycleStart<=time?w.cycleStart:nominal
+      const span=target-start,position=at=>100*(at-start)/span
+      const elapsed=(plan||result.stats)&&span>0&&start<=time?position(time):w.elapsedPercent
+      const used=w.usedPercent
+      if(Number.isFinite(used)){
+        const bar=node('div',null,'q-track'),fill=node('div')
+        fill.style.width=used+'%';bar.append(fill)
+        fill.title=formatMessage('usage.barUsed',{percent:pct(used)})
+        if(Number.isFinite(remaining))bar.title=formatMessage('usage.barLeft',{percent:pct(remaining)})
+        bar.setAttribute('role','progressbar');bar.setAttribute('aria-label',typeLabel(w.type)+'已用额度');bar.setAttribute('aria-valuenow',String(used))
+        if(Number.isFinite(elapsed)){
+          const mark=node('i');mark.style.left=elapsed+'%';bar.append(mark)
+          mark.title=formatMessage(plan?'usage.planElapsed':'usage.cycleElapsed',{percent:pct(elapsed)})
+          if(span>0)mark.title+=' · '+display(start)+' – '+display(target)
+          bar.setAttribute('aria-valuetext',fill.title+' · '+mark.title)
+        }
+        function mark(time,kind,label){
+          if(!(span>0&&time>now()&&time<=target&&time>=start)||outdated)return
+          const point=node('span',null,kind)
+          point.style.left=position(time)+'%'
+          point.title=label;point.tabIndex=0;point.setAttribute('aria-label',label)
+          bar.append(point)
+          bar.classList.add('q-marked')
+          bar.setAttribute('aria-valuetext',(bar.getAttribute('aria-valuetext')||fill.title)+' · '+label)
+        }
+        if(plan)mark(target,'q-plan',notice)
+        if(depletion)mark(depletion,'q-depletion',warning)
+        box.append(bar)
       }
-      resetRow.title=notice||formatMessage(...personal)
-      summary.append(resetRow)
-      schedule.append(setMessage(node('div'),...personal))
-      schedule.prepend(setMessage(node('strong'),'usage.resetTimes'))
-      details.append(schedule)
+      if(predict){
+        const forecast=setMessage(node('div',null,'q-outlook'),...prediction(result))
+        forecast.title=formatMessage(result.weight?'usage.blendedBasis':'usage.forecastBasis')
+        summary.append(forecast)
+        const alert=alertMessage({...result,left:remaining})
+        if(alert)summary.append(setMessage(node('span',null,'q-outlook'),...alert))
+        heading.querySelector('.q-verdict').remove()
+      }else summary.append(heading.querySelector('.q-verdict'))
+      if(reset){
+        const when=left>31*24*hour||left<0?display(reset):display(reset).slice(5).replace('-','/')
+        const resetRow=node('span',null,'q-reset')
+        const personal=['usage.personalReset',{date:when}]
+        if(left>0){
+          setMessage(resetRow,plan?'usage.planCountdown':'usage.subscriptionCountdown',()=>({time:countdown(target-time)}))
+        }else resetRow.textContent='待更新'
+        if(plan){
+          resetRow.classList.add('q-planned')
+          schedule.append(node('div',notice,'q-plan'))
+        }
+        resetRow.title=notice||formatMessage(...personal)
+        summary.append(resetRow)
+        schedule.append(setMessage(node('div'),...personal))
+        schedule.prepend(setMessage(node('strong'),'usage.resetTimes'))
+        details.append(schedule)
+      }
+      if(waiting&&!outdated)summary.append(setMessage(node('span',null,'q-waiting'),'usage.unconfirmed'))
+      if(result.unsupported&&!outdated)summary.append(setMessage(node('span',null,'q-waiting'),'usage.noPrediction'))
+      if(result.calendarAvailable===false)schedule.append(setMessage(node('div'),'usage.noCalendar'))
+      if(predict){
+        const short=w.durationSeconds<=86400,unit=short?'小时':'天'
+        const factor=short?1:24
+        pace.append(setMessage(node('strong'),'usage.pace'))
+        if(result.stats&&target-result.stamp<factor*hour)pace.append(setMessage(node('div'),'usage.leftBudget',{percent:pct(remaining)}))
+        else pace.append(row('建议每'+unit+'不超过 ',pct(limit)))
+        const stats=result.stats
+        if(stats){
+          const metric=(key,value,params)=>{
+            const item=row('',value)
+            setMessage(item.firstChild,'usage.'+key,params)
+            pace.append(item)
+            return item.lastChild
+          }
+          const note=(key,params)=>pace.append(setMessage(node('div'),'usage.'+key,params))
+          if(stats.unavailable)note('unavailableHistory')
+          else{
+            if(exhaust>now())metric('remainingTime',countdown(exhaust-now()))
+            if(Number.isFinite(result.combined)&&!short)metric('combined',pct(result.combined*24))
+            if(!short){
+              if(result.weight){
+                metric('average',pct(stats.average),{weight:pct(100*result.weight)})
+                metric('cycleWeight',pct(rate*24),{weight:pct(100*(1-result.weight))})
+              }else{
+                if(Number.isFinite(stats.average))metric('historical',pct(stats.average))
+                if(Number.isFinite(rate))metric('cycleDaily',pct(rate*24))
+              }
+            }else if(Number.isFinite(rate))metric('cycleHourly',pct(rate))
+            metric('lastRates',pct(stats.r1)+' / '+pct(stats.r3))
+            if(result.sustained)note('sustained')
+            if(!result.observing&&!short)setMessage(metric('days','',{days:stats.days}),'usage.'+result.confidence)
+            else if(!short)note('days',{days:stats.days})
+            note(stats.remote?'remote':'local')
+            if(source==='proxy'&&state.current.mode!=='local')note('shared')
+          }
+        }else{
+          if(Number.isFinite(rate))pace.append(row('本周期平均每'+unit+'消耗 ',pct(rate*factor)))
+          pace.append(row('近期每'+unit+'消耗 ',pct(Number.isFinite(recentRate)?recentRate*factor:null)))
+        }
+        if(depletion)pace.append(node('div',warning,'q-depletion'))
+        if(early&&recent)pace.append(row('预计耗尽时间 ',display(exhaust)))
+        details.append(pace)
+      }
     }
-    if(waiting&&!outdated)summary.append(setMessage(node('span',null,'q-waiting'),'usage.unconfirmed'))
     mountFold(details)
     details.dataset.key=account.id+':'+w.type;details.open=open.has(details.dataset.key)
-    if(predict){
-      const short=w.durationSeconds<=86400,unit=short?'小时':'天'
-      const factor=short?1:24
-      pace.append(setMessage(node('strong'),'usage.pace'))
-      if(result.stats&&target-result.stamp<factor*hour)pace.append(setMessage(node('div'),'usage.leftBudget',{percent:pct(remaining)}))
-      else pace.append(row('建议每'+unit+'不超过 ',pct(limit)))
-      const stats=result.stats
-      if(stats){
-        const metric=(key,value,params)=>{
-          const item=row('',value)
-          setMessage(item.firstChild,'usage.'+key,params)
-          pace.append(item)
-          return item.lastChild
-        }
-        const note=(key,params)=>pace.append(setMessage(node('div'),'usage.'+key,params))
-        if(stats.unavailable)note('unavailableHistory')
-        else{
-          if(exhaust>now())metric('remainingTime',countdown(exhaust-now()))
-          if(Number.isFinite(result.combined)&&!short)metric('combined',pct(result.combined*24))
-          if(!short){
-            if(result.weight){
-              metric('average',pct(stats.average),{weight:pct(100*result.weight)})
-              metric('cycleWeight',pct(rate*24),{weight:pct(100*(1-result.weight))})
-            }else{
-              if(Number.isFinite(stats.average))metric('historical',pct(stats.average))
-              if(Number.isFinite(rate))metric('cycleDaily',pct(rate*24))
-            }
-          }else if(Number.isFinite(rate))metric('cycleHourly',pct(rate))
-          metric('lastRates',pct(stats.r1)+' / '+pct(stats.r3))
-          if(result.sustained)note('sustained')
-          if(!result.observing&&!short)setMessage(metric('days','',{days:stats.days}),'usage.'+result.confidence)
-          else if(!short)note('days',{days:stats.days})
-          note(stats.remote?'remote':'local')
-          if(source==='proxy')note('shared')
-          if(stats.truncated)note('truncated')
-        }
-      }else{
-        if(Number.isFinite(rate))pace.append(row('本周期平均每'+unit+'消耗 ',pct(rate*factor)))
-        pace.append(row('近期每'+unit+'消耗 ',pct(Number.isFinite(recentRate)?recentRate*factor:null)))
-      }
-      if(depletion)pace.append(node('div',warning,'q-depletion'))
-      if(early&&recent)pace.append(row('预计耗尽时间 ',display(exhaust)))
-      details.append(pace)
-    }
     box.append(details)
     return box
   }
@@ -395,11 +448,13 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const stale=state.stale=!!current&&(current.stale||now()-(Date.parse(current.updatedAt)||state.received)>=15*60000)
 
     if(!current){
-      page.updateRing?.(null)
+      if(state.failed)page.updateRing?.(null,()=>formatMessage('usage.offlineUsage'),null,'offline')
+      else page.updateRing?.(null)
       if(active){title();syncAlias();renderHistory([]);results.replaceChildren();onChange()}
       return
     }
     const accounts=current.accounts,p=current.pool
+    const tokens=current.tokens
     const nextReset=Math.min(...accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt))).filter(at=>at>now()))
     if(!accounts.some(a=>a.id===state.selected))state.selected=''
     const {selected}=state
@@ -414,11 +469,12 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     const rank=r=>r.urgent?0.5:priority.indexOf(r.risk)
     readings.sort((a,b)=>a.cached-b.cached||rank(a)-rank(b)||a.left-b.left)
     const balance=readings[0],freshUntil=(Date.parse(current.updatedAt)||state.received)+900000
-    const deadline=Math.min(nextReset,...plans.map(planTime).filter(at=>at>now()),...readings.filter(r=>!r.cached).map(r=>Math.min(freshUntil,(r.updated||state.received)+900000)))
+    const deadline=Math.min(nextReset,...readings.map(r=>r.target).filter(t=>t>now()),...plans.map(planTime).filter(at=>at>now()),...readings.filter(r=>!r.cached).map(r=>Math.min(freshUntil,(r.updated||state.received)+900000)))
     if(deadline-now()<=hour)resetTimer=setTimeout(()=>{render();if(active)showStatus();tick()},Math.max(0,deadline-now()))
     const others=new Set(readings.filter(r=>!r.cached&&r.id!==balance?.id&&['exhausted','fast','insufficient'].includes(r.risk)).map(r=>r.id)).size
-    page.updateRing?.(balance?.left??null,balance&&!balance.cached?()=>describeReading(balance,others):null,
-      balance?.cached?{failed:state.failed,updated:Number.isFinite(balance.updated)?display(balance.updated):'—'}:null,balance?.risk)
+    if(tokens)page.updateRing?.(null,()=>formatMessage(state.failed?'usage.offlineUsage':'usage.modeTokens'),null,state.failed?'offline':'tokens')
+    else page.updateRing?.(balance?.left??null,balance&&!balance.cached?()=>describeReading(balance,others):null,
+      balance?.cached?{failed:state.failed,updated:Number.isFinite(balance.updated)?display(balance.updated):'—'}:null,observing(balance)?'observing':balance?.risk)
     if(!active)return
     const focused=page.getRootNode().activeElement?.closest?.('#quota-results .fold-title')?.parentElement.dataset.key
     title()
@@ -426,6 +482,8 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     syncAlias();renderHistory(accounts)
     const first=!results.querySelector('.q-account>[data-fold]')&&!state.open
     results.replaceChildren()
+    const modeLabel={tokens:'usage.modeTokens',server:'usage.modeServer',local:'usage.modeLocal',official:'usage.modeOfficial'}[current.mode]
+    if(modeLabel)results.append(setMessage(node('small',null,'q-brief'),modeLabel))
     if(accounts.length>1&&!selected){
       const overview=node('div',null,'q-overview')
       overview.append(row('共 '+p.total+' 个账号',p.available+' 可用 · '+p.exhausted+' 耗尽 · '+p.abnormal+' 异常'))
@@ -436,7 +494,15 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
       results.append(overview)
     }
     if(accounts.length>1&&!selected&&!stale&&Date.parse(p.nextRecoveryAt)>now())results.append(node('p','最近预计恢复 '+display(Date.parse(p.nextRecoveryAt))))
-    if(!accounts.length)results.append(node('p','没有可查看的订阅账号。'))
+    if(tokens){
+      const label=$('#quota-title')
+      if(tokens.name){label.translate=false;label.textContent=tokens.name}
+      else setMessage(label,'usage.api')
+      if(!tokens.active||tokens.partial)results.append(setMessage(node('p',null,'rc-wait'),tokens.active?'usage.partialTokens':'usage.inactiveTokens'))
+      const line=node('div',null,'q-account')
+      for(const type of ['five_hour','weekly'])line.append(drawWindow({id:'tokens'},{type},open))
+      results.append(line)
+    }else if(!accounts.length)results.append(node('p','没有可查看的订阅账号。'))
     for(const [i,a] of accounts.entries()){
       if(selected&&a.id!==selected)continue
       const windows=[...a.windows].sort((x,y)=>(x.durationSeconds||Infinity)-(y.durationSeconds||Infinity)),line=node('div',null,'q-account')
@@ -491,28 +557,21 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     try{send({id,kind,source,endpoint,identity,confirm,...hint,...(plan?{plan}:{})})}catch{page.receiveQuota(id,{code:'unavailable',error:'本地助手未连接。'})}
   }
   const endpointKey=s=>storage+'-endpoint-'+s.identity
-  function extraRequest(s,kind){
-    if(s!==state||!send||signal.aborted||!s.current?.historyToken)return
-    if(s.job){if(kind!=='history'){status.hidden=false;setMessage(status,'usage.historyError')}return}
+  function clearHistory(s){
+    if(s!==state||!send||signal.aborted||!s.current?.historyToken||s.extra)return
+    if(s.job){status.hidden=false;setMessage(status,'usage.historyError');return}
     const id=crypto.randomUUID(),token=s.current.historyToken
     const timer=setTimeout(()=>page.receiveQuota(id,null),45000)
-    if(s.extra)clearTimeout(s.extra.timer)
-    s.extra={id,kind,token,timer}
-    try{send({id,kind,identity:s.identity,source:s.source,token,confirm:kind!=='history'})}catch{page.receiveQuota(id,null)}
+    s.extra={id,token,timer}
+    try{send({id,kind:'clear',identity:s.identity,source:s.source,token,confirm:true})}catch{page.receiveQuota(id,null)}
   }
   page.receiveQuota=(id,reply)=>{
     const extra=Object.values(cache).find(item=>item.extra?.id===id)
     if(extra){
-      const {token,kind,timer}=extra.extra;clearTimeout(timer);extra.extra=null
-      if(signal.aborted||extra!==state||token!==extra.current?.historyToken)return
-      if(kind!=='history'){
-        if(reply?.updated){extra.current=null;extra.attempt=0;render();request(extra)}
-        else{status.hidden=false;setMessage(status,'usage.historyError')}
-      }else if(reply?.recheck){request(extra)}
-      else if(reply?.identity===extra.identity&&reply.data?.historyToken===token){
-        extra.current=reply.data;render()
-        if(reply.data.syncDue)setTimeout(()=>{if(extra.current?.historyToken===token)extraRequest(extra,'history')},5000)
-      }
+      const {token,timer}=extra.extra;clearTimeout(timer);extra.extra=null
+      if(signal.aborted||token!==extra.current?.historyToken)return
+      if(reply?.updated){extra.current=null;extra.attempt=0;if(extra===state){render();request(extra)}}
+      else if(extra===state){status.hidden=false;setMessage(status,'usage.historyError')}
       return
     }
     const s=Object.values(cache).find(item=>item.job?.id===id)
@@ -542,7 +601,9 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
         if(confirm){remember(endpointKey(s),s.endpoint);if(active&&s===state)viewSettings(false)}
         if(s.recheck){s.recheck=false;s.attempt=0;return request(s)}
         if(s.checkRecovery&&s.current&&!s.stale&&!d.stale){
-          const recovered=d.accounts.filter(a=>!a.stale&&a.windows.some(w=>{
+          const recovered=s.source==='proxy'?
+            new Set((d.resets||[]).filter(r=>r.reason==='recovery'&&Date.parse(r.at)>=s.confirmed).map(r=>r.accountId)).size:
+            d.accounts.filter(a=>!a.stale&&a.windows.some(w=>{
             if(w.stale)return false
             const before=s.current.accounts.find(x=>x.id===a.id&&!x.stale)?.windows.find(x=>x.type===w.type&&!x.stale)?.remainingPercent
             return Number.isFinite(before)&&Number.isFinite(w.remainingPercent)&&w.remainingPercent>before
@@ -550,7 +611,6 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
           s.recovery=recovered?recovered+' 个账号额度回升':'暂未检测到额度回升'
         }
         s.current=d;s.received=now();s.checkRecovery=false
-        if(d.syncDue&&s===state)extraRequest(s,'history')
       }
     }
     s.failed=!!s.error
@@ -591,10 +651,11 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     if(signal.aborted||(!active&&(!state.background||document.hidden)))return
     const {current,attempt,job,blocked}=state,time=now()
     const resets=current?.accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.resetAt)))||[]
-    resets.push(...plans.map(planTime))
+    if(source==='proxy'&&current?.predictionSupported)resets.push(...current.accounts.flatMap(a=>a.windows.map(w=>w.prediction?.target).filter(Number.isFinite)))
+    else resets.push(...plans.map(planTime))
     const due=resets.some(at=>at>attempt&&at<=time)
     const sampled=sampleTime()
-    const near=resets.some(at=>Math.abs(at-time)<=hour)||state.stale||current?.partial||
+    const near=current?.mode==='tokens'||state.failed||resets.some(at=>Math.abs(at-time)<=hour)||state.stale||current?.partial||
       (state.source==='proxy'&&sampled&&time-sampled>=600000)
     if(current&&(state.minute!==Math.floor(time/60000)||due||(!state.stale&&time-(Date.parse(current.updatedAt)||state.received)>=900000))){render();if(active)showStatus()}
     if(job||blocked)return
@@ -606,7 +667,7 @@ function mountQuota(page,signal,{node,display,duration,onChange}){
     for(const s of Object.values(cache)){
       const changed=last>0&&last>(s.confirmed||0)&&(s.confirmed!==null||Date.parse(s.current?.updatedAt)<last||s.job?.kind==='load'&&last>=s.attempt)
       s.confirmed=last
-      if(!changed||s.blocked||(!s.current&&s.job?.kind!=='load'))continue
+      if(s.current?.mode==='tokens'||!changed||s.blocked||(!s.current&&s.job?.kind!=='load'))continue
       s.checkRecovery=true
       if(s.job)s.recheck=true
       else{s.attempt=0;request(s)}

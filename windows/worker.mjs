@@ -119,7 +119,7 @@ async function launch(id,official){
       await (await import('./theme/quota-service.mjs')).launchAccountReady(app.cli)
     settings.env.LUMA_ACCOUNT_READY=ready?'1':'0'
     if(closing)return
-    route={id,official,ticket:settings.ticket,cli:app.cli}
+    route={id,official,since:Date.now(),ticket:settings.ticket,cli:app.cli}
     args.push('codex://threads/new')
     try{await direct(exe,settings.env)}catch(error){
       const alias=join(local,'Microsoft','WindowsApps','chatgpt-desktop.exe')
@@ -180,6 +180,7 @@ async function mount(c){
   if(state==='登录前设置')return 'login'
   if(state!=='仅阅读增强'&&!state.startsWith('Codex Luma '))return 'pending'
   const {attachPanel}=await import('./panel.mjs')
+  c.quotaRoute=()=>route&&!route.official&&routeReady()?{id:route.id,provider:'luma_windows',since:route.since}:null
   await attachPanel(c,route?.id,undefined,route?.official,routeReady)
   await c.evaluate(reader+'("ensure")')
   return c.evaluate(verifySurface)
@@ -190,6 +191,7 @@ function monitor(initial){
   let previous=initial,failures=0,retryAt=0,delay=3500,mounted=true
   const active=()=>!closing&&child===desktop&&timer===watch
   stopUsage=monitorUsage(()=>enabled(previous)?session:null,()=>{})
+  session.refreshUsage=stopUsage.refresh
   async function check(){
     if(!routeReady())return 'unverified'
     if(!session||session.closed){
@@ -202,6 +204,7 @@ function monitor(initial){
         if(!active()||!routeReady()){next.close();return 'unverified'}
         // A socket loss need not have destroyed the original document.
         next.lumaMounted=mounted
+        next.refreshUsage=stopUsage.refresh
         session=next
         delay=3500;retryAt=0
       }catch(error){

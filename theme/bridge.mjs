@@ -3,24 +3,34 @@ import {languageRequest,preference,systemLanguage} from './language.mjs'
 import {sendCalendar} from './reset-calendar.mjs'
 import {installed} from '../paths.mjs'
 import {readFileSync} from 'node:fs'
-const status=`(()=>{
+import {createHash} from 'node:crypto'
+// A still-open desktop can retain a different build with the same product version.
+let visual
+function visualBundle(){
+  if(visual)return visual
+  const payload=readFileSync(new URL('./visual.js',import.meta.url),'utf8')
+  const revision=createHash('sha256').update(payload).digest('hex')
+  const status=`(()=>{
   const dock=document.getElementById('cp-dock')
+  const current=dock?.dataset.lumaVisual==='${revision}'
   if(!document.querySelector('#root main[data-app-shell-main-surface]')){
     if(!document.querySelector('#root')?.firstElementChild)return '等待主界面'
-    return dock?.dataset.setup && dock.shadowRoot?.querySelector('#provider-form')?'登录前设置':'mount'
+    return current && dock?.dataset.setup && dock.shadowRoot?.querySelector('#provider-form')?'登录前设置':'mount'
   }
   if(dock?.dataset.setup)return 'mount'
   const world=document.getElementById('cp-world')
   if(world && !world.dataset.readerPrism) return '已检测到其他主题实例'
-  if(!world || !document.getElementById('cp-dock')?.shadowRoot?.querySelector('#prism') ||
+  if(!current || !world || !document.getElementById('cp-dock')?.shadowRoot?.querySelector('#prism') ||
       !document.getElementById('cp-styles')?.sheet || !document.getElementById('cp-options')) return 'mount'
   return world.hidden?'仅阅读增强':'Codex Luma '+document.documentElement.dataset.cpPrism
 })()`
+  return visual={payload,revision,status}
+}
 export const removeVisual=`(()=>{window[Symbol.for('local.luma.quotaGuard')]?.dispose();window[Symbol.for('local.luma.predictions')]?.dispose();window[Symbol.for('local.reader.prism.dispose')]?.();return '已移除 Codex Luma'})()`
 export async function ensureVisual(connection){
+  const {payload,revision,status}=visualBundle()
   const state=await connection.evaluate(status)
   if(state!=='mount')return state
-  const payload=readFileSync(new URL('./visual.js',import.meta.url),'utf8')
   return connection.evaluate(`(async()=>{
     const pending=Symbol.for('local.reader.prism.pending')
     if(window[pending])return '正在载入 Codex Luma'
@@ -30,6 +40,8 @@ export async function ensureVisual(connection){
       const lumaLanguage=${JSON.stringify({mode:preference(),system:await systemLanguage()})}
       const lumaDevelopment=${!installed}
       await (${payload});
+      const dock=document.getElementById('cp-dock')
+      if(dock)dock.dataset.lumaVisual='${revision}'
       const result=${status}
       if(result==='mount')throw Error('Codex Luma 样式或设置面板未就绪')
       return result
@@ -40,7 +52,7 @@ export async function ensureVisual(connection){
 const pendingQuota=new WeakMap()
 export async function sendQuota(connection,form){
   const {id,kind,source,endpoint='',identity='',confirm}=form||{}
-  if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['state','load','history','clear','resume'].includes(kind)||!['official','proxy'].includes(source)||
+  if(typeof id!=='string'||!/^[-a-f0-9]{36}$/.test(id)||!['state','load','clear'].includes(kind)||!['official','proxy'].includes(source)||
      typeof endpoint!=='string'||endpoint.length>2048||typeof identity!=='string'||identity.length>64)return
   const binding=connection.onBinding
   let reply={code:'unavailable',error:'本地助手繁忙，请稍后重试。'}
@@ -49,7 +61,7 @@ export async function sendQuota(connection,form){
     pendingQuota.set(connection,count+1)
     try{
       const {quotaRequest}=await import('./quota-service.mjs')
-      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true,resetAt:form.resetAt,token:form.token,plan:form.plan})
+      reply=await quotaRequest({kind,source,endpoint,identity,confirm:confirm===true,resetAt:form.resetAt,token:form.token,plan:form.plan,route:connection.quotaRoute})
     }catch{}finally{pendingQuota.set(connection,pendingQuota.get(connection)-1)}
   }
   if(!connection.closed&&binding===connection.onBinding)await connection.evaluate(`(()=>{document.getElementById('cp-dock')?.shadowRoot?.getElementById('reset-calendar')?.receiveQuota?.(${JSON.stringify(id)},${JSON.stringify(reply)});return 'ok'})()`).catch(()=>{})
@@ -64,6 +76,7 @@ export async function bindUpgrade(connection,notify,settings,account,checkUpdate
   const assistant=assistantService()
   connection.onBinding=event=>{
     if(event.name!==name)return
+    if(event.payload===token+'/usage')return connection.refreshUsage?.()
     if(typeof event.payload==='string'&&event.payload.startsWith(token+'/language/'))return languageRequest(connection,event.payload.slice(token.length+10))
     if(typeof event.payload==='string'&&event.payload.length<8192&&event.payload.startsWith(token+'/quota/')){
       try{return sendQuota(connection,JSON.parse(event.payload.slice(token.length+7)))}catch{return}
@@ -129,6 +142,7 @@ export function showUpgrade(connection,message,busy,update=null){
     const token=${JSON.stringify(connection.upgradeBinding?.token)}
     if(typeof request==='function')root.querySelector('#reset-calendar')?.connectQuota?.(form=>request(token+'/quota/'+JSON.stringify(form)))
     if(typeof request==='function')root.querySelector('#reset-calendar')?.connect?.(id=>request(token+'/calendar/'+id))
+    if(typeof request==='function')window[Symbol.for('local.reader.usage')]?.connect?.(()=>request(token+'/usage'))
     if(typeof request==='function')root.host?.connectLanguage?.(value=>request(token+'/language/'+value))
     const writing=root.querySelector('#writing')
     if(typeof request==='function')writing?.connectAssistant?.(form=>request(token+'/assistant/'+JSON.stringify(form)))

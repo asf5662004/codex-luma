@@ -63,7 +63,7 @@ internal static class Panel
             if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
             using var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(9),MaxResponseContentBufferSize=4194304};
             using var health=await client.GetAsync(new Uri(target,"health"));
-            if(!health.IsSuccessStatusCode)return new {code=(int)health.StatusCode switch {429=>"limited",404=>"unsupported",_=>"unavailable"}};
+            if(!health.IsSuccessStatusCode)return new {code=(int)health.StatusCode switch {429=>"limited",404 or 405=>"missing",_=>"unavailable"}};
             using var probe=JsonDocument.Parse(await health.Content.ReadAsByteArrayAsync());
             var info=probe.RootElement;
             if(!info.TryGetProperty("service",out var service)||service.GetString()!="cpa-quota-api"||
@@ -71,14 +71,7 @@ internal static class Panel
                !info.TryGetProperty("status",out var status)||status.GetString()!="ok")return new {code="unsupported"};
             if(Provider.Load()?.Id!=saved.Id)return new {code="changed"};
             client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",saved.Key);
-            var resource=Field("resource");
-            if(resource!=""){
-                var account=Field("account");
-                if(resource is not ("history" or "resets")||!System.Text.RegularExpressions.Regex.IsMatch(account,@"\A[a-zA-Z0-9_-]{1,96}\z")||
-                   !request.TryGetProperty("since",out var sinceValue)||!sinceValue.TryGetInt64(out var since)||since<=0)return new {code="invalid"};
-                target=new Uri(target.GetLeftPart(UriPartial.Path)+"/"+resource+"?accountId="+Uri.EscapeDataString(account)+"&since="+since+"&limit=5000");
-            }
-            if(resource==""&&request.TryGetProperty("resetAt",out var stamp)&&stamp.TryGetInt64(out var resetAt)&&
+            if(request.TryGetProperty("resetAt",out var stamp)&&stamp.TryGetInt64(out var resetAt)&&
                DateTimeOffset.UtcNow.ToUnixTimeSeconds()-resetAt is >=0 and <=300)
                 client.DefaultRequestHeaders.Add("X-Luma-Reset-At",resetAt.ToString(System.Globalization.CultureInfo.InvariantCulture));
             using var resp=await client.GetAsync(target);

@@ -2,6 +2,7 @@
 import {readdir,stat,readFile,writeFile,rename,rm} from 'node:fs/promises'
 import {createReadStream} from 'node:fs'
 import {join,relative} from 'node:path'
+import {streamClock} from './stream-clock.mjs'
 import {randomUUID} from 'node:crypto'
 
 const rollout=/^rollout-.*-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:_.*)?\.jsonl$/
@@ -15,11 +16,12 @@ async function* files(dir,depth=0){
   }
 }
 // Work in bytes so a partially written line or CRLF never shifts the next offset.
-async function scan(path,thread,info,old,record,signal){
-  if(old?.ino!==info.ino||old.size>info.size||old.size===info.size&&old.modified!==info.mtimeMs)old=null
+async function scan(path,thread,info,old,record,signal,clock){
+  if(old?.retry||old?.ino!==info.ino||old.size>info.size||old.size===info.size&&old.modified!==info.mtimeMs)old=null
   if(old?.size===info.size)return old
-  const result={ino:info.ino,size:info.size,modified:info.mtimeMs,offset:old?.offset||0,provider:old?.provider||'',rows:[...old?.rows||[]]}
-  const state={rows:new Map()},contexts=new Map()
+  const result={ino:info.ino,size:info.size,modified:info.mtimeMs,offset:old?.offset||0,desktop:old?.desktop,provider:old?.provider||'',rows:[...old?.rows||[]]}
+  result.profiles=structuredClone(old?.profiles||{})
+  const state={clock,rows:new Map(),profiles:result.profiles,previous:old?.previous},contexts=new Map()
   let tail=[],offset=result.offset
   if(offset>=info.size)return result
   for await(const part of createReadStream(path,{start:offset,end:info.size-1,signal})){
@@ -30,25 +32,28 @@ async function scan(path,thread,info,old,record,signal){
       const line=tail.length?Buffer.concat([...tail,piece]):piece
       tail=[]
       offset+=line.length+1;start=end+1
-      if(!/"type":\s*"(?:session_meta|turn_context|task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.toString('utf8',0,256)))continue
+      if(!/"type":\s*"(?:response_item|session_meta|token_usage_record|compacted|turn_context|task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.toString('utf8',0,256)))continue
       let event
       try{event=JSON.parse(line.toString())}catch{result.incomplete=true;continue}
       const b=event.payload
       if(!b)continue
       if(event.type==='session_meta'){
+        result.desktop=['codex_desktop','codex_app','Codex Desktop'].includes(b.originator)&&!b.forked_from_id
         result.provider=label(b.model_provider)
         continue
       }
+      if(event.type!=='event_msg'){record(state,event)}
       if(event.type==='turn_context'){
-        contexts.set(b.turn_id,{model:label(b.model),effort:label(b.effort),provider:label(b.model_provider)||result.provider,tier:label(b.service_tier)})
+        contexts.set(b.turn_id,{desktop:result.desktop,model:label(b.model),effort:label(b.effort),provider:label(b.model_provider)||result.provider,tier:label(b.service_tier)})
         continue
       }
       if(event.type!=='event_msg')continue
-      if(b.type==='task_started')result.offset=pos
+      if(b.type==='task_started'){result.offset=pos;result.previous=state.previous}
       record(state,event)
       if(b.type!=='task_complete')continue
       const row=state.rows.get(b.turn_id)
       if(!row||!Number.isFinite(row.at)||b.error||['failed','cancelled','canceled','interrupted'].includes(b.status))continue
+      if(row.retry)result.retry=true
       const a=row.answers?.[0]
       delete row.answers
       result.rows.push({...row,thread,...contexts.get(row.id),tokens:a?.tokens,body:a?.ms,estimated:a?.estimated})
@@ -56,15 +61,16 @@ async function scan(path,thread,info,old,record,signal){
       contexts.delete(row.id)
     }
     if(start<chunk.length)tail.push(chunk.subarray(start))
-    if(!state.turn)result.offset=offset
+    if(!state.turn){result.offset=offset;result.previous=state.previous}
   }
   return result
 }
-export function performanceIndex(home,record){
-  const root=join(home,'sessions'),cache=join(home,'luma-performance-v1.json')
+export function performanceIndex(home,record,{persist=true}={}){
+  const clock=streamClock(home)
+  const root=join(home,'sessions'),cache=join(home,'luma-performance-v5.json')
   let index
   return async function load({from,rebuild,signal}){
-    if(!index&&!rebuild){
+    if(persist&&!index&&!rebuild){
       try{index=JSON.parse(await readFile(cache,'utf8'))}catch{index={}}
     }
     const next={},unique=new Map()
@@ -75,7 +81,7 @@ export function performanceIndex(home,record){
       try{
         const info=await stat(path)
         if(info.mtimeMs<from&&!old)continue
-        const file=await scan(path,thread,info,old,record,signal)
+        const file=await scan(path,thread,info,old,record,signal,clock)
         if(file!==old)changed=true
         if(file.incomplete)skipped++
         for(const row of file.rows)if(row.at>=from)unique.set(row.id,row)
@@ -84,7 +90,7 @@ export function performanceIndex(home,record){
     }
     signal?.throwIfAborted()
     let volatile=false
-    if(changed||Object.keys(next).length!==Object.keys(index||{}).length){
+    if(persist&&(changed||Object.keys(next).length!==Object.keys(index||{}).length)){
       const temp=cache+'.'+randomUUID()
       try{
         await writeFile(temp,JSON.stringify(next),{mode:0o600,flag:'wx'})

@@ -70,15 +70,17 @@ function attachMetrics(opt,signal){
     if(el.getAttribute('aria-label')!==(detail||label))el.setAttribute('aria-label',detail||label)
     return el
   }
-  function footer(row,m,item){
+  function footer(row,m){
     const label=[],more=[]
-    const a=m.answers?.find(v=>v.item===item)
-    if(a){
-      const speed=(a.estimated?'≈ ':'')+(a.tokens*1000/a.ms).toFixed(1)+' tok/s'
-      if(opt.statSpeed)label.push('正文 '+speed)
-      const estimated=a.estimated?'（估算）':''
-      more.push('正文速度'+estimated+'　'+speed,'正文'+estimated+'　'+quantity(a.tokens,true)+' · '+(a.ms/1000).toFixed(3)+' 秒')
-    }else if(opt.statSpeed)more.push('缺少正文计时记录，未计算速度')
+    const tokens=m.decodeTokens??m.output
+    const speed=m.decodeMs>0&&tokens>0?(m.approximate?'≈ ':'')+(tokens*1000/m.decodeMs).toFixed(1)+' tok/s':'—'
+    const rate=formatMessage('perf.footer',{speed})
+    if(opt.statSpeed)label.push(rate)
+    more.push(rate)
+    if(m.decodeMs)more.push(formatMessage('perf.timing',{time:(m.approximate?'≈ ':'')+(m.decodeMs/1000).toFixed(3)}))
+    else more.push(formatMessage(m.filtered?'perf.filtered':'perf.missing'))
+    if(m.approximate)more.push(formatMessage(m.reconstructed?'perf.reconstructed':'perf.estimated'))
+    if(tokens<m.output)more.push(formatMessage('perf.included',{tokens:format(tokens)}))
     if(m.first!=null){
       if(opt.statFirst)label.push('首字 '+time(m.first))
       more.push('首字时间　'+time(m.first))
@@ -91,40 +93,74 @@ function attachMetrics(opt,signal){
       if(opt.statTime)label.push('总耗时 '+duration(m.ms))
       more.push('整轮耗时　'+duration(m.ms))
     }
-    if(a)more.push('仅计最终正文，排除此前工具调用和等待。')
     return put(row,label.join('　·　'),more.join('\n'))
   }
   function render(){
     const keep=new Set()
     // Finish layout reads before inserting footers, and skip uncached turns on navigation.
-    const visible=enabled()?nodes().filter(n=>{
+    const refs=enabled()?nodes():[]
+    const last=refs.at(-1)
+    // A newly mounted final reply can arrive without a desktop notification.
+    if(wake&&last&&isFinalResponse(last)&&!records.has(rowKey(last)))refresh(idOf(last),turnOf(last))
+    const visible=refs.filter(n=>{
       const m=records.get(rowKey(n))
       return m&&(opt.statHistory||m.at>=since)&&isFinalResponse(n)&&n.clientWidth
-    }):[]
+    })
     for(const n of visible){
       const row=n.querySelector('.turn-action-controls')
-      if(row)keep.add(footer(row,records.get(rowKey(n)),n.dataset.responseUpdateItem))
+      if(row)keep.add(footer(row,records.get(rowKey(n))))
     }
     for(const el of document.querySelectorAll('.cp-usage'))if(!keep.has(el))el.remove()
     if(owner&&(!owner.isConnected||!opt.statDetails))hide()
   }
   window.addEventListener('luma-language',render,{signal})
+  let wake,latest
+  const retries=[]
+  function cancelRetries(){
+    for(const timer of retries)clearTimeout(timer)
+    retries.length=0
+  }
+  const missing=k=>!records.has(k)||records.get(k).retry
+  window.addEventListener('message',({source,data})=>{
+    if(source!==window||data?.type!=='mcp-notification'||data.hostId!=='local'||data.method!=='turn/completed')return
+    const {threadId,turn}=data.params??{}
+    if(turn?.status==='completed'&&!turn.error&&nodes().some(n=>idOf(n)===threadId))refresh(threadId,turn.id)
+  },{signal})
+  function refresh(threadId,turnId){
+    if(!wake||!enabled()||document.hidden||!threadId||!turnId)return
+    const key=threadId+'/'+turnId
+    if(latest?.key===key||!missing(key))return
+    cancelRetries()
+    latest={key,id:threadId,turn:turnId}
+    wake()
+    for(const ms of [100,250,500])retries.push(setTimeout(()=>{
+      if(enabled()&&!document.hidden&&missing(key)&&nodes().some(n=>idOf(n)===threadId))wake()
+    },ms))
+  }
   window[key]={
-    request(){
+    connect(fn){const first=!wake;wake=fn;if(first)render()},
+    request(fast=false){
       if(!enabled()||document.hidden)return null
-      const refs=nodes().filter(n=>!records.has(rowKey(n))&&isFinalResponse(n)&&n.clientWidth)
+      // A completion notification can precede the final DOM marker. Cache the
+      // result now, but let render() wait for the matching final response.
+      if(fast){
+        if(!latest||!missing(latest.key)||!nodes().some(n=>rowKey(n)===latest.key))return null
+        return {id:latest.id,turns:[latest.turn]}
+      }
+      const refs=nodes().filter(n=>missing(rowKey(n))&&isFinalResponse(n)&&n.clientWidth)
       if(!refs.length)return null
       const id=idOf(refs.at(-1))
       return {id,turns:[...new Set(refs.filter(n=>idOf(n)===id).map(turnOf))].reverse()}
     },
     receive(id,rows){
       for(const r of rows)records.set(id+'/'+r.id,r)
+      if(latest&&!missing(latest.key))cancelRetries()
       render()
     }
   }
   attachLiveSpeed(opt,signal)
   signal.addEventListener('abort',()=>{
-    hide();tip.remove();delete window[key]
+    cancelRetries();hide();tip.remove();delete window[key]
     document.querySelectorAll('.cp-usage').forEach(el=>el.remove())
   },{once:true})
   return render

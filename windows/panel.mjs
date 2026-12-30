@@ -24,6 +24,7 @@ function install(name,token,state){
   const form=find('provider-form'),writing=find('writing')
   if(!form?.connect||!writing?.connectAssistant||typeof window[name]!=='function')return 'waiting'
   const send=(channel,payload)=>window[name](token+'/'+channel+'/'+JSON.stringify(payload))
+  window[Symbol.for('local.reader.usage')]?.connect?.(()=>send('control',{kind:'usage'}))
   root.host?.connectLanguage?.(value=>send('control',{kind:'language',value}))
   find('reset-calendar')?.connectQuota?.(form=>send('control',{kind:'quota',form}))
   find('reset-calendar')?.connect?.(id=>send('control',{kind:'calendar',id}))
@@ -220,6 +221,7 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
     try{data=JSON.parse(event.payload.slice(token.length+channel.length+2))}catch{return}
     const {id,kind}=data??{},ai=channel==='assistant'
     if(channel==='control'){
+      if(kind==='usage')return c.refreshUsage?.()
       if(kind==='language'){
         const {languageRequest}=await import(existsSync(join(import.meta.dirname,'theme/language.mjs'))?'./theme/language.mjs':'../theme/language.mjs')
         return languageRequest(c,data.value)

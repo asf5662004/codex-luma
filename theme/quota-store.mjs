@@ -42,10 +42,22 @@ export function quotaState(root,scope,file,value,key='cycle'){
   })
 }
 
+// A countdown converted to an absolute timestamp can drift between samples.
+export const sameReset=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=60000
+
+export function oldCycle(prev,at,used,reset,duration){
+  const age=at-(prev.reset-duration)
+  return prev.at<at&&reset<prev.reset-60000&&age>=0&&age<=hour&&used>prev.used
+}
+export function cycleOrigin(prev,at,reset,duration){
+  const nominal=reset-duration
+  return reset>prev.reset+60000&&nominal>=prev.at-60000&&nominal<=at&&at-nominal<=hour?nominal:null
+}
+
 // A gap contributes neither consumption nor time to the training set.
 export function summarize(points,events,stamp,duration){
   const days=new Map(),hours=new Map(),segments=[]
-  let start=points.at(-1).reset-duration,base=0,prev,high=0,index=0,declines=0
+  let start=points.at(-1).reset-duration,base=0,prev,boundary,high=0,index=0,declines=0
   function bucket(map,key){
     if(!map.has(key))map.set(key,{at:key,amount:0,coverage:0,resets:0,gap:0,end:key})
     return map.get(key)
@@ -61,10 +73,13 @@ export function summarize(points,events,stamp,duration){
     }
     const recovery=prev&&(prev.used-p.used>=2||prev.used>0&&p.used===0)
     declines=prev&&p.used<high?declines+1:0
-    if(event||recovery||prev&&prev.reset!==p.reset||declines>=3){
+    const changed=event||recovery||declines>=3||prev&&(prev.reset<=p.at||!sameReset(boundary,p.reset))
+    if(!prev||changed)boundary=p.reset
+    if(changed){
       if(event||recovery||prev&&prev.reset<=p.at)d.resets++
       if(!event&&!recovery&&prev&&prev.reset>p.at)d.conflict=true
-      start=p.at;base=p.used;high=p.used;declines=0
+      const origin=prev&&p.used===0?cycleOrigin(prev,p.at,p.reset,duration):null
+      start=origin??p.at;base=origin===null?p.used:0;high=p.used;declines=0
     }else if(prev&&p.at-prev.at<=hour/2){
       const delta=Math.max(0,p.used-high)
       segments.push({from:prev.at,to:p.at,delta})
@@ -107,7 +122,7 @@ export function summarize(points,events,stamp,duration){
   const previousRate=previous&&speed(previous.at,1)
   const wasUrgent=confirmed&&!!(previousRate>0&&(100-previous.used)/previousRate<=threshold)
   const stats={start,base,average,days:valid.length,r1:speed(stamp,1),r3:speed(stamp,3),confirmed,wasUrgent,
-    remote:points.some(p=>p.source==='server')}
+    remote:false}
   return {stats,days,hours}
 }
 
@@ -144,43 +159,43 @@ function recordForecast(db,id,series,w,at,reset,plan){
   }
   if(w.stats.start===at)settle.run('"reset"',series,at,at)
   else if(w.remainingPercent===0)settle.run(JSON.stringify({emptyAt:at}),series,at,at)
-  else db.prepare(`UPDATE quota_forecasts SET actual='"changed"' WHERE series=? AND actual IS NULL AND target!=? AND at<=?`).run(series,target,at)
+  else db.prepare(`UPDATE quota_forecasts SET actual='"changed"' WHERE series=? AND actual IS NULL AND abs(target-?)>60000 AND at<=?`).run(series,target,at)
   if(w.remainingPercent>0)db.prepare('INSERT OR IGNORE INTO quota_forecasts VALUES(?,?,?,?,1,?,?,NULL)').run(id,series,at,target,JSON.stringify(inputs),JSON.stringify(result))
 }
 
-export function storeUsage(root,scope,data,now,{remote=[],plan,action}={}){
+export function storeUsage(root,scope,data,now,{plan,action}={}){
   const id=hash(scope),legacy=hash(['usage-days',scope])+'.json',zone=Intl.DateTimeFormat().resolvedOptions().timeZone
   try{
     return transaction(root,db=>{
       if(action==='clear'){
         for(const name of ['samples','resets','daily','hourly','forecasts','sync_state'])db.prepare(`DELETE FROM quota_${name} WHERE scope=?`).run(id)
-        put(db,id,'cleared',now);put(db,id,'paused',true)
+        put(db,id,'cleared',now)
         rmSync(oldPath(root,legacy),{force:true});if(typeof scope==='string')rmSync(oldPath(root,scope),{force:true})
         return {cleared:true}
       }
-      if(action==='resume')put(db,id,'paused',false)
-      const cleared=get(db,id,'cleared')||0,paused=get(db,id,'paused')===true
-      if(action==='resume')return {paused:false}
-      if(remote.length&&(paused||remote.some(r=>r.requestedAt<=cleared)))return null
-      data.historyPaused=paused
+      const cleared=get(db,id,'cleared')||0
       if(get(db,'maintenance','day')!==midnight(now)){
         for(const [name,n] of [['samples',90],['hourly',180],['forecasts',90]])db.prepare(`DELETE FROM quota_${name} WHERE at<?`).run(now-n*day)
         put(db,'maintenance','day',midnight(now))
       }
       let old=[]
       if(!cleared){try{old=JSON.parse(readFileSync(oldPath(root,legacy),'utf8'));if(!Array.isArray(old))old=[]}catch{}}
-      const insert=db.prepare(`INSERT INTO quota_samples VALUES(?,?,?,?,?,?) ON CONFLICT(series,at) DO UPDATE SET used=excluded.used,reset=excluded.reset,source=excluded.source WHERE source='legacy' OR excluded.source='server'`)
+      const insert=db.prepare(`INSERT INTO quota_samples VALUES(?,?,?,?,?,?) ON CONFLICT(series,at) DO UPDATE SET used=excluded.used,reset=excluded.reset,source=excluded.source WHERE source='legacy'`)
       const event=db.prepare('INSERT OR REPLACE INTO quota_resets VALUES(?,?,?,?)')
-      const due=[]
       for(const a of data.accounts){
         a.history=[]
-        const key=hash(a.id),sync=get(db,id,key)||{},batch=remote.find(r=>r.account===a.id)
-        if(batch){Object.assign(sync,batch.sync);put(db,id,key,sync)}
-        if(!paused&&!a.stale&&a.windows.some(w=>w.durationSeconds&&w.resetAt)&&!(sync.next>now))due.push({account:a.id,sync})
+        const key=hash(a.id)
         for(const w of a.windows){
           const series=hash([id,key,w.type,w.durationSeconds,a.plan]),duration=w.durationSeconds*1000
           const planKey='plan'+hash([key,w.type]),previous=get(db,id,planKey)
           const at=Date.parse(w.updatedAt||a.updatedAt||data.updatedAt),reset=Date.parse(w.resetAt)
+          if(data.mode==='local'&&reset>at&&percent(w.usedPercent)){
+            const last=db.prepare('SELECT at,used,reset FROM quota_samples WHERE series=? AND reset IS NOT NULL ORDER BY at DESC LIMIT 1').get(series)
+            if(last&&oldCycle(last,at,w.usedPercent,reset,duration)){
+              Object.assign(w,{stale:true,updatedAt:new Date(last.at).toISOString(),resetAt:new Date(last.reset).toISOString(),usedPercent:last.used,remainingPercent:100-last.used})
+              continue
+            }
+          }
           const fresh=!data.stale&&!a.stale&&!w.stale&&at>cleared&&at<=now&&now-at<900000&&percent(w.usedPercent)
           const since=previous&&previous.series!==series?at:previous?.since||0
           if(fresh&&previous?.series!==series)put(db,id,planKey,{series,since})
@@ -189,25 +204,21 @@ export function storeUsage(root,scope,data,now,{remote=[],plan,action}={}){
             for(const p of old)if(p?.id===key&&p.type===w.type&&percent(p.used)&&Number.isSafeInteger(p.at)&&p.at<=now&&p.at>=now-90*day)insert.run(id,series,p.at,p.used,null,'legacy')
             put(db,id,'legacy'+series,hash(old))
           }
-          for(const p of batch?.history||[]){
-            const t=Date.parse(p?.at),boundary=Date.parse(p?.resetAt)
-            if(p?.accountId===a.id&&p.type===w.type&&p.durationSeconds===w.durationSeconds&&percent(p.usedPercent)&&t<=at&&t>=since&&t>=now-29*day&&boundary>t&&boundary-t<=duration+60000)insert.run(id,series,t,p.usedPercent,boundary,'server')
-          }
-          for(const r of [...(data.resets||[]),...(batch?.resets||[])]){
+          for(const r of data.resets||[]){
             const t=Date.parse(r?.at)
-            if(r?.accountId===a.id&&r.type===w.type&&t<=now&&t>=since&&(!paused||t>cleared)&&t>=now-90*day&&['cycle','recovery'].includes(r.reason))event.run(id,series,t,r.reason)
+            if(r?.accountId===a.id&&r.type===w.type&&t<=now&&t>=since&&t>cleared&&t>=now-90*day&&['cycle','recovery'].includes(r.reason))event.run(id,series,t,r.reason)
           }
           if(fresh)insert.run(id,series,at,w.usedPercent,reset>at?reset:null,'local')
           const points=db.prepare('SELECT at,used,reset,source FROM quota_samples WHERE series=? AND at BETWEEN ? AND ? ORDER BY at').all(series,midnight(now,-29),now)
           if(points.length){
             const events=db.prepare('SELECT at,reason FROM quota_resets WHERE series=? AND at BETWEEN ? AND ? ORDER BY at').all(series,points[0].at,now)
-            if(batch||fresh)compact(db,series,batch?points:points.slice(-4),events)
+            if(fresh)compact(db,series,points.slice(-4),events)
             const rows=summarize(points,events,at||now,duration)
-            const rebuild=batch||migrate||get(db,id,'zone'+series)!==zone
+            const rebuild=migrate||get(db,id,'summaryZoneV2'+series)!==zone
             saveSummaries(db,id,series,zone,rows,rebuild?0:midnight(now,-1))
-            if(rebuild)put(db,id,'zone'+series,zone)
+            if(rebuild)put(db,id,'summaryZoneV2'+series,zone)
             if(fresh&&at===points.at(-1).at&&reset>at&&duration>0&&['weekly','five_hour'].includes(w.type)){
-              w.stats={...rows.stats,truncated:!!sync.truncated}
+              w.stats=rows.stats
               if(w.cycleStart>w.stats.start&&Number.isFinite(w.forecast?.cycleHourlyPercent)){
                 w.stats.start=w.cycleStart;w.stats.base=w.usedPercent-w.forecast.cycleHourlyPercent*(at-w.cycleStart)/hour
               }
@@ -220,7 +231,7 @@ export function storeUsage(root,scope,data,now,{remote=[],plan,action}={}){
         }
         a.history.sort((a,b)=>b.at-a.at)
       }
-      return {due,paused}
+      return true
     })
   }catch{
     data.historyUnavailable=true
@@ -228,4 +239,36 @@ export function storeUsage(root,scope,data,now,{remote=[],plan,action}={}){
     for(const a of data.accounts)for(const w of a.windows)if(['weekly','five_hour'].includes(w.type))w.stats={unavailable:true}
     return null
   }
+}
+
+// The running route is verified by the native monitor. Never infer it from the
+// selected connection alone, or assign older sessions to today's API key.
+export function tokenUsage(root,scope,now,rows,clear=false){
+  const id=hash(scope),calendarStart=midnight(now,-6),from=now-7*day
+  return transaction(root,db=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS token_turns(scope TEXT,turn TEXT PRIMARY KEY,at INTEGER,model TEXT,input INTEGER,output INTEGER)`)
+    db.prepare('DELETE FROM token_turns WHERE at<?').run(from)
+    if(clear){
+      db.prepare('DELETE FROM token_turns WHERE scope=?').run(id)
+      put(db,id,'cleared',now)
+      return true
+    }
+    const cleared=get(db,id,'cleared')||0
+    const insert=db.prepare('INSERT OR IGNORE INTO token_turns VALUES(?,?,?,?,?,?)')
+    for(const r of rows){
+      if(!r.id||r.at<from||r.at>now||r.started<=cleared||!Number.isSafeInteger(r.input+r.output)||r.input<0||r.output<0)continue
+      const model=/^[a-zA-Z0-9._:/+-]{1,100}$/.test(r.model||'')&&!/^sk-/i.test(r.model)?r.model:''
+      insert.run(id,hash(r.id),r.at,model,r.input,r.output)
+    }
+    const days=new Map(),models=new Map(),windows=new Map()
+    const add=(map,key,r)=>{
+      const value=map.get(key)||{input:0,output:0}
+      value.input+=r.input;value.output+=r.output;map.set(key,value)
+    }
+    for(const row of db.prepare('SELECT at,model,input,output FROM token_turns WHERE scope=? AND at BETWEEN ? AND ? ORDER BY at DESC').iterate(id,from,now)){
+      for(const hours of [1,3,5,168])if(row.at>now-hours*hour)add(windows,hours,row)
+      if(row.at>=calendarStart){add(days,midnight(row.at),row);add(models,row.model,row)}
+    }
+    return {windows:Object.fromEntries(windows),days:Array.from(days,([at,v])=>({at,...v})),models:Array.from(models,([model,v])=>({model,...v}))}
+  })
 }

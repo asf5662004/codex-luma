@@ -1,8 +1,8 @@
-import {storeUsage,quotaState} from './quota-store.mjs'
+import {tokenUsage,storeUsage,quotaState,sameReset,oldCycle,cycleOrigin} from './quota-store.mjs'
 // Local, read-only account limits. Credentials never cross the renderer bridge.
 import {execFile,spawn} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
+import {mkdirSync,readFileSync,renameSync,writeFileSync,rmSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -37,7 +37,35 @@ function displayName(value){
 }
 
 // Allowlist protocol fields so unrelated upstream metadata never reaches the UI or its cache.
-function sanitize(data){
+const millis=v=>Number.isFinite(v)&&v>0&&v<4102444800?Math.round(v*1000):null
+function sharedPrediction(w){
+  const p=w.prediction,s=p?.stats,stamp=Date.parse(w.updatedAt),reset=Date.parse(w.resetAt)
+  const target=millis(p?.target),start=millis(s?.start)
+  if(!levels.includes(p?.risk)||!start||!(start<=stamp&&stamp<target&&target<=reset))return null
+  const stats={start,remote:true,days:Number.isInteger(s.days)&&s.days>=0&&s.days<=28?s.days:0,
+    average:number(s.average),r1:number(s.r1),r3:number(s.r3)}
+  const risk=p.risk,observing=p.observing===true,projected=number(p.projected),limit=percent(p.limit)
+  if((observing||!['unknown','exhausted'].includes(risk))&&(limit===null||!observing&&projected===null))return null
+  let plan=null
+  if(target<reset){
+    const at=millis(p.plan?.at),end=millis(p.plan?.end)
+    if(!at||(end||at)!==target||at>target)return null
+    plan={at,end,qualifier:p.plan.qualifier==='by'?'前':p.plan.qualifier==='around'?'左右':''}
+  }
+  return {stats,stamp,target,plan,waiting:p.waiting===true,calendarAvailable:p.calendarAvailable===true,
+    risk,observing,projected,limit,rate:number(p.rate),combined:number(p.combined),weight:p.weight<=1?number(p.weight):null,
+    exhaust:millis(p.exhaust),urgent:millis(p.urgent),cooling:p.cooling===true,low:p.low===true,sustained:p.sustained===true,
+    confidence:['high','medium'].includes(p.confidence)?p.confidence:'low',short:w.durationSeconds<=86400}
+}
+function sharedHistory(rows,windows){
+  if(!Array.isArray(rows))return []
+  return rows.filter(d=>millis(d?.at)&&windows.some(w=>w.type===d.type)&&percent(d.used)!==null&&
+    Number.isFinite(d.coverage)&&d.coverage>=0&&d.coverage<=1&&Number.isInteger(d.resets)&&d.resets>=0)
+    .slice(0,windows.length*7).map(d=>({at:millis(d.at),type:d.type,used:d.used,amount:number(d.amount),
+      coverage:d.coverage,resets:d.resets,valid:d.valid===true}))
+}
+function sanitize(data,proxy=false){
+  const supported=proxy&&data?.predictionVersion===1
   if(data?.version!=='1'||!Array.isArray(data.accounts)||!data.pool||typeof data.stale!=='boolean')fail('unsupported')
   const accounts=data.accounts.map((a,i)=>{
     if(!validId(a.id)||!Array.isArray(a.windows))fail('unsupported')
@@ -47,12 +75,13 @@ function sanitize(data){
       const forecast={status:outdated||!levels.includes(f.status)?'unknown':f.status}
       for(const field of ['estimatedHoursLeft','recommendedDailyPercent','recommendedHourlyPercent','projectedUsedPercent','hourlyPercent'])forecast[field]=outdated?null:number(f[field])
       return {type:w.type,updatedAt:iso(w.updatedAt),usedPercent:percent(w.usedPercent),remainingPercent:percent(w.remainingPercent),elapsedPercent:percent(w.elapsedPercent),
-        durationSeconds:number(w.durationSeconds),resetAt:iso(w.resetAt),stale:outdated,forecast}
+        durationSeconds:number(w.durationSeconds),resetAt:iso(w.resetAt),stale:outdated,forecast,
+        ...(proxy?{prediction:supported&&!outdated?sharedPrediction(w):null}:{})}
     })
     // v1 emits UTC seconds. Reject local dates and invalid dates normalized by Date.parse.
     const until=!stale&&iso(a.subscriptionActiveUntil)
     const validUntil=until&&until.replace('.000Z','Z')===a.subscriptionActiveUntil
-    return {id:a.id,...(validUntil?{subscriptionActiveUntil:until}:{}),name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
+    return {id:a.id,...(supported?{history:sharedHistory(a.daily,windows)}:{}),...(validUntil?{subscriptionActiveUntil:until}:{}),name:mailbox(a.email)||displayName(a.name)||'账号 '+String(i+1).padStart(2,'0'),plan:plan(a.plan),
       status:statuses.includes(a.status)?a.status:'unknown',updatedAt:iso(a.updatedAt),stale,windows}
   })
   const ids=new Set(accounts.map(a=>a.id)),p=data.pool
@@ -60,8 +89,13 @@ function sanitize(data){
   const pool={total:accounts.length,nextRecoveryAt:iso(p.nextRecoveryAt),groups:[]}
   for(const key of statuses)pool[key]=accounts.filter(a=>a.status===key).length
   if(Array.isArray(p.groups))pool.groups=p.groups.filter(g=>period(g.type)).map(g=>({plan:plan(g.plan),type:g.type,durationSeconds:number(g.durationSeconds),remainingPercent:percent(g.remainingPercent),count:number(g.count)}))
-  const resets=(Array.isArray(data.resets)?data.resets:[]).filter(r=>ids.has(r.accountId)&&iso(r.at)&&period(r.type)).map(r=>({id:validId(r.id)?r.id:hash([r.accountId,r.at,r.type]),accountId:r.accountId,at:iso(r.at),type:r.type,reason:['cycle','recovery'].includes(r.reason)?r.reason:'unknown'}))
-  return {version:'1',updatedAt:iso(data.updatedAt),stale:data.stale,partial:data.partial===true,accounts,pool,resets}
+  const resets=(Array.isArray(data.resets)?data.resets:[]).filter(r=>ids.has(r?.accountId)&&iso(r.at)&&period(r.type)).map(r=>{
+    const reason=['cycle','recovery'].includes(r.reason)?r.reason:'unknown'
+    const start=Date.parse(iso(r.cycleStart))
+    const evidence=supported&&reason==='recovery'&&Math.abs(start-Date.parse(r.at))<=3600000
+    return {id:validId(r.id)?r.id:hash([r.accountId,r.at,r.type]),accountId:r.accountId,at:iso(r.at),type:r.type,reason,...(evidence?{cycleStart:start}:{})}
+  })
+  return {version:'1',...(proxy?{predictionSupported:supported}:{}),updatedAt:iso(data.updatedAt),stale:data.stale,partial:data.partial===true,accounts,pool,resets}
 }
 function address(value){
   if(typeof value!=='string'||value.length>2048||/[\\?#\s]/.test(value))fail('invalid')
@@ -83,28 +117,10 @@ function writeLocal(root,file,data){
   try{writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(tmp,join(dir,file))}
   finally{rmSync(tmp,{force:true})}
 }
-// Older proxy caches included the connection revision. Recreate only filenames
-// for this quota endpoint, without reading route credentials or unrelated caches.
-function legacyCycleStarts(root,[identity,target],base){
-  const identities=new Set([identity])
-  try{
-    for(const id of readdirSync(join(root,'luma-routes'))){
-      if(!/^[a-f0-9-]{36}$/.test(id))continue
-      for(const mode of [null,'proxy','chatgpt'])identities.add(hash(['proxy',hash([id,mode]),base]))
-    }
-  }catch{/* Windows and unmanaged connections may have no route directory. */}
-  const starts={}
-  for(const id of identities){
-    const file=hash(['cycle-starts',[id,target]])+'.json'
-    Object.assign(starts,readLocal(root,file))
-  }
-  return starts
-}
-function withCycleStarts(data,root,scope,legacy){
+function withCycleStarts(data,root,scope){
   const file=hash(['cycle-starts',scope])+'.json',starts={}
   let known
   try{known=quotaState(root,scope,file,undefined,'starts')||{}}catch{known=readLocal(root,file)||{}}
-  let previous
   for(const r of data.resets){
     if(r.reason!=='recovery')continue
     const key=hash([r.accountId,r.type,r.at]),account=data.accounts.find(a=>a.id===r.accountId)
@@ -112,10 +128,6 @@ function withCycleStarts(data,root,scope,legacy){
     const start=Date.parse(w?.resetAt)-w?.durationSeconds*1000
     if(Number.isFinite(known[key]))starts[key]=known[key]
     else if(!account?.stale&&!w?.stale&&Math.abs(start-Date.parse(r.at))<=3600000)starts[key]=start
-    else if(legacy){
-      previous??=legacy()
-      if(Number.isFinite(previous[key])&&Math.abs(previous[key]-Date.parse(r.at))<=3600000)starts[key]=previous[key]
-    }
     if(starts[key])r.cycleStart=starts[key]
   }
   if(Object.keys(starts).some(key=>starts[key]!==known[key])){
@@ -132,6 +144,7 @@ async function askMac(origin,target){
   end run`
   try{return (await promisify(execFile)('/usr/bin/osascript',['-e',script,origin,target],{timeout:50000})).stdout.trim()==='允许'}catch{return false}
 }
+const noEndpoint=Symbol('no quota endpoint')
 async function requestJSON(send,url,key,resetAt){
   const headers=key?{Authorization:'Bearer '+key}:{}
   if(key&&resetAt)headers['X-Luma-Reset-At']=String(resetAt)
@@ -141,6 +154,7 @@ async function requestJSON(send,url,key,resetAt){
     const retry=Number(value)>0?Number(value)*1000:Date.parse(value)-Date.now()
     throw Object.assign(Error(),{reason:'limited',retry})
   }
+  if(!key&&[404,405].includes(response.status))return noEndpoint
   if(!response.ok)fail(response.status===404?'unsupported':key&&[401,403].includes(response.status)?'auth':'unavailable')
   if(Number(response.headers?.get('content-length'))>4194304)fail('unsupported')
   try{
@@ -256,13 +270,21 @@ function localUsage(profile,root,now){
       if(prior)samples[type]=prior
     }else{
       const boundary=Date.parse(prior?.resetAt)
+      const last=prior&&{at:prior.lastAt,used:prior.lastUsed,reset:boundary}
+      const reset=Date.parse(resetAt),duration=durationSeconds*1000
+      if(last&&reset>now&&oldCycle(last,now,usedPercent,reset,duration))fail('unavailable')
       const cycle=prior&&boundary<=now&&Date.parse(resetAt)>boundary
       const recovered=prior&&(prior.lastUsed-usedPercent>=2||prior.lastUsed>0&&usedPercent===0)
       if(cycle||recovered)resets.push({id:hash([file,type,stamp]),accountId:id,at:stamp,type,reason:cycle?'cycle':'recovery'})
-      const same=prior&&!cycle&&!recovered&&prior.resetAt===resetAt
-      const start=same?prior.start:prior?now:Date.parse(resetAt)-durationSeconds*1000
-      const base=same?prior.base:prior?usedPercent:0
-      samples[type]={resetAt,start,base,lastUsed:usedPercent,lastAt:now}
+      const anchor=prior?.anchor??boundary
+      const same=prior&&!cycle&&!recovered&&sameReset(anchor,Date.parse(resetAt))
+      const origin=last&&!same&&usedPercent===0?cycleOrigin(last,now,reset,duration):null
+      // Older caches saved the first zero reading instead of the new boundary.
+      const nominal=anchor-duration
+      const legacy=same&&prior.originVersion===undefined&&prior.base===0&&prior.start>nominal&&prior.start-nominal<=3600000
+      const start=same?(legacy?nominal:prior.start):prior?(origin??now):reset-duration
+      const base=same?prior.base:prior&&origin===null?usedPercent:0
+      samples[type]={originVersion:1,resetAt,anchor:same?anchor:Date.parse(resetAt),start,base,lastUsed:usedPercent,lastAt:now}
       const interval=now-prior?.lastAt
       if(same&&interval>=60000&&interval<=3600000&&usedPercent>=prior.lastUsed){
         forecast.recentHourlyPercent=(usedPercent-prior.lastUsed)*3600000/interval
@@ -298,92 +320,53 @@ function localUsage(profile,root,now){
 
 export function createQuotaService({root=home,proxy,official=readOfficial,send=fetch,confirm=askMac,windows=process.platform==='win32'&&!proxy?panel:null,clock=Date.now}={}){
   const connection=proxy||(windows?async()=>{const reply=await windows({kind:'state'});return reply.state}:()=>macConnection(root))
-  const sessions=new Map(),syncing=new Set()
-  function finish(identity,scope,data,form,version){
+  const sessions=new Map(),known=new Map()
+  let loadTokens
+  const identityFor=config=>hash(['proxy',config.version,address(config.url).href])
+  function grant(identity,scope,data,source){
+    const token=randomUUID()
+    if(sessions.size>=24)sessions.delete(sessions.keys().next().value)
+    sessions.set(token,{identity,scope,source,mode:data.mode})
+    data.historyToken=token
+  }
+  function finishLocal(identity,scope,data,form){
     const plan=Number.isSafeInteger(form.plan)&&form.plan>clock()?form.plan:null
-    if(!data.accounts.some(a=>a.windows.some(w=>w.updatedAt||a.updatedAt||data.updatedAt))){
-      for(const a of data.accounts)for(const w of a.windows)w.forecast.status='unknown'
-      return {identity,data}
-    }
-    const state=storeUsage(root,scope,data,clock(),{plan})
-    if(state){
-      const token=randomUUID()
-      if(sessions.size>=24)sessions.delete(sessions.keys().next().value)
-      const due=form.source==='proxy'?state.due:[]
-      sessions.set(token,{identity,scope,data,version,due,plan,source:form.source})
-      data.historyToken=token;data.syncDue=!!due.length
-    }
+    if(storeUsage(root,scope,data,clock(),{plan}))grant(identity,scope,data,form.source)
     return {identity,data}
   }
-  async function history(form){
+  async function clearLocal(form){
     const ctx=sessions.get(form.token)
-    if(!ctx||ctx.source!==form.source||ctx.identity!==form.identity)fail('changed')
-    const {scope,identity,version,plan,source}=ctx,action=form.kind
-    const data=structuredClone(ctx.data)
-    const verify=async()=>{
-      if(!sessions.has(form.token))fail('changed')
-      if(source==='proxy'){
-        const config=await connection();if(!config?.ready||config.version!==version)fail('changed')
-        return config
-      }
-      if((await official(false,root)).identity!==identity)fail('changed')
-    }
-    await verify()
-    if(action==='clear'||action==='resume'){
-      if(!form.confirm)fail('invalid')
-      const result=storeUsage(root,scope,data,clock(),{action})
-      if(!result)fail('unavailable')
-      for(const [token,c] of sessions)if(hash(c.scope)===hash(scope))sessions.delete(token)
-      return {identity,updated:true}
-    }
-    if(source!=='proxy'||!ctx.due.length)fail('invalid')
-    const lock=hash(scope)
-    if(syncing.has(lock))return {identity,busy:true}
-    syncing.add(lock)
-    try{
-      const {account,sync}=ctx.due.shift(),requestedAt=clock(),target=scope[1]
-      const since=Math.floor(Math.max(requestedAt-28*86400000,(sync.last||0)-3600000)/1000)
-      const batch={account,requestedAt,sync:{...sync}}
+    if(!form.confirm||!form.token||ctx&&ctx.source!==form.source)fail('invalid')
+    if(!ctx||ctx.identity!==form.identity)fail('changed')
+    const current=ctx.source==='official'?(await official(false,root)).identity:identityFor(await connection())
+    if(current!==ctx.identity||!sessions.has(form.token))fail('changed')
+    const ok=ctx.mode==='tokens'?tokenUsage(root,ctx.scope,clock(),[],true):storeUsage(root,ctx.scope,null,clock(),{action:'clear'})
+    if(!ok)fail('unavailable')
+    for(const [token,c] of sessions)if(hash(c.scope)===hash(ctx.scope))sessions.delete(token)
+    return {identity:ctx.identity,updated:true}
+  }
+  async function localTokens(config,identity,form){
+    const scope=['tokens',identity],now=clock(),route=form.route?.()
+    const active=!!route?.id&&route.id===(config.selectedId||config.version)&&!!route.provider&&Number.isFinite(route.since)
+    let rows=[],partial=false
+    if(active){
       try{
-        for(const resource of ['history','resets']){
-          const current=await verify()
-          let response
-          if(windows){
-            const reply=await windows({kind:'quota',endpoint:target,version,resource,account,since,confirm:false})
-            if(reply.code)throw Object.assign(Error(),{reason:reply.code,retry:reply.retry})
-            response=reply.data
-          }else{
-            if(target!==address(current.url).origin+'/luma/v1/quota'&&readLocal(root,'trusted.json')!==hash([identity,target]))fail('changed')
-            const key=current.readKey?current.readKey():current.key
-            if(!key)fail('unconfigured')
-            const query=new URLSearchParams({accountId:account,since:String(since),limit:'5000'})
-            response=await requestJSON(send,target+'/'+resource+'?'+query,key)
-          }
-          if(response?.version!=='1'||response.stale!==false||!Array.isArray(response[resource])||response[resource].length>5000)fail('unsupported')
-          batch[resource]=response[resource]
-        }
-        const truncated=batch.history.length===5000||batch.resets.length===5000
-        const truncatedAt=truncated?requestedAt:sync.truncatedAt
-        batch.sync={last:requestedAt,next:requestedAt+21600000,truncatedAt,truncated:truncatedAt>requestedAt-28*86400000}
-      }catch(e){
-        if(e.reason==='changed')throw e
-        const backoff=['unsupported','auth'].includes(e.reason)?21600000:Math.min(3600000,(sync.backoff||30000)*2)
-        Object.assign(batch.sync,{next:requestedAt+Math.max(backoff,e.retry||0),backoff})
-        if(e.reason==='limited')ctx.due.length=0
-        if(e.reason==='auth'){ctx.due.length=0;delete batch.history;batch.recheck=true}
-      }
-      await verify()
-      const saved=storeUsage(root,scope,data,clock(),{remote:[batch],plan})
-      if(!saved)fail('unavailable')
-      if(batch.recheck)return {identity,recheck:true}
-      data.syncDue=!!ctx.due.length;ctx.data=data
-      return {identity,data}
-    }finally{syncing.delete(lock)}
+        loadTokens??=(await import('./usage.mjs')).desktopTokens(root)
+        const result=await loadTokens(route,now)
+        rows=result.rows;partial=!!result.skipped
+      }catch{partial=true}
+      if(form.route?.()?.id!==route.id)fail('changed')
+    }
+    if(identityFor(await connection())!==identity)fail('changed')
+    const tokens=tokenUsage(root,scope,now,rows)
+    const data={mode:'tokens',tokens:{...tokens,active,partial,name:displayName(config.displayName)},updatedAt:new Date(now).toISOString(),accounts:[],resets:[],pool:{total:0},stale:false}
+    grant(identity,scope,data,'proxy')
+    return {identity,data}
   }
   return async function request(form){
-    let identity=''
+    let identity='',previous
     try{
-      if(['history','clear','resume'].includes(form?.kind))return await history(form)
+      if(form?.kind==='clear')return await clearLocal(form)
       if(!['state','load'].includes(form?.kind)||!['proxy','official'].includes(form.source))fail('invalid')
       const load=form.kind==='load'
       if(form.source==='official'){
@@ -392,21 +375,30 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         if(form.identity&&form.identity!==identity)fail('changed')
         if(!load)return {identity,defaultEndpoint:''}
         const {scope,data}=localUsage(profile,root,clock())
-        return finish(identity,scope,data,form)
+        data.mode='official'
+        return finishLocal(identity,scope,data,form)
       }
       const config=await connection()
       if(!config?.ready||!config.version)fail('unconfigured')
       const base=address(config.url),defaultEndpoint=base.origin+'/luma/v1/quota'
-      identity=hash(['proxy',config.version,base.href])
+      identity=identityFor(config)
       if(!load)return {identity,defaultEndpoint}
       if(form.identity&&form.identity!==identity)fail('changed')
       const target=quotaURL(form.endpoint||defaultEndpoint)
       if(!target.startsWith('https:')&&target!==defaultEndpoint)fail('invalid')
       const age=Math.floor(clock()/1000)-form.resetAt
       const resetAt=Number.isSafeInteger(form.resetAt)&&age>=0&&age<=300?form.resetAt:null
+      const scope=[identity,target],marker='capability-'+hash(scope)+'.json'
+      previous=known.get(marker)||readLocal(root,marker)
+      const missing=()=>{
+        if(previous)fail('unavailable')
+        if(target!==defaultEndpoint)fail('unsupported')
+        return localTokens(config,identity,form)
+      }
       let payload
       if(windows){
         const reply=await windows({kind:'quota',version:config.version,endpoint:target,confirm:form.confirm===true,...(resetAt?{resetAt}:{})})
+        if(reply.code==='missing')return await missing()
         if(reply.code)fail(Object.hasOwn(errors,reply.code)?reply.code:'unavailable')
         if(reply.error)fail('unavailable')
         payload=reply.data
@@ -420,6 +412,7 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
           }
         }
         const health=await requestJSON(send,target.replace(/quota$/,'health'))
+        if(health===noEndpoint)return await missing()
         if(health?.service!=='cpa-quota-api'||health.version!=='1'||health.status!=='ok')fail('unsupported')
         const key=config.readKey?config.readKey():config.key
         if(!key)fail('unconfigured')
@@ -428,8 +421,22 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
         if(Array.isArray(payload?.accounts)&&payload.accounts.some(a=>[a?.name,a?.email].some(v=>typeof v==='string'&&v.includes(key))))fail('unsupported')
       }
       if((await connection())?.version!==config.version)fail('changed')
-      const scope=[identity,target]
-      const data=sanitize(payload)
+      const data=sanitize(payload,true)
+      // A previously verified service must not silently downgrade during an outage.
+      if(previous==='server'&&!data.predictionSupported||payload.predictionVersion!=null&&!data.predictionSupported)fail('unavailable')
+      let basic=false
+      if(!data.predictionSupported)for(const account of data.accounts)for(const w of account.windows){
+        if(w.remainingPercent===null&&w.usedPercent!==null)w.remainingPercent=100-w.usedPercent
+        if(w.usedPercent===null&&w.remainingPercent!==null)w.usedPercent=100-w.remainingPercent
+        if(['weekly','five_hour'].includes(w.type)&&w.durationSeconds>0&&w.usedPercent!==null&&
+          Date.parse(w.resetAt)>Date.parse(w.updatedAt||account.updatedAt||data.updatedAt))basic=true
+      }
+      data.mode=data.predictionSupported?'server':basic?'local':'readings'
+      if(data.mode!==previous&&data.mode!=='readings'){
+        known.set(marker,data.mode)
+        try{writeLocal(root,marker,data.mode)}catch{/* Read-only profiles still keep the session guard. */}
+      }
+      if(data.mode==='server')for(const [token,c] of sessions)if(c.identity===identity)sessions.delete(token)
       const connectionName=displayName(config.displayName)||(config.selectedId&&displayName(config.imports?.find(item=>item.id===config.selectedId)?.name))
       for(const account of data.accounts){
         // A local note may only fill in an anonymous label, never override upstream identity.
@@ -439,10 +446,10 @@ export function createQuotaService({root=home,proxy,official=readOfficial,send=f
           account.name=connectionName+' · '+account.name.replace(/^账号\s*/,'')
         }
       }
-      withCycleStarts(data,root,['proxy',target],()=>legacyCycleStarts(root,scope,base.href))
-      return finish(identity,scope,data,form,config.version)
+      if(basic)return finishLocal(identity,['basic',...scope],withCycleStarts(data,root,['basic',...scope]),form)
+      return {identity,data}
     }catch(error){
-      const code=error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
+      const code=previous&&error?.reason==='unsupported'?'unavailable':error?.reason||(error?.name==='TimeoutError'?'timeout':'unavailable')
       return {identity,code,error:errors[code]||errors.unavailable}
     }
   }

@@ -1,7 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createHash,randomUUID} from 'node:crypto'
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createQuotaService} from '../theme/quota-service.mjs'
@@ -91,43 +90,16 @@ test('订阅基于实际消耗预测，额度回升记录历史，切换账号�
   identity='official-2';assert.equal((await request({...form,identity:'official-1'})).code,'changed');assert.deepEqual((await request(form)).data.resets,[])
 })
 
-test('共享账号池仅用同账号有效周期佐证回升，跨周期保留证据，未知原因不冒充回升',async t=>{
-  const root=temporary(t),start=Date.UTC(2026,11,28,8,24),week=604800000
-  const iso=ms=>new Date(ms).toISOString()
-  const w={type:'weekly',durationSeconds:604800,resetAt:iso(start+week)}
-  const r={accountId:'anon1',type:'weekly',at:iso(start+60000),reason:'recovery'}
-  const payload={...sample,updatedAt:iso(start+120000),accounts:[{...sample.accounts[0],windows:[w]}],resets:[r,{...r,reason:'cycle'},{...r,reason:'other'},{...r,at:iso(start-7200000)}]}
-  const request=createQuotaService({root,proxy,send:async url=>json(url.endsWith('/health')?health:payload)})
-  const read=async()=> (await request(load)).data.resets
-  w.stale=true;assert.equal((await read())[0].cycleStart,undefined);w.stale=false
-  assert.deepEqual((await read()).map(x=>[x.reason,x.cycleStart]),[['recovery',start],['cycle',undefined],['unknown',undefined],['recovery',undefined]])
-  w.resetAt=iso(start+2*week);assert.equal((await read())[0].cycleStart,start)
-})
-
-test('同一额度服务跨配置保留周期证据，旧记录仅迁移匹配的账号、周期和时间',async t=>{
-  const root=temporary(t),start=Date.parse('2026-12-28T08:25:03+08:00'),week=604800000
-  const at='2026-12-28T00:27:00.000Z',iso=n=>new Date(n).toISOString()
-  const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
-  const route=randomUUID(),target='https://proxy.test/luma/v1/quota'
-  mkdirSync(join(root,'luma-routes',route),{recursive:true});mkdirSync(join(root,'luma-quota'))
-  const old=hash(['proxy',hash([route,null]),config.url])
-  const file=join(root,'luma-quota',hash(['cycle-starts',[old,target]])+'.json')
-  writeFileSync(file,JSON.stringify({[hash(['anon1','weekly',at])]:start}))
-  let version='new',url=config.url
-  const w={type:'weekly',durationSeconds:604800,resetAt:iso(start+week+86400000)}
-  const r={accountId:'anon1',type:'weekly',at,reason:'recovery'}
-  const payload={...sample,updatedAt:iso(start+86400000),pool:{total:2},accounts:['anon1','anon2'].map(id=>({id,windows:[w]})),
-    resets:[r,{...r,accountId:'anon2'},{...r,type:'monthly'},{...r,at:iso(start+300000)},{...r,at:iso(start+86400000)}]}
-  const request=createQuotaService({root,proxy:async()=>({...config,url,version}),send:async u=>json(u.endsWith('/health')?health:payload)})
-  const starts=async service=>(await service(load)).data.resets.map(x=>x.cycleStart)
-  const expected=[start,undefined,undefined,undefined,start+86400000]
-  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
-  url=config.url;assert.deepEqual(await starts(request),expected)
-  rmSync(file);version='next';w.resetAt=iso(start+week*2)
-  assert.deepEqual(await starts(request),expected)
-  const windows=createQuotaService({root,windows:async form=>form.kind==='state'?{state:{...config,version:'windows'}}:{data:payload}})
-  assert.deepEqual(await starts(windows),expected)
-  url='https://other.test/v1';assert.equal((await starts(request))[0],undefined)
+test('第三方仅接受服务端提供的同账号回升起点，不从本地历史推断',async t=>{
+  const root=temporary(t),start=Date.UTC(2026,11,28,8,24),iso=ms=>new Date(ms).toISOString()
+  const r={id:'e1',accountId:'anon1',type:'weekly',at:iso(start+60000),reason:'recovery',cycleStart:iso(start)}
+  const payload={...sample,predictionVersion:1,resets:[r]}
+  const request=createQuotaService({root,proxy:async()=>config,send:async url=>json(url.endsWith('/health')?health:payload)})
+  const read=async()=> (await request(load)).data.resets[0]?.cycleStart
+  assert.equal(await read(),start)
+  r.cycleStart=iso(start-7200000);assert.equal(await read(),undefined)
+  delete r.cycleStart;assert.equal(await read(),undefined)
+  r.accountId='other';assert.equal(await read(),undefined)
 })
 
 test('订阅提前重置后由新样本重新计算预测，正常到期仍为独立周期',async t=>{
@@ -137,19 +109,19 @@ test('订阅提前重置后由新样本重新计算预测，正常到期仍为�
   const load=async()=> (await request({kind:'load',source:'official'})).data
   await load();now=start;usedPercent=1;reset=start+week
   const fresh=await load();assert.equal(fresh.resets[0].cycleStart,start);assert.equal(fresh.accounts[0].windows[0].forecast.status,'unknown')
-  now+=hour;usedPercent=3;const w=(await load()).accounts[0].windows[0]
+  now+=hour;usedPercent=3;reset+=1000;const w=(await load()).accounts[0].windows[0]
   assert.equal(w.forecast.hourlyPercent,2);assert.equal(w.forecast.estimatedHoursLeft,48.5)
   now=reset;reset+=week;usedPercent=0;assert.equal((await load()).resets.at(-1).reason,'cycle')
 })
 
-test('历史用量仅保留近七天每日最新读数，连接隔离且忽略过期样本',async t=>{
-  const root=temporary(t)
-  let now=+new Date(2026,11,28,12),version='v1',stale=false,used=4
-  const request=createQuotaService({root,clock:()=>now,proxy:async()=>({...config,version}),send:async url=>json(url.endsWith('/health')?health:{...sample,stale,updatedAt:new Date(now).toISOString(),accounts:[{...sample.accounts[0],windows:[{type:'weekly',usedPercent:used}]}]})})
-  const read=async()=> (await request(load)).data.accounts[0].history.map(r=>r.used)
-  assert.deepEqual(await read(),[4]);now+=60000;used=7;assert.deepEqual(await read(),[7])
-  now+=86400000;used=9;assert.deepEqual(await read(),[9,7]);version='v2';assert.deepEqual(await read(),[9])
-  version='v1';stale=true;used=10;assert.deepEqual(await read(),[9,7]);now+=6*86400000;assert.deepEqual(await read(),[9])
+test('官方直登保留本地历史和清除操作，第三方不能复用令牌',async t=>{
+  const root=temporary(t),now=Date.now(),identity='local',form={source:'official',kind:'load'}
+  const service=createQuotaService({root,clock:()=>now,official:async()=>({identity,limits:{rateLimits:{primary:{usedPercent:15,windowDurationMins:300,resetsAt:Math.floor(now/1000)+3600}}}})})
+  const {data}=await service(form);assert.equal(data.accounts[0].history[0].used,15)
+  const op={...form,kind:'clear',identity,token:data.historyToken,confirm:true}
+  assert.equal((await service({...op,source:'proxy'})).code,'invalid')
+  assert.equal((await service(op)).updated,true);assert.equal((await service(op)).code,'changed')
+  assert.deepEqual((await service(form)).data.accounts[0].history,[])
 })
 
 test('使用第三方展示名，匿名账号按连接区分备注，拒绝邮箱、密钥和标记',async t=>{

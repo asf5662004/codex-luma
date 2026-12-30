@@ -6,7 +6,7 @@ export async function checkLayout(root,scene){
   for(const mode of ['zh-CN','en','expanded']){
     if(mode==='expanded'){
       root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
-      if(!q('.q-outlook').textContent.includes(scene.adaptive?'按综合速度，重置时预计剩余 61.4%':'按周期均速，预计提前 9 小时 22 分钟 耗尽'))throw Error('切回中文后预测错误')
+      if(!q('.q-outlook').textContent.includes(scene.adaptive?'按综合速度，重置时预计剩余 61.4%':'按周期均速，预计提前 9 小时 22 分钟 耗尽'))throw Error('切回中文后预测错误 '+q('.q-outlook').textContent)
       // Expand the resources before rendering so live messages and rerenders are stressed too.
       for(const dictionary of [lumaStrings,englishTabs])for(const [key,value] of Object.entries(dictionary)){
         dictionary[key]=value.replace(/\{[^}]+\}|[a-z]+/gi,w=>w.startsWith('{')?w:w+w.slice(0,Math.round(w.length*.4)))
@@ -91,7 +91,21 @@ export async function checkLayout(root,scene){
           }
         }
         if(tab.dataset.tab==='assistant')q('#assistant-cancel').click()
-        if(calendar){q('#rc-grid button[aria-pressed=true]').click();await Promise.resolve()}
+        if(calendar){
+          q('#rc-grid button[aria-pressed=true]').click();await Promise.resolve()
+          const page=q('#reset-calendar'),totals={input:1200000,output:12345}
+          page.connectQuota(({id})=>page.receiveQuota(id,{identity:'demo',data:{mode:'tokens',updatedAt:new Date().toISOString(),
+            historyToken:'fixture',accounts:[],pool:{total:0},tokens:{active:true,windows:{1:totals,3:totals,5:totals,168:totals},days:[{at:Date.now(),...totals}],models:[{model:'sample-model-'.repeat(6),...totals}]}}}))
+          q('#quota-refresh').click();await Promise.resolve()
+          for(const fold of root.querySelectorAll('.q-details,.q-history'))fold.open=true
+          if(!q('.q-window+.q-window')||!visible(q('.q-history button.link')))fail('本机双周期或历史入口缺失')
+          for(const box of root.querySelectorAll('.q-window,.q-history,.q-pace,.q-events,.q-history .rc-row')){
+            if(!visible(box)||box.scrollWidth>box.clientWidth+1)fail('本机统计不可见或溢出 '+name(box))
+            if(mode==='en'&&/[一-鿿]/.test(box.innerText))fail('本机统计漏译 '+name(box))
+          }
+          q('.q-history').open=false
+          page.connectQuota(scene.quotaReply);q('#quota-refresh').click();await Promise.resolve()
+        }
       }
     }
   }

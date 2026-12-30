@@ -160,7 +160,6 @@ FINAL OUTPUT CONTRACT: input is JSON. Rewrite currentDraft only. Preserve origin
 ${role?'Use roleMemory implicitly unless the current request overrides it. Include proposal with roleAction "keep", or "set" with a short role (expertise only, no personal data, credentials, identifiers, paths or project names) for an initial specialist role or explicit lasting switch. Temporary perspectives never change the saved role. Use "clear" only for an explicit request to forget the role.':'Do not infer or add a role. Omit proposal. Preserve any explicit role in currentDraft.'}`
 }
 function replacementCheck(session,current,text){
-  if(session.s.copyOnly)return {blocked:'草稿包含格式，请复制优化稿'}
   if(!text.trim())return {blocked:'请填写提示词。'}
   if(text.length>32000)return {blocked:'草稿最多 32000 字符，请缩短后重试。'}
   for(const before of new Set([current,session.original])){
@@ -169,7 +168,7 @@ function replacementCheck(session,current,text){
     const warning=enhancement.outputIssue(before,text)||previewReason(before,text)
     if(warning)return {warning}
   }
-  return null
+  return session.s.formatted?{formatted:true}:null
 }
 function previewReason(before,after){
   // Ignore list numbering, but keep versions, limits, paths and code intact.
@@ -394,17 +393,20 @@ function mountWriting(panel,parentSignal){
     if(top?.stateNode?.current&&top.stateNode.current!==top)fiber=fiber.alternate
     return fiber
   }
+  function composerModel(node){
+    for(let f=editorOwner(node);f;f=f.return){
+      const props=f.memoizedProps
+      if(props?.modelChangePending)return null
+      if(typeof props?.modelSlug==='string')return props.modelSlug
+    }
+    return ''
+  }
+  page.currentModel=()=>editor?.isConnected&&editor.offsetWidth?composerModel(editor):''
   function optimizationTarget(choice,node=editor){
     if(!provider?.ready)return null
-    let model=choice
-    if(!model){
-      for(let f=editorOwner(node);f;f=f.return){
-        const props=f.memoizedProps
-        if(props?.modelChangePending)return null
-        if(typeof props?.modelSlug==='string'){model=props.modelSlug;break}
-      }
-      model ||= running.runningModel || (!running.pending&&running.runningMode!=='chatgpt'&&provider.model)
-    }
+    let model=choice||composerModel(node)
+    if(model===null)return null
+    model ||= running.runningModel || (!running.pending&&running.runningMode!=='chatgpt'&&provider.model)
     return provider.ids.includes(model)?{version:provider.version,model}:null
   }
   function projectSelection(s){
@@ -570,13 +572,16 @@ function mountWriting(panel,parentSignal){
     button(actions,v?'再次优化':'开始优化',()=>optimize(session)).id='generate'
     if(v){
       const output=get('optimized'),status=get('opt-status')
-      let check,confirming=false
+      if(s.formatted){
+        const note=document.createElement('div');note.id='opt-format'
+        setMessage(note,'opt.formatLoss');get('opt-cost').append(note)
+      }
+      let check
       function updateReplacement(){
-        confirming=false
         check=replacementCheck(session,v.current,v.text)
         replace.disabled=!!check?.blocked
         replace.dataset.blocked=String(replace.disabled)
-        setMessage(replace,'opt.replace')
+        setMessage(replace,s.formatted?'opt.replacePlain':'opt.replace')
         if(check?.change){
           const {token,count,actual}=check.change
           setMessage(status,'opt.tokenChange',{token:token.length>48?token.slice(0,48)+'…':token,count,actual})
@@ -585,24 +590,17 @@ function mountWriting(panel,parentSignal){
       const replace=button(actions,'替换原稿',()=>{
         if(pending||check?.blocked||flow!==session||versions[session.index]!==v)return
         if(identity()!==session.account||JSON.stringify(projectSelection(s))!==JSON.stringify(session.selection))return fail('草稿或配置已变化，请重新优化。')
-        if(check&&!confirming){
-          updateReplacement()
-          confirming=true
-          setMessage(replace,'opt.confirmReplace')
-          return
-        }
         const candidate=!check&&session.roleOn&&sameRoleText(v.generated,v.text)?v.candidate:null
         close();apply(s,v.text,true,candidate)
         if(session.roleOn&&v.cannotBind)unavailable()
       })
-      replace.setAttribute('aria-describedby','opt-status')
+      replace.setAttribute('aria-describedby',s.formatted?'opt-format opt-status':'opt-status')
       output.oninput=()=>{
         v.text=output.value
         if(!sameRoleText(v.generated,v.text))v.candidate=null
         v.reviewed=false
         updateReplacement()
       }
-      get('generate').addEventListener('click',()=>{if(confirming)updateReplacement()},{capture:true})
       updateReplacement()
     }
     if(message||!v)get('opt-status').textContent=message
@@ -705,7 +703,7 @@ function mountWriting(panel,parentSignal){
   function apply(s,value,remember,candidate,quick=false){
     roles.clear()
     if(!sameDraft(snapshot(),s))return hint('输入框或内容发生变化，请核对草稿。')
-    if(!writeDraft(s,value)){
+    if(!writeDraft(s,value,remember&&!quick)){
       if(remember&&!quick&&sameDraft(snapshot(),s))return copyFallback(s,value,'未能写入输入框，请复制优化稿')
       return hint('未能写入输入框，请核对草稿。')
     }

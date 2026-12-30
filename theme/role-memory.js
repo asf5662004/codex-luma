@@ -149,7 +149,7 @@ function observeRoleSubmissions(receipts,signal,identity,unavailable){
         const currentScope=draftScope(draft.editor)
         if(!armed.valid()||origin?.clientThreadId!==currentScope?.clientThreadId||origin?.routeConversationId!==currentScope?.routeConversationId){clear();return unavailable()}
         const current=composerSnapshot(armed.editor)
-        if(!current||current.copyOnly||current.text!==armed.text)return
+        if(!current||current.formatted||current.text!==armed.text)return
         const message=pendingId(armed.editor,armed.thread)
         const token=reading={frame,candidate:armed,message:message!==before?message:null}
         queueMicrotask(()=>{

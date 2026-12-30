@@ -288,3 +288,12 @@ test('Windows 角色存储只经本地桥接，不转给模型或账号服务',a
   await send('commit');await send('read');await send('clear');await send('read')
   assert.equal(results[1][1].role,'设计师');assert.equal(results[3][1].role,'');assert.equal(calls.length,1)
 })
+
+test('Windows 完成通知只唤醒统计，不调用账号服务',async()=>{
+  const {c,calls,window,invoke}=fixture()
+  let wake,count=0
+  window[Symbol.for('local.reader.usage')]={connect(fn){wake=fn}}
+  c.refreshUsage=()=>count++
+  await attachPanel(c,'A',invoke);await wake()
+  assert.equal(count,1);assert.equal(calls.length,1)
+})

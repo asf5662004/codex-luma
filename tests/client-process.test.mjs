@@ -42,19 +42,23 @@ import {bindUpgrade,showUpgrade} from '../theme/bridge.mjs'
 import {runInNewContext} from 'node:vm'
 test('启动设置仅对安装版显示，点击仅请求固定设置入口',async()=>{
   for(const installed of [true,false]){
+    let wake,reads=0
     const events=[],setting={},button={},group={querySelector:()=>setting}
     const host={querySelector:id=>({'#startup-group':group,'#upgrade':button}[id]||{})}
     const connection={
+      refreshUsage:()=>reads++,
       send:async()=>{},
       evaluate(code){
         const {name}=this.upgradeBinding
         return runInNewContext(code,{document:{getElementById:()=>({shadowRoot:host})},
-          window:{[name]:payload=>this.onBinding({name,payload})}})
+          window:{[Symbol.for('local.reader.usage')]:{connect(fn){wake=fn}},[name]:payload=>this.onBinding({name,payload})}})
       }
     }
     await bindUpgrade(connection,()=>events.push('upgrade'),installed?()=>events.push('settings'):undefined)
     const {name,token}=connection.upgradeBinding
     await showUpgrade(connection,'',false)
+    connection.onBinding({name,payload:'wrong/usage'});assert.equal(reads,0)
+    wake();assert.equal(reads,1)
     assert.equal(group.hidden,!installed)
     setting.onclick({isTrusted:false})
     connection.onBinding({name,payload:token+'/settings/extra'})

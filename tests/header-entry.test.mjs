@@ -1,3 +1,4 @@
+import {quotaForecast} from '../theme/quota-forecast.mjs'
 import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,6 +25,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
     ${read('thread-width.js')}
     ${read('panel-help.js')}
     ${read('performance.js')}
+    ${quotaForecast.toString()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     ${['composer','predictions','role-memory','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
@@ -75,6 +77,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       sidebar.innerHTML='<div class="h-toolbar"><button aria-haspopup="menu">Profile</button><div><button aria-label="用量" aria-haspopup="menu" data-icon-size></button><span class="contents"><button data-skydive-launcher>Other</button></span></div></div>'
       document.body.append(sidebar);panel.place();panel.place()
       const usage=$('#luma-usage-entry'),native=sidebar.querySelector('[data-icon-size]'),page=el('#reset-calendar')
+      for(const button of [usage,$('#luma-performance-entry')]){
+        check([button,...button.querySelectorAll('svg, path, circle')].every(node=>getComputedStyle(node).cursor==='default'),button.id+' 使用默认箭头')
+      }
       check(usage.nextElementSibling===native&&!native.offsetWidth&&sidebar.querySelector('[data-skydive-launcher]').offsetWidth,'仅替换原生用量控件')
       native.remove();panel.place();check(usage.nextElementSibling.className==='contents','未登录无原生用量仍保留入口')
       usage.after(native);panel.place()
@@ -107,8 +112,19 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       }
       const glyph=()=>usage.querySelector('path').getAttribute('d'),icons=new Set([glyph()])
       check(usage.dataset.risk==='unknown'&&glyph()&&usage.title.includes('暂无法预测'),'无样本显示问号')
+      Object.assign(reading,{usedPercent:11,durationSeconds:604800,stats:{start:Date.now()-3600000,base:0,days:0}})
+      reading.prediction={risk:'unknown',target:Date.parse(reading.resetAt),stamp:Date.now(),observing:true,limit:89}
+      sample(false,89);icons.add(glyph())
+      check(usage.dataset.risk==='observing'&&usage.title.includes('观察中')&&!usage.title.includes('暂无法预测')&&arc.getAttribute('stroke-dasharray')==='89 100','观察期显示独立沙漏和实际余额')
+      root.host.applyLanguage({mode:'en',system:'en'})
+      check(usage.title.includes('Collecting data')&&!/[一-鿿]/.test(usage.title),'观察提示切换英文')
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      delete reading.prediction;reading.stats={unavailable:true};sample(false,89)
+      check(usage.dataset.risk==='unknown','历史不可用保留问号')
+      delete reading.stats
       for(const [risk,left,rate] of [['ample',64,1],['normal',8,2],['fast',30,20],['insufficient',65,49],['exhausted',0,0]]){
         Object.assign(reading,{usedPercent:100-left,elapsedPercent:50,durationSeconds:604800,forecast:{status:'normal',cycleHourlyPercent:rate}})
+        reading.prediction={risk,target:Date.parse(reading.resetAt),projected:100-left+rate*2,limit:left,exhaust:rate*2>left?Date.now()+left/rate*3600000:null}
         sample(false,left);icons.add(glyph())
         check(usage.dataset.risk===risk&&arc.getAttribute('stroke-dasharray')===left+' 100'&&usage.ariaLabel===usage.title,'圆环和风险同步 '+risk)
         if(risk==='fast'){
@@ -117,9 +133,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
           root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
         }
       }
-      delete reading.forecast
+      delete reading.prediction;delete reading.forecast
       sample(true,57);icons.add(glyph())
-      check(icons.size===7&&usage.dataset.risk==='cached','七种图标各自独立')
+      check(icons.size===8&&usage.dataset.risk==='cached','八种图标各自独立')
       check(arc.getAttribute('stroke-dasharray')==='57 100'&&arc.style.color!==freshColor&&usage.title.includes('18:25')&&usage.ariaLabel.includes('缓存'),'过期灰环显示原始采样时间')
       root.host.applyLanguage({mode:'en',system:'en'})
       check(usage.title.includes('Cached')&&usage.title.includes('57%'),'缓存提示切换英文')
@@ -127,6 +143,22 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       sample(false,64);check(arc.style.color===freshColor&&!usage.title.includes('缓存'),'恢复彩色环')
       el('#quota-refresh').click();page.receiveQuota(requests.at(-1).id,{code:'timeout',error:'timeout'})
       check(usage.title.includes('查询失败')&&usage.title.includes('64%')&&arc.style.color!==freshColor,'失败提示缓存')
+      const replyMode=data=>{
+        el('#quota-refresh').click()
+        page.receiveQuota(requests.at(-1).id,{identity:'old',data:{historyToken:'demo',updatedAt:new Date().toISOString(),pool:{total:0},accounts:[],...data}})
+      }
+      replyMode({mode:'local',accounts:[{id:'demo',name:'Demo',windows:[{...reading,usedPercent:36,remainingPercent:64,stats:{start:Date.now()-3600000,base:0}}]}]})
+      check(el('#quota-results').textContent.includes('本机预测')&&el('.q-history button.link')&&usage.dataset.risk==='observing','基础额度在本机预测并允许清除')
+      const totals={input:1024,output:550}
+      replyMode({mode:'tokens',tokens:{active:true,windows:{1:totals,3:totals,5:totals,168:totals},days:[{at:Date.now(),...totals}],models:[{model:'test-model',...totals}]}})
+      check(usage.dataset.risk==='tokens'&&glyph()&&!icons.has(glyph())&&!usage.title.includes('%')&&root.querySelectorAll('.q-account .q-window').length===2&&el('.q-track.q-unavailable')&&!el('.q-track[aria-valuenow]')&&el('.q-history').textContent.includes('test-model'),'本机统计沿用双周期卡片和历史入口，不伪造百分比')
+      root.host.applyLanguage({mode:'en',system:'en'})
+      check(usage.title.includes('Local Token')&&!/[一-鿿]/.test(el('#quota-results').innerText),'本机统计英语切换')
+      root.host.applyLanguage({mode:'zh-CN',system:'zh-CN'})
+      check(el('#quota-results').textContent.includes('今日 Token')&&el('.q-metric strong').textContent==='—'&&el('.q-reset').textContent.includes('—'),'本机统计切回中文且不显示虚构余额和重置时间')
+      el('.q-details .fold-title').click();check(el('.q-details').open&&el('.q-pace').textContent.includes('预计耗尽时间'),'本机统计共用详情')
+      el('#quota-refresh').click();page.receiveQuota(requests.at(-1).id,{code:'timeout',error:'timeout'})
+      check(usage.dataset.risk==='offline'&&el('.q-details').open&&el('.q-history').textContent.includes('test-model'),'离线保留统计并提示异常')
       sample(false,64);el('#usage-close').click()
       icon.click()
       const appearance=el('[data-page="appearance"]'),workspace=el('[data-page="workspace"]')
@@ -508,6 +540,14 @@ test('登录页独立挂载登录与第三方 API入口，进入主界面后重�
       const result=await ${payload.replaceAll('</script>','<\\/script>')}
       check(result==='登录前设置'&&status()===result,'仅挂载一次')
       const root=document.querySelector('#cp-dock').shadowRoot
+      const revision=root.host.dataset.lumaVisual
+      check(revision?.length===64,'记录当前脚本指纹')
+      delete root.host.dataset.lumaVisual
+      check(status()==='mount','无标记旧版必须重新加载')
+      root.host.dataset.lumaVisual='previous'
+      check(status()==='mount','同版本不同脚本必须重新加载')
+      root.host.dataset.lumaVisual=revision
+      check(status()===result,'相同脚本不重复挂载')
       const button=root.querySelector('#prism')
       const entryLabel=root.host.lang==='en'?'Sign-in and third-party API':'登录与第三方 API'
       check(button.offsetWidth&&button.textContent.includes(entryLabel)&&!document.querySelector('#cp-world'),'入口可见，未注入工作区主题')
@@ -549,6 +589,7 @@ test('账号卡片渲染四种状态，邮箱只作为文本写入',{skip:!exist
     ${read('thread-width.js')}
     ${read('panel-help.js')}
     ${read('performance.js')}
+    ${quotaForecast.toString()}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
     const lumaLanguage={mode:'zh-CN',system:'zh-CN'}

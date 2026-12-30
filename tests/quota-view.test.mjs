@@ -25,6 +25,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
     const now=+new Date(2026,11,27,22,32),at=h=>new Date(now+h*3600000).toISOString()
     Date.now=()=>now
     const weekly={type:'weekly',durationSeconds:604800,usedPercent:3,remainingPercent:97,elapsedPercent:8.64,resetAt:at(153.55),forecast:{status:'ample',projectedUsedPercent:34.87,hourlyPercent:.2075,recommendedDailyPercent:15.16}}
+    weekly.prediction={risk:'ample',target:Date.parse(weekly.resetAt),projected:300/8.64,limit:97*24/153.55,rate:3*100/8.64/168,recentRate:.2075}
     const account={id:'acct',aliasId:'scope-a',name:'账号 13DA2A',plan:'Pro-20x',status:'available',windows:[weekly]}
     const data={accounts:[account],updatedAt:at(0),pool:{total:1,available:1,exhausted:0,abnormal:0}}
     const refresh=()=>$('#quota-refresh').click(),check=(v,k)=>{if(!v)throw Error(k)}
@@ -45,20 +46,29 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       let plans=[],ring
       page.updateRing=(left,describe,cached,risk)=>ring={left,text:describe?.(),risk}
       page.connect(id=>page.receive(id,{history:[],plans}))
-      page.connectQuota(f=>page.receiveQuota(f.id,{identity:f.source,data:f.source==='official'?{...data,accounts:[{...account,name:'demo@example.org'}]}:data}));visible(true)
+      page.connectQuota(f=>page.receiveQuota(f.id,{identity:f.source,data:f.source==='official'&&data.accounts.length===1?{...data,accounts:[{...account,name:'demo@example.org'}]}:data}));visible(true)
       check(!$('.q-overview')&&$('#quota-time').textContent==='22:32 更新','单账号精简标题')
       check($('.q-metric strong').textContent==='97%'&&$('.q-track').getAttribute('aria-valuenow')==='3'&&$('.q-track div').style.width==='3%'&&$('.q-track i').style.left==='8.64%','剩余额度与用量时间对比')
       check($('.q-outlook').innerText.includes('重置时预计剩余 65.28%'),'收起后仍显示预测')
       check(!$('.q-details').open&&$('.q-details').offsetHeight<=$('.q-details .fold-title').offsetHeight+1,'预测说明默认隐藏')
       check($('.q-reset').title.includes('01/03 08:05')&&$('.q-reset').textContent==='距订阅重置 6 天 9 小时 33 分钟','跨年重置时间')
+      const original=weekly.prediction
+      delete weekly.prediction;data.predictionSupported=false;refresh()
+      check(!$('.q-outlook')&&ring.risk==='unknown'&&$('.q-waiting').textContent.includes('当前服务暂不支持用量预测')&&$('.q-metric strong').textContent==='97%','旧服务只显示真实读数，忽略旧版预测')
+      data.predictionSupported=true;weekly.prediction={...original,risk:'fast',projected:109,exhaust:now+100*3600000,calendarAvailable:false}
+      account.history=[{at:now,used:3,type:'weekly',coverage:.8,amount:1,resets:0}];refresh()
+      check(ring.risk==='fast'&&$('.q-events').textContent.includes('预告暂不可用')&&$('.q-history').textContent.includes('北京时间')&&!$('.q-history button.link'),'第三方展示服务端结论和历史，无清除或补录操作')
+      plans=[{id:'local',at:now+3600000,pending:true,posted:now}];$('#rc-refresh').click()
+      check(ring.risk==='fast'&&!$('.q-plan')&&$('.q-reset').textContent.includes('订阅重置'),'本机预告不覆盖服务端预测')
+      plans=[];$('#rc-refresh').click();weekly.prediction=original;delete account.history;refresh()
       const early={...weekly,usedPercent:5,remainingPercent:95,resetAt:at(168-194/60),stats:{start:now-194*60000,base:0,days:0,average:null}}
-      account.windows[0]=early;refresh()
+      $('[data-source=official]').click();account.windows[0]=early;refresh()
       check($('.q-outlook').textContent.includes('观察中')&&ring.text.includes('13.84%')&&!$('.q-depletion'),'冷启动仅展示预算')
       Object.assign(early.stats,{days:14,average:12,remote:true,truncated:true});refresh()
       check($('.q-outlook').textContent.includes('7 小时 39 分钟')&&ring.risk==='fast'&&$('.q-track .q-depletion')&&$('.q-pace').textContent.includes('14.51%'),'综合预测与侧栏、详情和标记一致')
       Object.assign(early,{usedPercent:96,remainingPercent:4});early.stats.r1=8;refresh()
       check($('.q-details').textContent.includes('30 分钟')&&ring.risk==='insufficient','紧急风险提示')
-      account.windows[0]=weekly;refresh()
+      account.windows[0]=weekly;refresh();$('[data-source=proxy]').click();refresh()
       weekly.updatedAt=at(-.3);data.stale=true;refresh()
       check($('#quota-time').textContent==='22:14 采样'&&$('#quota-status').textContent.includes('缓存已过期')&&!$('.q-outlook'),'汇总更新不能掩盖18分钟前的旧样本')
       weekly.updatedAt=at(-.01);data.stale=false;refresh()
@@ -88,6 +98,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       // Only one account has enough recent activity for an earlier depletion warning.
       const cardGeometry=()=>[$('.q-window').offsetHeight,$('#rc-calendar').getBoundingClientRect().top].join('/')
       const poolWindow={...weekly,usedPercent:20,remainingPercent:80,elapsedPercent:2.7,resetAt:at(163.464),forecast:{status:'insufficient',estimatedHoursLeft:17.8}}
+      poolWindow.prediction={risk:'insufficient',target:Date.parse(poolWindow.resetAt),recent:now+17.8*3600000,projected:740,limit:11.7}
       const personalWindow={...poolWindow,usedPercent:21,remainingPercent:79,forecast:{status:'insufficient',cycleHourlyPercent:4.63,recentHourlyPercent:null}}
       $('#drawer').style.width='380px'
       account.windows[0]=poolWindow;refresh()
@@ -100,6 +111,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       check($('.q-metric strong').textContent==='79%'&&geometry===cardGeometry()&&!$('.q-window').textContent.includes('按近期速度耗尽'),'不同预警下切换账号保持卡片高度和日历位置')
       account.windows[0]=poolWindow;$('[data-source=proxy]').click()
       check($('.q-metric strong').textContent==='80%'&&geometry===cardGeometry(),'缓存切回布局一致')
+      $('[data-source=official]').click()
       const burst={...weekly,usedPercent:5,remainingPercent:95,elapsedPercent:9.34,resetAt:at(152.31),forecast:{status:'insufficient',estimatedHoursLeft:55.1,hourlyPercent:1.7241,projectedUsedPercent:267.6}}
       plans=[{id:'p',at:+new Date(at(24)),posted:now,pending:true,qualifier:'前'}];$('#rc-refresh').click()
       account.windows[0]=burst;refresh()
@@ -173,6 +185,7 @@ test('单账号突出剩余额度，详情按账号和周期保留，异常和�
       data.accounts.push({...account,id:'other',name:'账号 02'});data.pool.total=2;refresh()
       check($('.q-overview')&&root.querySelectorAll('.q-details[open]').length===1,'多账号独立详情')
       visible(false);visible(true);check($('.q-details[open]'),'重新打开保留展开状态')
+      $('[data-source=proxy]').click();refresh()
       const globalAt=now-35*60000,start=globalAt+22*60000
       const recovery={accountId:'acct',type:'weekly',at:at(-0.2),reason:'recovery',cycleStart:start}
       const next={...weekly,resetAt:new Date(start+168*3600000).toISOString(),forecast:{status:'unknown'}}
@@ -275,7 +288,7 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       visible(false);now+=299999;tick();visible(true);check(requests.length===4&&metric()==='65%'&&globalLoads===1,'关窗重开复用两类数据')
       now++;tick();check(requests.length===5&&busy&&metric()==='65%'&&!$('#quota-status').textContent,'五分钟无闪屏更新')
       page.receiveQuota(last().id,{code:'timeout',error:'查询超时，请重试。'})
-      check(!busy&&metric()==='65%'&&$('.q-outlook')&&$('#quota-time').textContent,'失败保留有效值和时间')
+      check(!busy&&metric()==='65%'&&!$('.q-outlook')&&$('#quota-time').textContent,'失败保留有效值和时间')
       now+=600001;tick();check(ring===65&&!$('.q-outlook')&&$('#quota-results').textContent.includes('暂停预测'),'过期停预测')
       const reset=at(75000);reply(last(),55,reset);now+=59999;tick();check(requests.length===6,'近重置不提前重复请求')
       now++;tick();check(requests.length===7,'近重置一分钟刷新');reply(last(),50,reset)
@@ -330,7 +343,9 @@ test('双来源独立缓存、乱序响应、到期复查和身份失效',{skip:
       side.connectQuota(r=>{
         if(r.kind==='load'){loads++;hint=r.resetAt}
         const w={type:'weekly',durationSeconds:604800,resetAt:at(84*3600000),elapsedPercent:50,usedPercent:72,remainingPercent:28,forecast:{status:'insufficient'}}
-        side.receiveQuota(r.id,{identity:'official',data:{updatedAt:at(0),accounts:[{id:'a',name:'A',windows:[w]}],pool:{total:1}}})
+        const planned=loads>1&&plan.at>now
+        w.prediction={risk:planned?'ample':'insufficient',projected:planned?72:144,limit:8,target:planned?plan.at:Date.parse(w.resetAt),plan:planned?plan:null,waiting:plan.at<=now}
+        side.receiveQuota(r.id,{identity:'official',data:{predictionSupported:true,updatedAt:at(0),accounts:[{id:'a',name:'A',windows:[w]}],pool:{total:1}}})
       })
       localStorage.setItem('luma-quota-source','proxy');side.startQuota('proxy');check(risk==='insufficient','未同步预告时按个人周期预测')
       now+=300000;plan.at=now+30000;tick()

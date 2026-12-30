@@ -1,5 +1,6 @@
 // Local, read-only Codex turn metrics. Keep message bodies out of metrics.
 // Voice history uses only spoken segments and IDs of explicitly promoted Markdown.
+import {streamClock} from './stream-clock.mjs'
 import {performanceIndex} from './performance.mjs'
 import {homedir} from 'node:os'
 import {join,basename,sep} from 'node:path'
@@ -9,7 +10,7 @@ import {createInterface} from 'node:readline'
 const home=process.env.CODEX_HOME||join(homedir(),'.codex')
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const count=n=>Number.isSafeInteger(n)&&n>=0
-const cache=new Map()
+const cache=new Map(),clock=streamClock(home)
 function messageText(item){
   if(Array.isArray(item?.content))return item.content.map(part=>typeof part?.text==='string'?part.text:'').join('')
   return typeof item?.text==='string'?item.text:''
@@ -68,12 +69,109 @@ export function recordVoice(state,event){
   if(last?.role===b.role)last.text+=b.text
   else v.items.push({role:b.role,text:b.text})
 }
+// The request record and token_count describe the same usage. Keep totals separate
+// from decode timing so rejected samples never remove the other footer metrics.
+function requestUsage(t,b,end){
+  const id=b.response_id||b.message_id,u=b.usage
+  if(!id||!u){t.conflict=true;return}
+  const sample={thread:b.thread_id,output:u.output_tokens,reason:u.reasoning_output_tokens??0,input:u.input_tokens,
+    ms:b.streaming_duration_ms,first:b.time_to_first_token_ms,model:b.model,toolOnly:b.tool_only===true}
+  const prev=t.requests.get(id)
+  if(prev){
+    if(Object.keys(sample).some(k=>prev[k]!==sample[k])||t.items.length)t.conflict=true
+    return
+  }
+  t.requests.set(id,{...sample,end,ready:t.ready,items:t.items})
+  t.items=[];t.ready=end;t.completion=null
+}
+function median(values){
+  const sorted=[...values].sort((a,b)=>a-b),i=Math.floor(sorted.length/2)
+  return sorted.length%2?sorted[i]:(sorted[i-1]+sorted[i])/2
+}
+function reliableRate(s,history){
+  const rate=s.output*1000/s.ms
+  if(!Number.isFinite(rate)||rate<=0)return false
+  if(s.ms>=1000)return true
+  if(rate>800||s.ms<500&&s.ms*10<s.ms+s.first)return false
+  if(s.toolOnly&&s.first>=2000&&s.first>=20*s.ms)return false
+  if(history.length<5)return true
+  const center=median(history),mad=median(history.map(v=>Math.abs(v-center)))
+  return rate<=Math.max(8*center,center+12*mad)
+}
+function decodeTiming(state,t,row,answer){
+  if(t.conflict||t.invalid||!row.output)return
+  const samples=[...t.requests.values()]
+  if(!samples.length&&row.calls===1)samples.push({output:row.output,reason:row.reason})
+  if(samples.length!==row.calls||samples.some(s=>!count(s.output)||!count(s.reason)||s.reason>s.output))return
+  if(samples.reduce((n,s)=>n+s.output,0)!==row.output||samples.reduce((n,s)=>n+s.reason,0)!==row.reason)return
+  if(answer?.tokens&&answer.tokens+row.reason>row.output)return
+  // Keep compression in turn usage and as a time boundary, never in decode speed.
+  const normal=samples.filter(s=>!s.compaction)
+  if(!normal.length||new Set(normal.map(s=>s.model).filter(Boolean)).size>1)return
+  const single=samples.length===1
+  if(normal.some(s=>s.ms!=null&&(!count(s.ms)||!s.ms)||s.first!=null&&!count(s.first)))return
+  const missing=normal.some(s=>s.ms==null)
+  const times=missing&&state.clock?.(t,samples)
+  if(missing&&!times){
+    if(state.clock&&t.start&&samples.some(s=>s.items?.length)&&row.at<=Date.now()&&row.at+10000>Date.now()){
+      row.retry=true
+      return
+    }
+    if(!single||t.tool||samples[0].toolOnly||samples[0].items?.some(item=>item.type.endsWith('_call'))||!count(row.first)||!(row.ms>row.first))return
+  }
+  const timed=samples.flatMap((s,i)=>s.compaction?[]:[{output:s.output,ms:s.ms??(times?times[i][0]/1000:row.ms-row.first),
+    first:s.first??(i===0?row.first:null)??times?.[i]?.[1]??0,
+    toolOnly:s.toolOnly||!!s.items?.length&&s.items.every(item=>item.type.endsWith('_call'))}])
+  if(timed.some(s=>!Number.isFinite(s.ms)||s.ms<=0)||timed.reduce((n,s)=>n+s.ms,0)>row.ms)return
+  const profile=JSON.stringify([normal[0].model||t.model,t.effort,t.tier])
+  state.profiles??={}
+  const history=state.profiles[profile]??=[]
+  let us=0,tokens=0
+  for(const s of timed){
+    if(!reliableRate(s,history))continue
+    if(s.ms>=1000)history.push(s.output*1000/s.ms)
+    us+=Math.round(s.ms*1000);tokens+=s.output
+  }
+  if(!us){row.filtered=true;return}
+  row.decodeMs=us/1000
+  row.decodeTokens=tokens
+  row.approximate=missing
+  if(times)row.reconstructed=true
+}
 export function record(state,event){
   const b=event.payload
   if(b)recordVoice(state,event)
-  if(event.type!=='event_msg'||!b)return
+  if(!b)return
+  const active=state.turn
+  if(event.type==='compacted'&&active){
+    const id=b.compaction_response_id,sample=active.requests.get(id)
+    if(!sample||sample.compaction||b.latest_token_usage_record?.response_id&&b.latest_token_usage_record.response_id!==id)active.conflict=true
+    else sample.compaction=true
+    active.ready=Date.parse(event.timestamp)
+  }
+  if(active&&event.type==='response_item'){
+    const at=Date.parse(event.timestamp)
+    if(['reasoning','function_call','custom_tool_call','web_search_call'].includes(b.type)||b.type==='message'&&b.role==='assistant'){
+      const item={type:b.type,at},done=active.completion
+      // A rollout can be written well after the stream ended. Keep independent
+      // timing only for delayed items, preserving the usual cache signature.
+      if(done&&done.id===b.id&&done.type===b.type&&at-done.end>=100){
+        item.start=done.start;item.end=done.end
+      }
+      active.completion=null
+      active.items.push(item)
+    }else if(['function_call_output','custom_tool_call_output'].includes(b.type)){
+      active.ready=at;active.tool=true
+    }
+  }
+  if(active&&active.id===b.turn_id){
+    if(event.type==='token_usage_record')requestUsage(active,b,Date.parse(event.timestamp))
+    if(event.type==='turn_context')Object.assign(active,{model:b.model,effort:b.effort,tier:b.service_tier})
+  }
+  if(event.type!=='event_msg')return
   if(b.type==='task_started'){
-    state.turn={id:b.turn_id,input:0,output:0,reason:0,calls:0}
+    const start=Date.parse(event.timestamp)
+    state.turn={start,ready:start,items:[],id:b.turn_id,input:0,output:0,reason:0,calls:0,requests:new Map()}
     return
   }
   const t=state.turn
@@ -88,6 +186,13 @@ export function record(state,event){
     t.input+=usage.input_tokens;t.output+=usage.output_tokens;t.reason+=usage.reasoning_output_tokens;t.calls++
   }
   if(!t||b.turn_id!==t.id)return
+  if(b.type==='item_completed'){
+    const {item,started_at_ms:start,completed_at_ms:end}=b
+    const type=item?.type==='Reasoning'?'reasoning':item?.type==='AgentMessage'?'message':null
+    t.completion=type&&typeof item.id==='string'&&item.id&&count(start)&&count(end)&&end>start?
+      {type,id:item.id,start,end}:null
+  }
+  if(b.type==='item_completed'&&!['AgentMessage','Reasoning','UserMessage'].includes(b.item?.type))t.tool=true
   if(b.type==='item_completed'&&b.item?.type==='AgentMessage'){
     const {started_at_ms:start,completed_at_ms:end}=b
     if(typeof b.item.id==='string'&&count(start)&&start>0&&count(end)&&end>start){
@@ -104,6 +209,12 @@ export function record(state,event){
   const row={id:t.id,at:Date.parse(event.timestamp)}
   if(count(b.duration_ms))row.ms=b.duration_ms
   if(count(b.time_to_first_token_ms))row.first=b.time_to_first_token_ms
+  if(!t.calls&&!t.conflict&&!t.invalid){
+    for(const s of t.requests.values()){
+      if(![s.input,s.output,s.reason].every(count)){t.invalid=true;break}
+      t.input+=s.input;t.output+=s.output;t.reason+=s.reason;t.calls++
+    }
+  }
   if(t.calls&&!t.invalid&&t.output>=t.reason){
     Object.assign(row,{input:t.input,output:t.output,reason:t.reason,calls:t.calls})
   }
@@ -115,6 +226,11 @@ export function record(state,event){
     const exact=answer.tokens
     const tokens=exact??estimateTokens(answer.text)
     if(tokens>0)row.answers=[{item:answer.item,tokens,ms:answer.ms,...(exact===null?{estimated:true}:{})}]
+  }
+  if(!b.error&&!['failed','interrupted','cancelled','canceled'].includes(b.status))decodeTiming(state,t,row,answer)
+  if(row.retry&&state.pending){
+    delete t.messages
+    state.pending.set(t.id,t)
   }
   state.rows.set(t.id,row)
 }
@@ -130,6 +246,12 @@ export async function lookup(id,turns){
     cache.set(id,state)
   }
   await append(state)
+  for(const [id,t] of state.pending){
+    const row=state.rows.get(id)
+    delete row.retry
+    decodeTiming(state,t,row)
+    if(!row.retry)state.pending.delete(id)
+  }
   // Resumed sessions may split into multiple rollouts. Search only the same UUID.
   if(!state.historyChecked&&turns.some(t=>!state.rows.has(t))&&basename(state.path).includes(id+'_')){
     const root=realpathSync(join(home,'sessions'))
@@ -144,6 +266,7 @@ export async function lookup(id,turns){
       const older={path}
       await append(older)
       for(const [k,v] of older.voices??[])if(!state.voices.has(k))state.voices.set(k,v)
+      for(const [k,v] of older.pending)if(!state.rows.has(k))state.pending.set(k,v)
       for(const [k,v] of older.rows)if(!state.rows.has(k))state.rows.set(k,v)
     }
     state.historyChecked=true
@@ -152,14 +275,14 @@ export async function lookup(id,turns){
 }
 async function append(state){
   const info=statSync(state.path)
-  if(info.ino!==state.ino||info.size<state.offset)Object.assign(state,{ino:info.ino,offset:0,rows:new Map(),voices:new Map(),voice:null,turn:null,previous:null,historyChecked:false})
+  if(info.ino!==state.ino||info.size<state.offset)Object.assign(state,{clock,pending:new Map(),ino:info.ino,offset:0,rows:new Map(),voices:new Map(),voice:null,turn:null,previous:null,profiles:{},historyChecked:false})
   if(info.size>state.offset){
     const stream=createReadStream(state.path,{start:state.offset,end:info.size-1})
     const lines=createInterface({input:stream,crlfDelay:Infinity})
     for await(const line of lines){
       const len=Buffer.byteLength(line)
       if(state.offset+len>=info.size)break // incomplete trailing line
-      if(/"type":"(?:realtime_item|task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.slice(0,256))){
+      if(/"type":\s*"(?:response_item|realtime_item|token_usage_record|turn_context|compacted|task_started|task_complete|turn_aborted|token_count|item_completed)"/.test(line.slice(0,256))){
         try{record(state,JSON.parse(line))}catch{if(state.turn)state.turn.invalid=true}
       }
       state.offset+=len+1
@@ -167,7 +290,7 @@ async function append(state){
   }
 }
 export function monitorUsage(connection,log){
-  let pending=false,lastError=''
+  let pending=false,queued=false,stopped=false,lastError=''
   const api="window[Symbol.for('local.reader.usage')]"
   const voice="window[Symbol.for('local.luma.voiceHistory')]"
   const performance="window[Symbol.for('local.luma.performance')]"
@@ -187,14 +310,17 @@ export function monitorUsage(connection,log){
     }catch{await send({error:true}).catch(()=>{})}
     finally{if(job===controller)job=null}
   }
-  async function tick(){
+  async function tick(fast=false){
     const c=connection()
-    if(!c||c.closed||pending)return
+    if(stopped||!c||c.closed)return
+    if(pending){if(fast)queued=true;return}
     pending=true
     try{
-      const [req,page,query]=JSON.parse(await c.evaluate(`JSON.stringify([${api}?.request(),${voice}?.request(),${performance}?.request()])`))
-      if(!query)job?.abort()
-      else if(!job&&Number.isSafeInteger(query.id)&&Number.isSafeInteger(query.from))void report(c,query)
+      const [req,page,query]=JSON.parse(await c.evaluate(fast?`JSON.stringify([${api}?.request(true)])`:
+        `JSON.stringify([${api}?.request(),${voice}?.request(),${performance}?.request()])`))
+      if(stopped||c!==connection())return
+      if(!fast&&!query)job?.abort()
+      else if(query&&!job&&Number.isSafeInteger(query.id)&&Number.isSafeInteger(query.from))void report(c,query)
       if(page&&uuid.test(page.id)&&Array.isArray(page.turns)){
         const turns=page.turns.filter(t=>uuid.test(t)).slice(0,100)
         await lookup(page.id,turns)
@@ -207,13 +333,62 @@ export function monitorUsage(connection,log){
       }
       if(!req||!uuid.test(req.id)||!Array.isArray(req.turns))return
       const rows=await lookup(req.id,req.turns.filter(t=>uuid.test(t)).slice(0,100))
-      if(rows.length&&c===connection())await c.evaluate("String("+api+"?.receive("+JSON.stringify(req.id)+","+JSON.stringify(rows)+"))")
+      if(!stopped&&rows.length&&c===connection())await c.evaluate("String("+api+"?.receive("+JSON.stringify(req.id)+","+JSON.stringify(rows)+"))")
       lastError=''
     }catch(e){
       if(lastError!==e.name)log('统计暂不可用 · '+e.name)
       lastError=e.name
-    }finally{pending=false}
+    }finally{
+      pending=false
+      if(queued){queued=false;void tick(true)}
+    }
   }
   const timer=setInterval(tick,1500)
-  return ()=>{clearInterval(timer);job?.abort()}
+  function stop(){stopped=true;queued=false;clearInterval(timer);job?.abort()}
+  stop.refresh=()=>tick(true)
+  return stop
+}
+
+// Separate in-memory index. Only completed desktop turns within the verified
+// route lifetime can contribute to the connection's local Token totals.
+export function desktopTokens(root){
+  const load=performanceIndex(root,(state,event)=>{
+    const b=event.payload
+    if(event.type==='token_usage_record'&&state.turn&&state.turn.id===b.turn_id){
+      const key=b.response_id||b.message_id,u=b.usage
+      if(!key||!count(u?.input_tokens)||!count(u.output_tokens)){state.invalid=true;return}
+      const old=state.requests.get(key)
+      if(old&&(old.input!==u.input_tokens||old.output!==u.output_tokens))state.invalid=true
+      state.requests.set(key,{input:u.input_tokens,output:u.output_tokens})
+      return
+    }
+    if(event.type!=='event_msg'||!['task_started','task_complete','turn_aborted','token_count'].includes(b?.type))return
+    if(b.type==='task_started'){
+      state.started=Date.parse(event.timestamp);state.requests=new Map();state.invalid=false;state.totals=new Set()
+    }
+    if(b.type==='token_count'&&state.turn){
+      const total=b.info?.total_token_usage
+      if(!total)return
+      const key=[total.input_tokens,total.output_tokens,total.reasoning_output_tokens].join('/')
+      if(state.totals.has(key))return
+      state.totals.add(key)
+    }
+    if(b.type==='token_count'&&b.turn_id&&state.turn?.id!==b.turn_id)return
+    record(state,event)
+    if(b.type==='task_complete'){
+      const row=state.rows.get(b.turn_id)
+      if(!row)return
+      row.started=state.started
+      // Some clients emit both events for one request. Use one source per turn.
+      if(!row.calls&&state.requests.size&&!state.invalid){
+        row.input=row.output=0
+        for(const r of state.requests.values()){row.input+=r.input;row.output+=r.output}
+      }
+    }
+  },{persist:false})
+  return async (route,now)=>{
+    const from=Math.max(route.since,now-7*86400000)
+    const {rows,skipped}=await load({from,signal:AbortSignal.timeout(12000)})
+    return {skipped,rows:rows.filter(r=>r.desktop&&r.provider===route.provider&&r.started>=from&&r.started<=r.at&&r.at<=now)}
+  }
 }

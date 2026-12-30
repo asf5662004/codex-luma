@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -71,7 +72,7 @@ test('切换会话后相同统计不再触发页面刷新，更新和关闭仍�
     createElement(){return {dataset:{},addEventListener(){},remove(){if(this===label)label=null},matches:()=>false,
       setAttribute(k,v){if(k==='aria-label')changes++;this[k]=v},getAttribute(k){return this[k]}}}}
   const window={addEventListener(){}},opt={enabled:true,statOutput:true,statHistory:true,statDetails:true}
-  const render=runInNewContext(source+';attachMetrics(opt,signal)',{document,window,opt,signal:new AbortController().signal,
+  const render=runInNewContext(source+';attachMetrics(opt,signal)',{formatMessage:runInNewContext(languageScript()+';formatMessage'),document,window,opt,signal:new AbortController().signal,
     localStorage:{getItem(){},setItem(){}},setInterval(){},clearInterval(){}})
   const api=window[Symbol.for('local.reader.usage')]
   const receive=output=>api.receive('a',[{id:'1',output,input:20,reason:1,calls:1}])
@@ -90,6 +91,42 @@ test('切换会话后相同统计不再触发页面刷新，更新和关闭仍�
   assert.equal(api.request().id,'b')
   response.dataset.responseUpdateThread='a';render()
   assert.match(label.textContent,/7 tok/)
+  opt.statSpeed=true;opt.statFirst=true;opt.statTime=true
+  api.receive('a',[{id:'1',output:5048,input:1,reason:83,calls:1,decodeMs:103871,approximate:true,first:10105,ms:113976}])
+  assert.match(label.textContent,/速度 ≈ 48.6 tok\/s.*首字 10.11 s.*整轮输出 5,048 tok.*总耗时 1分54秒/)
+  api.receive('a',[{id:'1',output:500,input:1,reason:83,calls:2,first:2000,ms:15000,answers:[{tokens:300,ms:3000}]}])
+  assert.match(label.textContent,/速度 —.*首字 2.00 s.*整轮输出 500 tok.*总耗时 0分15秒/)
+  opt.statDetails=true
+  api.receive('a',[{id:'1',output:13127,input:1,reason:912,calls:29,first:6194,ms:500694,decodeTokens:13097,decodeMs:267825.919,approximate:true,reconstructed:true}])
+  assert.match(label.textContent,/速度 ≈ 48.9 tok\/s.*整轮输出 13,127 tok/)
+  assert.match(label.dataset.detail,/按事件时间重建耗时.*\n.*13,097 tok/)
   opt.enabled=false;render()
   assert.equal(label,null)
+})
+
+test('完成时立即读取当前轮，按 100/250/500 ms 重试，数据到齐、切换和卸载后停止',()=>{
+  const timers=new Map(),ctrl=new AbortController(),calls=[]
+  const response={dataset:{responseUpdateThread:'a',responseUpdateTurn:'1'},clientWidth:300,querySelector:()=>null}
+  const document={body:{append(){}},addEventListener(){},createElement:()=>({dataset:{},addEventListener(){},setAttribute(){},remove(){},matches:()=>false}),
+    querySelectorAll:q=>q.startsWith('main ')?[response]:[]}
+  let message,now=0
+  const window={addEventListener(type,fn){if(type==='message')message=fn}}
+  const render=runInNewContext(source+';attachMetrics({enabled:true,statSpeed:true,statHistory:true},signal)',{
+    document,window,signal:ctrl.signal,localStorage:{getItem(){},setItem(){}},setInterval(){},clearInterval(){},
+    setTimeout(fn,ms){timers.set(ms,fn);return ms},clearTimeout(ms){timers.delete(ms)}})
+  const api=window[Symbol.for('local.reader.usage')]
+  api.connect(()=>calls.push([now,api.request(true)?.turns[0]]))
+  const done=(id='1',hostId='local')=>message({source:window,data:{type:'mcp-notification',hostId,method:'turn/completed',params:{threadId:'a',turn:{id,status:'completed'}}}})
+  const step=ms=>{now=ms;const fn=timers.get(ms);timers.delete(ms);fn?.()}
+  done('1','remote');assert.equal(calls.length,0)
+  done();done();assert.deepEqual(calls,[[0,'1']]);assert.deepEqual([...timers.keys()],[100,250,500])
+  step(100);api.receive('a',[{id:'1',retry:true}]);step(250);step(500)
+  assert.deepEqual(calls,[[0,'1'],[100,'1'],[250,'1'],[500,'1']])
+  response.dataset.finalResponse='true';assert.equal(api.request().turns[0],'1')
+  api.receive('a',[{id:'1',decodeMs:1000,output:25}]);assert.equal(api.request(),null)
+  response.dataset.responseUpdateTurn='2';render();done('2');assert.equal(calls.length,5)
+  api.receive('a',[{id:'2',decodeMs:1000,output:20}]);assert.equal(timers.size,0)
+  response.dataset.responseUpdateTurn='3';done('3');response.dataset.responseUpdateThread='b';step(100)
+  assert.equal(calls.length,6);assert.equal(api.request(true),null)
+  ctrl.abort();assert.equal(timers.size,0)
 })

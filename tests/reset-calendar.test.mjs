@@ -213,7 +213,7 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
       Date.now=()=>now;window.setInterval=fn=>{tick=fn;return 1}
       const at=h=>new Date(now+h*3600000).toISOString()
       const account=id=>({id,name:'账号 <img>'+id,status:'available',plan:'Plus',updatedAt:at(0),windows:[
-        {type:'weekly',durationSeconds:604800,usedPercent:used,remainingPercent:100-used,elapsedPercent:50,resetAt:at(84),forecast:{status:'insufficient',estimatedHoursLeft:32.67,hourlyPercent:0.857,recommendedDailyPercent:8}},
+        {type:'weekly',durationSeconds:604800,usedPercent:used,remainingPercent:100-used,elapsedPercent:50,resetAt:at(84),prediction:{risk:'insufficient',target:Date.parse(at(84)),projected:144,limit:8,exhaust:now+32.67*3600000},forecast:{status:'insufficient',estimatedHoursLeft:32.67,hourlyPercent:0.857,recommendedDailyPercent:8}},
         {type:'five_hour',durationSeconds:18000,usedPercent:100,remainingPercent:0,elapsedPercent:60,resetAt:at(2)}]})
       const check=(v,k)=>{if(!v)throw Error(k)}
       try{
@@ -222,7 +222,7 @@ test('订阅与全局日历独立加载，切换、权限清理、回升和预�
         page.connectQuota(f=>{
           if(f.kind==='load')loads++
           const accounts=f.source==='proxy'?[account('a'),account('b')]:[{...account('c'),name:'林可'}]
-          page.receiveQuota(f.id,error?{error,code:error}:{identity:f.source,data:{accounts,updatedAt:at(0),stale,pool:{total:accounts.length,available:1,abnormal:0,exhausted:1}}})
+          page.receiveQuota(f.id,error?{error,code:error}:{identity:f.source,data:{accounts,resets:used===10?[{accountId:'b',at:at(0),type:'weekly',reason:'recovery'}]:[],updatedAt:at(0),stale,pool:{total:accounts.length,available:1,abnormal:0,exhausted:1}}})
         })
         let ring
         page.updateRing=value=>ring=value

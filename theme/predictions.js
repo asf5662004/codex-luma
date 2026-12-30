@@ -90,7 +90,7 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
   function reset(){stopCheck();saved.clear();cancel();messages.clear()}
   function empty(draft=snapshot()){
     if(signal.aborted||!proxy||prefs.apiPrediction!==true||document.hidden)return
-    if(!draft||draft.text||draft.copyOnly||!draft.editor.offsetWidth)return
+    if(!draft||draft.text||draft.formatted||!draft.editor.offsetWidth)return
     const box=draft.editor.closest('[data-composer-surface-variant]')
     if(box.querySelector('[data-cumberbatch]'))return
     return draft
@@ -173,7 +173,7 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       }
       const id=current?.thread,entry=saved.get(id)
       if(!job&&entry&&current.turn){
-        if(current.text||current.copyOnly||entry.record.until<=Date.now()){saved.delete(id);cache.forget(slot(id))}
+        if(current.text||current.formatted||entry.record.until<=Date.now()){saved.delete(id);cache.forget(slot(id))}
         else if(draft&&entry.key===id+'/'+draft.turn&&cache.get(entry.record.key)?.text===entry.text){
           saved.delete(id)
           job={...entry,id,draft}

@@ -37,7 +37,8 @@ async function monitor(port,appPid,start){
   writeFileSync(stateFile,token,{flag:'wx',mode:0o600})
   const active=()=>{try{return read(stateFile)===token&&read('.port')===port}catch{return false}}
   let session,timer,resume,dirty=false,stopped=false
-  const dev=(await import('./scripts/dev-route.mjs')).devPanel(appPid,()=>session)
+  const {devPanel,runningRoute}=await import('./scripts/dev-route.mjs')
+  const dev=devPanel(appPid,()=>session),since=Date.now()
   function wake(){
     dirty=true
     if(resume)resume()
@@ -111,6 +112,11 @@ async function monitor(port,appPid,start){
           if(owner(port)!==appPid)break
           session=await connect(port,appPid)
           session.wake=wake
+          session.refreshUsage=stopUsage.refresh
+          session.quotaRoute=()=>{
+            const route=runningRoute(appPid)
+            return route?.provider?{id:route.id,provider:route.provider,since}:null
+          }
           try{
             await bindUpgrade(session,()=>{
               if(!updating)pendingUpgrade=requestUpgrade()

@@ -35,7 +35,15 @@ export async function showPanel(scene,defaults,css,mount){
   if(scene.adaptive)weekly.stats={start:now-2*3600000,base:0,days:14,average:12,remote:true,truncated:true,r1:2,r3:null}
   const short={type:'five_hour',durationSeconds:18000,usedPercent:18,remainingPercent:82,elapsedPercent:40,
     resetAt:new Date(now+3*3600000).toISOString(),forecast:{status:'ample',hourlyPercent:9,projectedUsedPercent:45}}
-  const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{historyToken:scene.layout?'fixture':null,updatedAt:new Date(now).toISOString(),
+  // Fixed server results, independent of the browser's calendar and local usage history.
+  const target=planned.end||planned.at
+  short.prediction={risk:'ample',target:Date.parse(short.resetAt),projected:45,limit:82/3,rate:9,recentRate:9}
+  weekly.prediction={risk:'ample',plan:planned,target,projected:25+48*25/84,limit:37.5,rate:25/84}
+  if(scene.details)weekly.prediction={risk:'normal',plan:planned,target,projected:98.12,limit:83*24/26,rate:3.12,recentRate:3.21,recent:now+83/3.21*3600000}
+  if(scene.layout)weekly.prediction=scene.adaptive?
+    {risk:'ample',plan:planned,target,projected:38.6,limit:47.5,rate:2.5,weight:.9,combined:.7,stats:weekly.stats,stamp:now,confidence:'medium'}:
+    {risk:'fast',plan:planned,target,projected:5+48*5/2.0328,limit:47.5,rate:5/2.0328,exhaust:now+95*2.0328/5*3600000}
+  const quotaReply=({id,source})=>calendar.receiveQuota(id,scene.signedOut&&source==='official'?{code:'signed_out',error:'请先登录 ChatGPT 账号。'}:{identity:'demo',data:{mode:scene.layout?(source==='official'?'official':'server'):undefined,historyToken:scene.layout&&source==='official'?'fixture':null,updatedAt:new Date(now).toISOString(),
     accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,coverage:scene.adaptive ? .85 : null,resets:1,amount:10,type:'weekly',used:weekly.usedPercent}],windows:scene.details?[weekly]:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply

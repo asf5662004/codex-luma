@@ -88,8 +88,8 @@
             <div id="title-results" aria-live="polite"></div>
           </div>
           <div data-fold data-group="stats"><div class="fold-title">回复统计</div>
-            ${helpSwitch('statLive','实时输出速度','正文末尾显示最近 3 秒的估算速度，≈ 表示估算值。完成后仅计算最终正文速度，缺少记录时不显示速度。总耗时含工具等待。首字取自 Codex 记录。关闭历史统计会隐藏首次启用前的回复数据。')}
-            ${sw('statSpeed','显示正文速度')}
+            ${helpSwitch('statLive','实时输出速度','')}
+            ${sw('statSpeed','<span id="stat-speed-label"></span>')}
             ${sw('statFirst','显示首字时间')}
             ${sw('statOutput','显示整轮输出量')}
             ${sw('statTime','显示总耗时')}
@@ -191,6 +191,8 @@
       <div class="usage-head"><strong id="usage-heading"></strong><button id="usage-refresh" aria-label="刷新">↻</button><button id="usage-close" aria-label="关闭面板">×</button></div>
       <div id="reset-calendar"></div>
     </section>`
+  setMessage($('#statLive-note'),'perf.help')
+  setMessage($('#stat-speed-label'),'perf.show')
   all('[data-fold]').forEach(mountFold)
   const groups=all('[data-group]')
   for(const group of groups){
@@ -798,7 +800,7 @@
   if(perf)perf.entry.onclick=()=>showPerformance(perf.panel.hidden,true)
   const usageStyle=document.createElement('style')
   usageStyle.textContent=`[data-luma-replaced-usage]{display:none!important}
-    :is(#luma-usage-entry,#luma-performance-entry){display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:pointer;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
+    :is(#luma-usage-entry,#luma-performance-entry){display:grid;place-items:center;width:36px;height:36px;flex:none;background:transparent;color:inherit;cursor:default;border:0;border-radius:10px;padding:0;-webkit-app-region:no-drag}
     :is(#luma-usage-entry,#luma-performance-entry)[hidden]{display:none}
     :is(#luma-usage-entry,#luma-performance-entry):is(:hover,[aria-expanded=true]){background:color-mix(in srgb,currentColor 9%,transparent)}
     body:has(#luma-writing[data-modal]) #luma-performance-entry[data-floating]{display:none}
@@ -809,17 +811,19 @@
   const ringIcons={
     ample:'M12 17V7m-4 4 4-4 4 4',normal:'M7.5 12l3 3 6-6',fast:'M12 7.5v5.5m0 3v.25',
     insufficient:'M12 6.5 18 16.5H6ZM12 10.5v2m0 2v.1',exhausted:'M8 8l8 8m0-8-8 8',
+    observing:'M8.5 6.5h7v2L12 12l3.5 3.5v2h-7v-2L12 12 8.5 8.5Z',
+    tokens:'M7 17V12M12 17V6M17 17V9',offline:'M6 6l12 12M12 7v3m0 6v1',
     unknown:'M9 10a3 3 0 1 1 4.5 2.6Q12 13.3 12 14m0 2.5v.1',cached:'M12 7.5V12l3 2'
   }
   function updateRing(percent,describe,cached,risk='unknown'){
     lastRing=[percent,describe,cached,risk]
-    const state=cached?'cached':Number.isFinite(percent)?risk:'none'
+    const state=cached?'cached':Number.isFinite(percent)||['tokens','offline'].includes(risk)?risk:'none'
     usageButton.dataset.risk=state
     const glyph=usageButton.querySelector('path')
     glyph.setAttribute('d',ringIcons[state]||'')
     const arc=usageButton.querySelector('circle:last-child')
     arc.setAttribute('stroke-dasharray',`${percent??0} 100`)
-    arc.style.color=glyph.style.color=cached?'GrayText':state==='unknown'?'#888':
+    arc.style.color=glyph.style.color=cached?'GrayText':(state==='unknown'||state==='observing'||state==='offline')?'#888':
       state==='exhausted'||state==='insufficient'?'#cc3845':state==='fast'?'#ce7918':'#168465'
     const key=cached?(cached.failed?'usage.failedRing':'usage.cachedRing'):'usage.ring'
     usageButton.title=Number.isFinite(percent)?formatMessage(key,{percent:percent+'%',date:cached?.updated}):formatMessage('usage.title')

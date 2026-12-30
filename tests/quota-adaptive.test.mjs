@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {join} from 'node:path'
@@ -48,57 +48,17 @@ test('同日恢复两次累计 17，轻微回退不重复计数，长空档不�
   const {stats}=summarize(series,[],now,7*day);assert.equal(stats.r1,4);assert.equal(stats.r3,4)
   assert.equal(summarize(series,[{at:now-hour/2,reason:'recovery'}],now,7*day).stats.r1,null)
 })
-test('SQLite 迁移幂等、旧日末读数不参与训练，重复补录及清除隔离',t=>{
-  const root=rootFor(t),scope=['v1','https://local.test'],legacy=hash(['usage-days',scope])+'.json'
+test('官方历史迁移幂等，旧日末读数不参与训练，清除隔离',t=>{
+  const root=rootFor(t),scope='official',legacy=hash(['usage-days',scope])+'.json'
   mkdirSync(join(root,'luma-quota'));writeFileSync(join(root,'luma-quota',legacy),JSON.stringify([{id:hash('one'),at:now-day,type:'weekly',used:78}]))
   const d=data(weekly(100,50)),a=d.accounts[0],w=a.windows[0]
-  storeUsage(root,scope,d,now);assert.equal(a.history[1].amount,null);assert.equal(w.stats.days,0)
-  const history=Array.from({length:385},(_,i)=>({accountId:'one',type:'weekly',durationSeconds:604800,at:iso(now-(384-i)*hour/4),resetAt:w.resetAt,usedPercent:2+i/8}))
-  for(let j=0;j<2;j++)storeUsage(root,scope,d,now,{remote:[{account:'one',requestedAt:now,sync:{},history}]})
-  assert.equal(w.stats.days,3);assert.equal(w.stats.average,12);assert.equal(a.history[1].valid,true)
+  storeUsage(root,scope,d,now);storeUsage(root,scope,d,now);assert.equal(a.history[1].amount,null);assert.equal(w.stats.days,0)
   const db=new DatabaseSync(join(root,'luma','quota.sqlite'));t.after(()=>db.close())
   const count=name=>db.prepare(`SELECT count(*) n FROM quota_${name}`).get().n
-  assert.equal(count('samples'),385);assert.equal(count('forecasts'),1)
-  storeUsage(root,'other',data(weekly()),now);assert.equal(count('samples'),386)
+  assert.equal(count('samples'),2);assert.equal(count('forecasts'),1)
+  storeUsage(root,'other',data(weekly()),now);assert.equal(count('samples'),3)
   assert.ok(storeUsage(root,scope,d,now,{action:'clear'}).cleared);assert.equal(count('samples'),1)
-  storeUsage(root,scope,d,now);assert.equal(d.historyPaused,true);assert.equal(a.history.length,0)
-  assert.equal(storeUsage(root,scope,d,now,{remote:[{account:'one',requestedAt:now,sync:{},history}]}),null)
-  assert.doesNotMatch(readFileSync(join(root,'luma','quota.sqlite')).toString(),/https:\/\/local.test/)
-})
-for(const platform of ['mac','windows'])test(platform+' 按当前授权补录，不跨账号，不在历史请求附带重置头',async t=>{
-  const root=rootFor(t),calls=[],config={ready:true,version:'a',url:'https://service.test/v1',key:'dummy-secret'},w=weekly(80,40)
-  const reply=kind=>kind==='health'?{version:'1',service:'cpa-quota-api',status:'ok'}:kind==='quota'?data(w):{version:'1',stale:false,[kind]:kind==='history'?['one','two'].map(accountId=>({accountId,type:w.type,durationSeconds:w.durationSeconds,resetAt:w.resetAt,usedPercent:30,at:iso(now-day)})):[]}
-  const send=async(url,options)=>{const u=new URL(url),kind=u.pathname.split('/').at(-1);if(['history','resets'].includes(kind)){assert.equal(u.searchParams.get('accountId'),'one');assert.equal(options.headers['X-Luma-Reset-At'],undefined);calls.push(kind)}return {ok:true,json:async()=>reply(kind)}}
-  const windows=async form=>{assert.ok(!JSON.stringify(form).includes(config.key));if(form.kind==='state')return {state:config};if(form.resource){assert.equal(form.account,'one');calls.push(form.resource)}return {data:reply(form.resource||'quota')}}
-  const service=createQuotaService({root,clock:()=>now,...(platform==='mac'?{proxy:async()=>config,send}:{windows})})
-  const request={source:'proxy',kind:'load'},first=await service(request)
-  assert.equal(first.data.syncDue,true);assert.deepEqual(calls,[])
-  const op={...request,identity:first.identity,kind:'history',token:first.data.historyToken}
-  const next=await service(op);assert.deepEqual(calls,['history','resets']);assert.equal(next.data.accounts[0].history.length,2)
-  assert.equal((await service(request)).data.syncDue,false);assert.equal((await service({...op,kind:'clear'})).code,'invalid')
-  assert.equal((await service({...op,kind:'clear',confirm:true})).updated,true)
-  const paused=await service(request);assert.equal(paused.data.historyPaused,true);assert.equal(paused.data.syncDue,false)
-  assert.equal((await service({...op,token:paused.data.historyToken,kind:'resume',confirm:true})).updated,true)
-  assert.equal((await service(request)).data.syncDue,true)
-})
-
-test('历史缺失、限流与过期授权不影响当前余额，切换配置丢弃迟到结果',async t=>{
-  const root=rootFor(t),config={version:'v1',url:'https://quota.test',ready:true,key:'dummy'}
-  let mode='limited',clock=now
-  const send=async url=>{
-    if(url.includes('/history?')){
-      if(mode==='limited')return {ok:false,status:429,headers:{get:()=> '600'}}
-      if(mode==='changed')config.version='v2'
-      return {ok:true,json:async()=>({version:'1',stale:false,history:[]})}
-    }
-    return {ok:true,json:async()=>url.endsWith('/health')?{version:'1',service:'cpa-quota-api',status:'ok'}:data(weekly())}
-  }
-  const service=createQuotaService({root,proxy:async()=>config,clock:()=>clock,send})
-  const load=()=>service({source:'proxy',kind:'load'})
-  const sync=r=>service({source:'proxy',kind:'history',token:r.data.historyToken,identity:r.identity})
-  const r=await sync(await load());assert.equal(r.data.accounts[0].windows[0].remainingPercent,95)
-  clock+=300000;assert.equal((await load()).data.syncDue,false)
-  clock+=300000;mode='changed';assert.equal((await sync(await load())).code,'changed')
+  storeUsage(root,scope,d,now);assert.equal(a.history.length,0)
 })
 test('新版结构或损坏数据库不被覆盖，保留预算但不做历史预测',t=>{
   const root=rootFor(t);mkdirSync(join(root,'luma'))
@@ -117,16 +77,52 @@ test('按原始预测回放，排除未决周期并统计初期误报及漏报',
   assert.equal(old.falseRed,1);assert.equal(next.falseRed,0);assert.equal(next.missed,1);assert.equal(next.excluded,1);assert.equal(next.earlyFalseRate,null)
 })
 
-test('单次历史满 5000 条仅计算可用日期，跨套餐不带入原有历史',async t=>{
-  const root=rootFor(t),w=weekly(100,45),config={ready:true,url:'https://quota.test',version:'id',key:'dummy'}
-  let plan='Plus'
-  const history=Array.from({length:5000},(_,i)=>({accountId:'one',at:iso(now-i*60000),type:w.type,usedPercent:45-i/200,resetAt:w.resetAt,durationSeconds:w.durationSeconds}))
-  const send=async url=>{const d=data(w);d.accounts[0].plan=plan
-    return {ok:true,json:async()=>url.endsWith('/health')?{service:'cpa-quota-api',version:'1',status:'ok'}:url.includes('/history?')?{version:'1',stale:false,history}:d}}
-  const service=createQuotaService({root,clock:()=>now,proxy:async()=>config,send})
-  const load=()=>service({source:'proxy',kind:'load'}),r=await load()
-  const sync=await service({source:'proxy',kind:'history',identity:r.identity,token:r.data.historyToken})
-  const stats=sync.data.accounts[0].windows[0].stats
-  assert.equal(stats.truncated,true);assert.ok(stats.days>0&&stats.days<4)
-  plan='Pro';const next=await load();assert.equal(next.data.accounts[0].windows[0].stats.days,0)
+test('周额度允许一分钟内的时间波动，真实回升、到期和超限变更仍分段',()=>{
+  const reset=now+162*hour
+  const points=Array.from({length:25},(_,i)=>point((i-24)*15,i/2,reset+[0,1000,4000,60000][i%4]))
+  const statsOf=(list,events=[])=>summarize(list,events,now,7*day).stats
+  const stats=statsOf(points)
+  assert.equal(stats.start,now-6*hour);assert.equal(stats.r1,2);assert.equal(stats.r3,2)
+  assert.equal(predict(weekly(6,12,stats)).observing,false)
+  for(const last of [point(0,12,reset+60001),point(0,2,reset+1000)])assert.equal(statsOf([...points.slice(0,-1),last]).start,now)
+  assert.equal(statsOf(points,[{at:now,reason:'cycle'}]).start,now)
+  assert.equal(statsOf([point(-5,3,now),point(0,4,now+1000)]).start,now)
+})
+for(const platform of ['mac','windows'])test(platform+' 已确认统一服务后拒绝静默降级，设备不写历史',async t=>{
+  const root=rootFor(t),config={ready:true,version:'a',url:'https://service.test/v1',key:'dummy-secret'}
+  const w=weekly(3,5),payload=data(w),a=payload.accounts[0]
+  w.updatedAt=iso(now);w.forecast={status:'ample',hourlyPercent:10};payload.predictionVersion=1
+  w.prediction={risk:'normal',observing:false,target:now/1000+3600,plan:{at:now/1000+3600},calendarAvailable:true,
+    projected:92,limit:95,confidence:'medium',stats:{start:(now-hour*3)/1000,days:7,r1:1,r3:2,token:'secret'}}
+  a.daily=[{type:'weekly',at:now/1000,used:5,amount:2,coverage:.7,resets:1,valid:false,token:'secret'}]
+  const calls=[]
+  const send=async url=>{calls.push(url);return {ok:true,json:async()=>url.endsWith('/health')?{version:'1',service:'cpa-quota-api',status:'ok'}:payload}}
+  const windows=async form=>{if(form.kind==='state')return {state:config};calls.push(form.endpoint);return {data:payload}}
+  const service=createQuotaService({root,clock:()=>now,...(platform==='mac'?{proxy:async()=>config,send}:{windows})})
+  const load=async()=> (await service({source:'proxy',kind:'load',plan:now+5000})).data
+  const d=await load(),account=d.accounts[0],view=account.windows[0]
+  assert.equal(view.prediction.risk,'normal');assert.equal(view.prediction.target,now+hour);assert.equal(view.prediction.stats.r3,2)
+  assert.equal(account.history[0].amount,2);assert.equal(view.stats,undefined);assert.doesNotMatch(JSON.stringify(d),/secret|historyToken|syncDue/)
+  w.prediction.target=0;assert.equal((await load()).accounts[0].windows[0].prediction,null)
+  delete payload.predictionVersion
+  assert.equal((await service({source:'proxy',kind:'load'})).code,'unavailable')
+  for(const kind of ['history','resume','clear'])assert.equal((await service({kind,source:'proxy',confirm:true})).code,'invalid')
+  assert.ok(calls.every(url=>/\/(health|quota)$/.test(url)));assert.equal(existsSync(join(root,'luma','quota.sqlite')),false)
+})
+
+test('官方周额度忽略旧窗口回跳，按新窗口边界计时，同窗口再次恢复仍单独记录',async t=>{
+  const root=rootFor(t),form={kind:'load',source:'official'}
+  let at,usedPercent,resetsAt
+  const request=createQuotaService({root,clock:()=>at,official:async()=>({identity:'test',limits:{rateLimits:{primary:{usedPercent,windowDurationMins:10080,resetsAt}}}})})
+  async function read(minutes,used,days=7){
+    at=now+minutes*60000;usedPercent=used;resetsAt=(now+days*day)/1000
+    return request(form)
+  }
+  await read(-4,46,6)
+  assert.equal((await read(18,0)).data.accounts[0].windows[0].cycleStart,now)
+  assert.equal((await read(20,46,6)).code,'unavailable')
+  const fresh=(await read(25,2)).data
+  assert.equal(fresh.resets.length,1);assert.equal(fresh.accounts[0].windows[0].stats.start,now)
+  const next=(await read(30,0)).data
+  assert.equal(next.resets.length,2);assert.equal(next.accounts[0].windows[0].stats.start,now+30*60000)
 })
