@@ -37,3 +37,28 @@ if (args.Length==2) {
     await release.CopyVerified(file,Stream.Null,progress,default);
     Console.WriteLine($"Verified {release.FileName} ({file.Length} bytes)");
 }
+
+var clock = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
+var schedule = new UpdateSchedule();
+schedule.Succeeded(clock.AddHours(-9), false);
+schedule.Resume(clock);
+Require(!schedule.Due(clock.AddSeconds(29)) && schedule.Due(clock.AddSeconds(30)), "wait for network even if overdue");
+schedule.Begin(clock.AddSeconds(30));
+schedule.Failed(clock.AddSeconds(31));
+Require(!schedule.Due(clock.AddSeconds(330)) && schedule.Due(clock.AddSeconds(331)), "retry after five minutes");
+schedule.Begin(clock.AddSeconds(331));
+schedule.Failed(clock.AddSeconds(332));
+Require(schedule.WakeAt == null && !schedule.Due(clock.AddMinutes(11)), "only one wake retry");
+schedule.Succeeded(clock, false);
+schedule.Resume(clock.AddSeconds(1799));
+Require(schedule.WakeAt == null, "recent success");
+schedule.Resume(clock.AddMinutes(30));
+Require(schedule.WakeAt == clock.AddMinutes(30).AddSeconds(30), "30 minute boundary");
+schedule.Resume(clock.AddMinutes(31));
+Require(!schedule.Due(clock.AddMinutes(31)), "coalesce wakes");
+schedule.Succeeded(clock.AddMinutes(31), false);
+Require(schedule.WakeAt == null, "manual success cancels wake");
+schedule.Succeeded(clock, true);
+schedule.Resume(clock.AddHours(5));
+Require(schedule.WakeAt == null && schedule.Due(clock.AddHours(6)), "respect later");
+Console.WriteLine("Windows wake checks passed");

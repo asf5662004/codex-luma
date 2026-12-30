@@ -7,15 +7,42 @@ sealed partial class Launcher
     readonly CancellationTokenSource updateLifetime = new();
     bool updating, manualCheck;
     (string Path, string Hash)? pendingInstaller;
-    DateTime nextCheck;
+    readonly UpdateSchedule schedule = new();
+    readonly System.Windows.Forms.Timer wakeTimer = new();
+
+    protected override void WndProc(ref Message message)
+    {
+        const int WM_POWERBROADCAST = 0x218, PBT_APMRESUMEAUTOMATIC = 0x12;
+        base.WndProc(ref message);
+        if (message.Msg == WM_POWERBROADCAST && message.WParam == PBT_APMRESUMEAUTOMATIC && !quitting) {
+            schedule.Resume(DateTime.UtcNow);
+            ArmWakeTimer();
+        }
+    }
+
+    void ArmWakeTimer()
+    {
+        if (quitting || updateLifetime.IsCancellationRequested) return;
+        wakeTimer.Stop();
+        if (schedule.WakeAt is not DateTime due) return;
+        wakeTimer.Interval = Math.Max(1000, (int)Math.Ceiling((due - DateTime.UtcNow).TotalMilliseconds));
+        wakeTimer.Start();
+    }
+
     static readonly Version CurrentVersion = typeof(Launcher).Assembly.GetName().Version!;
 
     async Task ScheduleUpdates()
     {
+        wakeTimer.Tick += async (_, _) => {
+            wakeTimer.Stop();
+            if (schedule.Due(DateTime.UtcNow)) await CheckUpdates(background: true);
+            ArmWakeTimer();
+        };
+        FormClosed += (_, _) => wakeTimer.Dispose();
         try {
             await Task.Delay(TimeSpan.FromSeconds(8), updateLifetime.Token);
             while (!quitting) {
-                if (DateTime.UtcNow >= nextCheck) await CheckUpdates(background: true);
+                if (schedule.WakeAt == null && schedule.Due(DateTime.UtcNow)) await CheckUpdates(background: true);
                 await Task.Delay(TimeSpan.FromMinutes(1), updateLifetime.Token);
             }
         } catch (OperationCanceledException) { }
@@ -26,7 +53,7 @@ sealed partial class Launcher
         if (quitting || updateLifetime.IsCancellationRequested) return;
         if (updating) { if (!background) manualCheck = true; return; }
         if (background && (switching || managing || !start.Enabled || !Enabled)) return;
-        nextCheck = DateTime.UtcNow.AddMinutes(30);
+        schedule.Begin(DateTime.UtcNow);
         updating = true;
         manualCheck = !background;
         try {
@@ -38,7 +65,7 @@ sealed partial class Launcher
             var release = WindowsRelease.Parse(json, CurrentVersion);
             if (quitting || IsDisposed) return;
             if (release == null) {
-                nextCheck = DateTime.UtcNow.AddHours(6);
+                schedule.Succeeded(DateTime.UtcNow, offered: false);
                 if (manualCheck) MessageBox.Show(Localization.TextFor("当前已是最新正式版。"), "Codex Luma");
                 return;
             }
@@ -46,16 +73,17 @@ sealed partial class Launcher
                 if (manualCheck) MessageBox.Show(Localization.TextFor("请等待当前启动或账号操作完成后再检查更新。"), "Codex Luma");
                 return;
             }
-            nextCheck = DateTime.UtcNow.AddHours(6);
+            schedule.Succeeded(DateTime.UtcNow, offered: true);
             if (OfferUpdate(release) && !quitting && !IsDisposed) DownloadUpdate(release);
         } catch (Exception ex) {
+            schedule.Failed(DateTime.UtcNow);
             if (manualCheck && !quitting && !IsDisposed) {
                 var reason = ex is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests }
                     ? Localization.TextFor("GitHub 暂时拒绝请求或已限流。") : Localization.TextFor("无法连接 GitHub 或未找到可校验的 Windows 安装包。");
                 MessageBox.Show(reason + Localization.TextFor("请稍后重试。"), "Codex Luma");
             }
             return;
-        } finally { updating = false; }
+        } finally { updating = false; ArmWakeTimer(); }
     }
 
     static bool OfferUpdate(WindowsRelease release)

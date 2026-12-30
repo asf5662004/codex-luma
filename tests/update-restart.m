@@ -9,12 +9,23 @@
 - (BOOL)terminate { self.requests++; return !self.refused; }
 @end
 
+@interface FakeUpdater : NSObject
+@property BOOL automaticallyChecksForUpdates, sessionInProgress;
+@property NSInteger checks;
+@end
+@implementation FakeUpdater
+- (void)checkForUpdatesInBackground { self.checks++; }
+- (NSTimeInterval)updateCheckInterval { return 86400; }
+@end
+
 @interface TestUpdate : UpdateSession
 @property(strong) FakeClient *current;
+@property(strong) FakeUpdater *fake;
 @property BOOL busy;
 @property int warnings;
 @end
 @implementation TestUpdate
+- (SPUUpdater *)automaticUpdater { return (id)self.fake; }
 - (NSArray *)clients { return self.current ? @[self.current] : @[]; }
 - (NSArray *)activeHelpers { return @[]; }
 - (BOOL)workerRunning { return self.busy; }
@@ -70,5 +81,37 @@ int main(void){
         [session updater:session.controller.updater didFinishUpdateCycleForUpdateCheck:SPUUpdateCheckUpdatesInBackground error:nil];
         assert(!session.installing && !session.client.terminated);
         puts("Restart checks passed");
+        session.fake=[FakeUpdater new];
+        [session didWake:nil];
+        assert(!session.wakeTimer);
+        session.fake.automaticallyChecksForUpdates=YES;
+        [session didWake:nil];
+        NSTimer *firstWake=session.wakeTimer;
+        [session didWake:nil];
+        assert(!firstWake.valid && session.wakeTimer.fireDate.timeIntervalSinceNow>29 && session.wakeTimer.fireDate.timeIntervalSinceNow<=30);
+        [session.wakeTimer fire];
+        assert(session.fake.checks==1);
+        NSError *offline=[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet userInfo:nil];
+        [session updater:(id)session.fake didFinishUpdateCycleForUpdateCheck:SPUUpdateCheckUpdatesInBackground error:offline];
+        assert(session.wakeTimer.fireDate.timeIntervalSinceNow>299 && session.wakeTimer.fireDate.timeIntervalSinceNow<=300);
+        [session.wakeTimer fire];
+        [session updater:(id)session.fake didFinishUpdateCycleForUpdateCheck:SPUUpdateCheckUpdatesInBackground error:offline];
+        assert(session.fake.checks==2 && !session.wakeTimer);
+        [session didWake:nil];
+        [session updater:(id)session.fake didFinishLoadingAppcast:(id)session.fake];
+        assert(!session.wakeTimer);
+        session.lastSuccess=[NSDate dateWithTimeIntervalSinceNow:-1799];
+        [session didWake:nil];
+        assert(!session.wakeTimer);
+        session.lastSuccess=[NSDate dateWithTimeIntervalSinceNow:-1800];
+        [session didWake:nil];
+        assert(session.wakeTimer.valid);
+        session.fake.sessionInProgress=YES;
+        [session.wakeTimer fire];
+        assert(session.fake.checks==2);
+        [session updater:(id)session.fake userDidMakeChoice:SPUUserUpdateChoiceDismiss forUpdate:(id)session.fake state:(id)session.fake];
+        [session didWake:nil];
+        assert(!session.wakeTimer && session.deferredUntil.timeIntervalSinceNow>86399);
+        puts("macOS wake checks passed");
     }
 }

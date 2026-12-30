@@ -10,6 +10,10 @@
 
 @interface UpdateSession : NSObject <NSApplicationDelegate,SPUUpdaterDelegate>
 @property(nonatomic,strong) NSTimer *waitTimer;
+@property(nonatomic,strong) NSTimer *wakeTimer;
+@property(nonatomic,strong) NSDate *lastSuccess;
+@property(nonatomic,strong) NSDate *deferredUntil;
+@property(nonatomic) BOOL retryOnFailure;
 @property(nonatomic) int worker;
 @property(nonatomic,strong) NSRunningApplication *client;
 @property(nonatomic) BOOL installing;
@@ -30,11 +34,46 @@
         return;
     }
     if(self.client){
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(didWake:)
+            name:NSWorkspaceDidWakeNotification object:nil];
         if(updater.automaticallyChecksForUpdates) [updater checkForUpdatesInBackground];
     }else{
         [NSApp activateIgnoringOtherApps:YES];
         [self.controller checkForUpdates:nil];
     }
+}
+- (SPUUpdater *)automaticUpdater { return self.controller.updater; }
+- (BOOL)needsWakeCheck {
+    return !self.installing && self.automaticUpdater.automaticallyChecksForUpdates &&
+        self.deferredUntil.timeIntervalSinceNow<=0 && (!self.lastSuccess || self.lastSuccess.timeIntervalSinceNow<=-1800);
+}
+- (void)scheduleWakeCheckAfter:(NSTimeInterval)delay retry:(BOOL)retry {
+    [self.wakeTimer invalidate];
+    self.wakeTimer=nil;
+    if(!self.needsWakeCheck)return;
+    __weak UpdateSession *weakSelf=self;
+    self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer){
+        UpdateSession *session=weakSelf;
+        session.wakeTimer=nil;
+        if(!session.needsWakeCheck)return;
+        SPUUpdater *updater=session.automaticUpdater;
+        // An overlapping automatic check can satisfy the wake request.
+        session.retryOnFailure=!retry;
+        if(!updater.sessionInProgress)[updater checkForUpdatesInBackground];
+    }];
+}
+- (void)didWake:(NSNotification *)notification {
+    [self scheduleWakeCheckAfter:30 retry:NO];
+}
+- (void)updater:(SPUUpdater *)updater didFinishLoadingAppcast:(SUAppcast *)appcast {
+    self.lastSuccess=NSDate.date;
+    self.retryOnFailure=NO;
+    [self.wakeTimer invalidate];
+    self.wakeTimer=nil;
+}
+- (void)updater:(SPUUpdater *)updater userDidMakeChoice:(SPUUserUpdateChoice)choice forUpdate:(SUAppcastItem *)item state:(SPUUserUpdateState *)state {
+    if(choice==SPUUserUpdateChoiceDismiss)
+        self.deferredUntil=[NSDate dateWithTimeIntervalSinceNow:updater.updateCheckInterval];
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [self.controller checkForUpdates:nil];
@@ -132,6 +171,9 @@
     return YES;
 }
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)check error:(NSError *)error {
+    if(self.retryOnFailure && error && error.code!=SUNoUpdateError && error.code!=SUInstallationCanceledError)
+        [self scheduleWakeCheckAfter:300 retry:YES];
+    self.retryOnFailure=NO;
     [self.waitTimer invalidate];
     self.waitTimer=nil;
     self.installing=NO;
