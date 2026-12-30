@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../windows/WindowsRelease.cs" />
+    <Compile Include="../../windows/UpdateSchedule.cs" />
   </ItemGroup>
 </Project>

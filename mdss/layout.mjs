@@ -40,6 +40,11 @@ export async function checkLayout(root,scene){
         drawer.style.width=width+'px'
         tab.click();await Promise.resolve()
         const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
+        if(tab.dataset.tab==='assistant'){
+          if(!q('#apiPrediction').checked)q('#apiPrediction').click()
+          await Promise.resolve()
+          if(!visible(q('#prediction-model')))fail('预测模型不可见')
+        }
         if(calendar){
           q('.q-details').open=false
           const geometry=()=>[q('.q-window').offsetHeight,q('#rc-calendar').getBoundingClientRect().top].join('/')
@@ -83,6 +88,7 @@ export async function checkLayout(root,scene){
             if(Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)fail('重叠 '+name(a)+' / '+name(b))
           }
         }
+        if(tab.dataset.tab==='assistant')q('#assistant-cancel').click()
         if(calendar){q('#rc-grid button[aria-pressed=true]').click();await Promise.resolve()}
       }
     }

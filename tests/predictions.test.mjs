@@ -1,3 +1,4 @@
+import {languageScript} from '../locales/catalog.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
@@ -21,7 +22,8 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
   writeFileSync(file,`<!doctype html><meta charset="utf-8"><style>${read('theme.css')}</style>
   <main><div data-response-update-thread="a" data-response-update-turn="1">模拟</div>
   <div data-composer-surface-variant><div class="ProseMirror" contenteditable="true"><p class="placeholder"><br></p></div></div></main>
-  <article></article><output></output><script>${['panel-help','composer','predictions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
+  <article></article><output></output><script>${languageScript()}
+${['panel-help','composer','predictions','role-memory','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
   ;(async()=>{
     const check=(v,m)=>{if(!v)throw Error(m)}
     const page=document.querySelector('article'),editor=document.querySelector('.ProseMirror'),row=document.querySelector('main>div'),box=editor.parentNode
@@ -100,7 +102,22 @@ test('第三方预测按轮次请求，保护草稿、原生预测和输入法�
     check(visible()==='可以先检查一下吗？'&&calls===before+1,'关闭菜单恢复原预测')
     switchTo('b');toggle.click();page.saveChanges();toggle.click();page.saveChanges();switchTo('a','17')
     check(!visible(),'关闭功能清空后台会话预测')
-    await finish('18');check(visible(),'新轮可再次预测');controller.abort();check(!visible(),'热加载清理')
+    await finish('18');check(visible(),'新轮可再次预测');const route={ready:true,version:'v1',url:'https://example.test/v1',ids:['main','other'],model:'main'}
+    page.setProvider(route);page.updatePredictionStatus({runningMode:'proxy',runningHost:'example.test',runningModel:'main'})
+    const picker=page.querySelector('#prediction-model'),select=m=>{picker.value=m;picker.onchange()}
+    check(picker.value===''&&picker.options.length===3,'默认跟随会话模型')
+    select('other');await finish('19');check(!('model' in params)&&page.isDirty(),'未保存不生效')
+    page.cancelChanges();check(picker.value===''&&!page.isDirty(),'取消还原')
+    select('other');page.saveChanges();check(!visible()&&page.querySelector('#model').value==='','新模型隔离旧预测，优化模型不变')
+    page.setProvider(route);check(picker.value==='other','刷新服务保留已选预测模型')
+    await finish('20');check(params.model==='other'&&visible(),'第三方预测使用独立模型')
+    const previous=calls
+    page.setProvider({...route,ids:['main']});await finish('21');check(!visible()&&calls===previous&&!page.querySelector('#prediction-unavailable').hidden,'模型下架暂停，不能静默改用主模型')
+    page.setProvider(route);await finish('22');check(params.model==='other'&&calls===previous+1,'模型恢复')
+    page.updatePredictionStatus({runningMode:'proxy',runningHost:'old.test',runningModel:'main'});await finish('23');check(calls===previous+1,'切换连接待重启时不把新模型发送给旧服务')
+    mode('chatgpt');check(page.querySelector('#api-options').hidden,'官方预测不显示第三方模型')
+    mode('proxy');select('');page.saveChanges();await finish('24');check(!('model' in params)&&visible(),'恢复跟随')
+    controller.abort();check(!visible(),'热加载清理')
     document.querySelector('output').textContent='pass'
   })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)
   const html=execFileSync(chrome,['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+join(dir,'profile'),'--virtual-time-budget=3000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000,maxBuffer:8000000,stdio:['ignore','pipe','pipe']})
@@ -128,7 +145,7 @@ function simulation(){
   function start(){
     controller?.abort();controller=new AbortController()
     api=mount({signal:controller.signal,prefs,status,snapshot:()=>({editor,thread:state.thread,turn:state.turn,text:state.text,route:state.thread})})
-    api.mode(true,'example.test',state.model);api.connected(true,manager)
+    api.mode(true,'example.test',state.model,state.override);api.connected(true,manager)
   }
   async function tick(ms=850){
     const end=now+ms
@@ -141,7 +158,7 @@ function simulation(){
   }
   start()
   return {state,prefs,calls,status,store,start,tick,visible:()=>editor.dataset.lumaPrediction,
-    change(data){Object.assign(state,data);api.mode(true,'example.test',state.model);api.refresh()},hide(value){document.hidden=value;api.refresh()},
+    change(data){Object.assign(state,data);api.mode(true,'example.test',state.model,state.override);api.refresh()},hide(value){document.hidden=value;api.refresh()},
     escape(){events.keydown({key:'Escape',isTrusted:true,preventDefault(){},stopImmediatePropagation(){}})},
     finish:()=>api.completed(manager,state.thread,{id:state.turn,status:'completed'})}
 }
@@ -152,6 +169,15 @@ test('补算默认关闭，等待稳定会话和上下文，仅请求最新一�
   await s.finish();s.start();await s.tick();assert.equal(s.visible(),s.state.answer);assert.equal(s.calls.length,1)
   s.escape();s.start();await s.tick();assert.equal(s.visible(),undefined);assert.equal(s.calls.length,1)
   s.prefs.apiPrediction=false;s.change({});assert.equal(s.store.size,0)
+})
+test('补算按独立预测模型隔离缓存，重载复用，切回跟随时省略模型',async()=>{
+  const s=simulation();s.prefs.catchUp=true
+  s.change({override:'fast'});await s.tick();assert.equal(s.calls[0].model,'fast');assert.ok(s.visible())
+  s.start();await s.tick();assert.equal(s.calls.length,1);assert.ok(s.visible())
+  s.change({override:'other',answer:'请核查结果'});assert.ok(!s.visible());await s.tick()
+  assert.equal(s.calls[1].model,'other');assert.equal(s.visible(),'请核查结果')
+  s.change({override:''});assert.ok(!s.visible());await s.tick();assert.equal('model' in s.calls[2],false)
+  assert.equal(s.state.model,'one')
 })
 test('后台完成只在恢复后补算，过期、进行中、草稿、未知时间及未加载不发送',async()=>{
   const s=simulation();s.prefs.catchUp=true;s.hide(true);await s.finish();await s.tick();assert.equal(s.calls.length,0)

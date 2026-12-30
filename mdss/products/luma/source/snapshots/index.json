@@ -9,6 +9,8 @@
     {"id":"workspace", "page":"workspace"},
     {"id":"account-pending", "page":"account", "pending":true},
     {"id":"assistant", "page":"assistant"},
+    {"id":"optimizer", "page":"optimizer", "viewport":[680,900]},
+    {"id":"optimizer-result", "page":"optimizer", "result":true, "viewport":[520,760]},
     {"id":"calendar", "page":"calendar"},
     {"id":"calendar-signed-out", "page":"calendar", "signedOut":true},
     {"id":"calendar-expiry", "page":"calendar", "expiry":true},

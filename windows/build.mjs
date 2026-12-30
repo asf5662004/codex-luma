@@ -24,7 +24,7 @@ copy('windows/README.md','README.md')
 writeFileSync(join(stage,'package.json'),JSON.stringify({version}))
 copy('LICENSE','LICENSE')
 for(const name of ['account.mjs','voice.mjs','panel.mjs','cli.mjs','runtime.mjs','worker.mjs','paths.mjs','surface.mjs','route.mjs'])copy('windows/'+name,'engine/'+name)
-for(const file of ['scripts/project-context.mjs','scripts/diagnostics.mjs','scripts/voice-relay.mjs','scripts/toml/index.cjs','scripts/toml/LICENSE','connection.mjs','reader.js','vendor/target.mjs','theme/visual.js','theme/bridge.mjs','theme/language.mjs',
+for(const file of ['scripts/role-memory.mjs','scripts/project-context.mjs','scripts/diagnostics.mjs','scripts/voice-relay.mjs','scripts/toml/index.cjs','scripts/toml/LICENSE','connection.mjs','reader.js','vendor/target.mjs','theme/visual.js','theme/bridge.mjs','theme/language.mjs',
   'theme/reset-calendar.mjs','theme/quota-service.mjs','theme/usage.mjs','theme/NOTICE','theme/LICENSE','theme/THIRD_PARTY_NOTICES.md',
   'vendor/Dynamic-LICENSE.txt','vendor/HeiGe-LICENSE.txt'])copy(file,'engine/'+file)
 const assets=JSON.parse(readFileSync('windows/obj/project.assets.json'))

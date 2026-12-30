@@ -34,11 +34,11 @@ function predictionCache(){
 }
 function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread=()=>snapshot()?.thread}){
   let proxy=false,job,unavailable=false
-  let connection,check,scope,host='',model='',enabled=false
+  let connection,check,scope,host='',model='',override='',enabled=false
   const cache=predictionCache(),messages=new Map(),saved=new Map()
   const identity=()=>{
     const account=typeof titleShell==='function'?titleShell().account:'local'
-    return account?JSON.stringify([account,host,model]):''
+    return account?JSON.stringify(override?[account,host,model,override]:[account,host,model]):''
   }
   const slot=id=>JSON.stringify([scope,id])
   const recordKey=(id,turn,meta)=>JSON.stringify([scope,id,turn,meta.modelProvider,meta.latestModel])
@@ -246,7 +246,7 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       if(identity()!==scope||!sameDraft(draft,empty())||recovery&&(!onRoute(id)||!prefs.catchUp))return cancel()
       report('正在预测下一条消息…')
       current.timer=setTimeout(()=>{if(job===current)cancel('预测超时，本轮已跳过。')},30000)
-      current.request=manager.sendRequest('thread/sample',{threadId:id,expectedTurnId:turn.id,prompt:predictionPrompt,disableMcp:true,interruptOnCancel:true},{priority:'background',timeoutMs:30000})
+      current.request=manager.sendRequest('thread/sample',{threadId:id,expectedTurnId:turn.id,prompt:predictionPrompt,...(override?{model:override}:{}),disableMcp:true,interruptOnCancel:true},{priority:'background',timeoutMs:30000})
       const result=await current.request
       if(job!==current)return
       clearTimeout(current.timer)
@@ -295,8 +295,8 @@ function mountPredictions({signal,snapshot,prefs,status,errorStatus,activeThread
       if(job?.id===id)cancel();else report('',id)
     },
     connected(ready,manager){connection=ready?manager:null;status.dataset.connected=String(ready);unavailable=!ready;if(!ready)reset();refresh()},
-    mode(active,nextHost='',nextModel=''){
-      if(proxy===active&&host===nextHost&&model===nextModel)return
-      proxy=active;host=nextHost;model=nextModel;reset();refresh()
+    mode(active,nextHost='',nextModel='',nextOverride=''){
+      if(proxy===active&&host===nextHost&&model===nextModel&&override===nextOverride)return
+      proxy=active;host=nextHost;model=nextModel;override=nextOverride;reset();refresh()
     }}
 }

@@ -1,6 +1,7 @@
 import {routeForm,routeKey} from './route-profiles.mjs'
 import {endpoint} from './providers.mjs'
 
+import {roleMemory} from './role-memory.mjs'
 import {projectContext} from './project-context.mjs'
 
 export function assistantService(root,send=fetch,timeout=45000){
@@ -11,6 +12,7 @@ export function assistantService(root,send=fetch,timeout=45000){
       if(job&&job.id===id)job.controller.abort()
       return {}
     }
+    if(kind==='role')return roleMemory(form,root)
     if(kind==='project')return projectContext(form,root)
     if(job)return {error:'请等待上一项操作结束'}
     const controller=new AbortController()

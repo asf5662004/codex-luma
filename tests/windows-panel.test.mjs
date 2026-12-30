@@ -277,3 +277,14 @@ test('Windows 翻译缓存延迟挂载时重试，已读取后不重复刷新',a
     form.syncLanguage();assert.equal(row[4],client);assert.equal(value.renderVersion,2)
   }finally{form.clearLanguage()}
 })
+
+test('Windows 角色存储只经本地桥接，不转给模型或账号服务',async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
+  const old=process.env.CODEX_HOME,home=mkdtempSync(join(tmpdir(),'luma-role-bridge-'))
+  process.env.CODEX_HOME=home
+  t.after(()=>{if(old===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=old;rmSync(home,{recursive:true,force:true})})
+  const {c,writing,invoke,results,calls}=fixture();await attachPanel(c,'A',invoke)
+  const send=operation=>writing.send({id:randomUUID(),kind:'role',operation,version:'A',account:'a',thread:'t',turnId:'1',clientUserMessageId:'m',scope:0,role:'设计师',revision:0})
+  await send('commit');await send('read');await send('clear');await send('read')
+  assert.equal(results[1][1].role,'设计师');assert.equal(results[3][1].role,'');assert.equal(calls.length,1)
+})

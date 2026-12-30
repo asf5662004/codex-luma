@@ -106,7 +106,7 @@ function titleProgress(row){
     (latest?`。第 ${latest.count} 轮${latest.reason}`:'')
 }
 
-function mountDynamicTitles(root,opt,signal,close,predictions){
+function mountDynamicTitles(root,opt,signal,close,predictions,roles){
   const $=id=>root.getElementById(id),search=$('title-search'),list=$('title-results'),status=$('title-status')
   const storageKey=account=>'luma-title-history-v1/'+account
   const read=account=>JSON.parse(localStorage.getItem(storageKey(account))||'{}')
@@ -160,7 +160,7 @@ function mountDynamicTitles(root,opt,signal,close,predictions){
   root.getElementById('close').addEventListener('click',()=>{search.value='';list.replaceChildren()},{signal})
   const release=resource=>resource?.[Symbol.dispose]?.()
   let dispose,epoch=0
-  function disconnected(){evaluating.clear();connected=false;predictions?.connected(false);refresh(true)}
+  function disconnected(){roles?.connected(false);evaluating.clear();connected=false;predictions?.connected(false);refresh(true)}
   async function connect(){
     const script=[...document.scripts].find(s=>/^app:\/\/-\/assets\/348410\.[\da-f]+\.js$/.test(s.src))
     if(!script)return disconnected()
@@ -198,14 +198,17 @@ function mountDynamicTitles(root,opt,signal,close,predictions){
           if(live)refresh(true)
         }
       }
-      const pending=manager.subscribe({type:'notification',key:{hostId:'local'},methods:['turn/started','turn/completed'],listener:event=>{
+      roles?.attach(load)
+      const pending=manager.subscribe({type:'notification',key:{hostId:'local'},methods:['turn/started','turn/completed','item/completed'],listener:event=>{
         if(!live)return
+        roles?.event(event)
+        if(event.method==='item/completed')return
         const {threadId,turn}=event.params
         if(event.method==='turn/started'||turn?.status!=='completed')return predictions?.started(threadId)
         if(turn.id)predictions?.completed(manager,threadId,turn)
         return completed(event)
       }})
-      pending.then(value=>{if(live){subscription=value;connected=true;predictions?.connected(true,manager);refresh(true)}else release(value)},()=>{if(live)disconnected()})
+      pending.then(value=>{if(live){subscription=value;connected=true;roles?.connected(true);predictions?.connected(true,manager);refresh(true)}else release(value)},()=>{if(live)disconnected()})
       dispose=()=>{live=false;disconnected();release(subscription);release(pending);release(manager);dispose=null}
     })
     let lease

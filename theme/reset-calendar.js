@@ -3,7 +3,9 @@ function mergeCalendar(previous,result){
   const key=r=>r.url?.match(/\/status\/(\d+)/)?.[1]||r.id
   const records=new Map()
   for(const r of [...(previous?.history||[]),...result.history]){
-    if(Number.isFinite(r.at)&&r.at>0)records.set(key(r),r)
+    if(!Number.isFinite(r.at)||r.at<=0)continue
+    const announcement=records.get(key(r))?.announcement
+    records.set(key(r),announcement?{...r,announcement}:{...r})
   }
   const history=[],gaps=[]
   let last=0
@@ -21,12 +23,20 @@ function mergeCalendar(previous,result){
   const stats={last,total:last?n+1:0,average:n?(gaps.reduce((a,b)=>a+b,0)/n).toFixed(1):null,
     median:n?((gaps[Math.floor((n-1)/2)]+gaps[Math.floor(n/2)])/2).toFixed(1):null}
   const pending=new Map()
-  for(const r of [...(result.warning?previous?.plans||[]:[]),...result.plans]){
-    if(records.has(key(r))||(!r.banked&&r.posted<=last&&(r.end||r.at||0)<=last))continue
-    pending.set(key(r),r)
+  const current=new Map(result.plans.map(r=>[key(r),r]))
+  const candidates=new Map((previous?.plans||[]).map(r=>[key(r),r]))
+  for(const [id,r] of current)candidates.set(id,r)
+  for(const [id,r] of candidates){
+    if(records.has(id))continue
+    if(!r.banked&&r.matchStart){
+      const done=history.find(h=>!h.banked&&h.at>r.posted&&h.at>=r.matchStart&&h.at<r.matchEnd)
+      if(done){done.announcement=r;continue}
+    }
+    if(!r.banked&&r.posted<=last&&(r.matchEnd||r.end||r.at||0)<=last)continue
+    if(result.warning||current.has(id))pending.set(id,r)
   }
   const plans=[...pending.values()].sort((a,b)=>(a.at||Infinity)-(b.at||Infinity))
-  return {...result,history:history.reverse(),plans,stats,synced:Date.now(),direct:true}
+  return {...result,scheduleVersion:2,history:history.reverse(),plans,stats,synced:Date.now(),direct:true}
 }
 
 function mountResetCalendar(page,signal){
@@ -93,6 +103,12 @@ function mountResetCalendar(page,signal){
   page.sourceChanged=()=>{selected='';filter='all';history.open=false}
   const deadline=r=>r.dateOnly?null:r.end||r.at
   const waiting=r=>deadline(r)&&deadline(r)<=Date.now()
+  function postLink(r,showAuthor=false){
+    const match=/^https:\/\/(?:x|twitter)\.com\/(thsottiaux|OpenAIDevs)\/status\/(\d+)(?:[?#].*)?$/.exec(r.url)
+    if(!match||(r.pending&&match[2]!==String(r.id)))return null
+    const link=setMessage(node('a'),showAuthor?'usage.planSource':'usage.originalPost',{author:match[1]})
+    return Object.assign(link,{href:r.url,target:'_blank',rel:'noopener noreferrer'})
+  }
   function detail(r,card=false){
     const item=node('div'),summary=node('div',null,'fold-title'),body=node('div',null,'rc-copy')
     item.dataset.event=r.id
@@ -125,10 +141,15 @@ function mountResetCalendar(page,signal){
       }
       body.append(toggle)
     }
-    if(/^https:\/\/(x|twitter)\.com\/\w+\/status\/\d+([?#].*)?$/.test(r.url)){
-      const link=node('a','查看原帖 ↗')
-      Object.assign(link,{href:r.url,target:'_blank',rel:'noopener noreferrer'})
-      body.append(link)
+    const link=postLink(r)
+    if(link)body.append(link)
+    if(r.conflict)body.append(setMessage(node('small'),'usage.planConflict'))
+    if(r.announcement){
+      const prior=postLink(r.announcement,true)
+      if(prior){
+        const note=setMessage(node('small'),'usage.relatedPlan',{time:display(r.announcement.posted)})
+        note.append(prior);body.append(note)
+      }
     }
     item.append(summary,body)
     mountFold(item)
@@ -174,6 +195,7 @@ function mountResetCalendar(page,signal){
       button.setAttribute('aria-pressed',String(key===selected))
       if(rows.length){
         const kinds=new Set(rows.map(r=>r.pending&&waiting(r)?'wait':eventKind(r)))
+        if(kinds.has('done'))kinds.delete('sub')
         const dots=node('small')
         dots.setAttribute('aria-hidden','true')
         for(const k of kinds){types.add(k);dots.append(node('i',null,'rc-'+k))}
@@ -215,6 +237,21 @@ function mountResetCalendar(page,signal){
       else if(!r.banked)setMessage(note,'usage.confirmed')
       if(r.subscription&&!r.expiry&&r.name){
         const name=node('span',r.name+' · ');name.translate=false;note.prepend(name)
+      }
+      if(r.pending){
+        const link=postLink(r,true)
+        if(link){
+          const source=node('div',null,'rc-source')
+          source.append(link)
+          if(r.posted)source.append(setMessage(node('span'),'usage.planPosted',{time:display(r.posted)}))
+          if(r.en){
+            const excerpt=node('div',r.en)
+            excerpt.translate=false
+            source.append(excerpt)
+          }
+          if(r.end)source.append(setMessage(node('div'),'usage.planWindow'))
+          note.append(source)
+        }
       }
       card.append(head,note);target.append(card)
     }
@@ -277,7 +314,7 @@ function mountResetCalendar(page,signal){
       if(el.classList.contains('rc-wait')!==due)redraw=true
       el.classList.toggle('rc-wait',due)
       const when=r.end||r.at
-      const title=when?(r.banked?'备用额度 ':'预计')+compactDate(when,true,r.dateOnly)+(r.end?' 前':r.qualifier?' '+r.qualifier:''):
+      const title=when?(r.banked?'备用额度 ':'预计')+compactDate(when,true,r.dateOnly)+(r.end&&!r.dateOnly?' 前':r.qualifier?' '+r.qualifier:''):
         (r.banked?'备用额度发放时间待定':'全局重置时间待定')
       el.previousElementSibling.textContent=title
       el.textContent=!end?'已预告':due?'已到预计时间，等待确认':'还剩 '+duration(end-Date.now()).replace('分钟','分')
@@ -351,7 +388,13 @@ function mountResetCalendar(page,signal){
   for(const b of page.querySelectorAll('[data-kind]'))b.onclick=()=>{filter=b.dataset.kind;drawList()}
   try{
     const saved=JSON.parse(localStorage.getItem(cacheKey))
-    if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now())data=saved
+    if(saved?.stats&&Array.isArray(saved.history)&&Array.isArray(saved.plans)&&saved.synced<=Date.now()){
+      data=saved
+      if(saved.scheduleVersion!==2){
+        // Keep confirmed history, but never feed unchecked legacy deadlines to quota forecasts.
+        data={...saved,plans:[],direct:false}
+      }
+    }
   }catch{}
   if(data)quota.global(data)
   timer=setInterval(tick,10000)

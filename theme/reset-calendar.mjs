@@ -6,11 +6,35 @@ function localParts(ms){
   return Object.fromEntries(pacific.formatToParts(ms).map(p=>[p.type,Number(p.value)]))
 }
 
-// Anchor “tomorrow” to the author's calendar, not the viewer's or the fetch date.
-function schedule(body,posted,window){
+// Pacific midnight is 07:00 or 08:00 UTC. Resolve each boundary independently across DST.
+function relativeDay(body,posted){
+  if(!/\b(today|tomorrow)\b/i.test(body)||/\bday after tomorrow\b/i.test(body))return null
+  const {year,month,day}=localParts(posted)
+  const midnight=n=>{
+    const eight=Date.UTC(year,month-1,day+n,8)
+    return eight-localParts(eight).hour*3600000
+  }
+  const offset=Number(/\btomorrow\b/i.test(body))
+  return {matchStart:midnight(offset),matchEnd:midnight(offset+1)}
+}
+function schedule(body,posted,window,effective){
+  const explicit=postTime(body,posted)
+  const day=relativeDay(body,posted)
+  if(explicit.at)return day&&explicit.qualifier==='前'?{...explicit,...day,matchEnd:explicit.at+1}:explicit
   const target=time(window?.target_at),start=time(window?.start_at),end=time(window?.end_at)
-  if(start&&end>start&&window.target_kind!=='deadline')return {at:start,end,qualifier:''}
-  if(target)return {at:target,qualifier:window.target_kind==='deadline'?'前':''}
+  const range=start&&end>start&&window.target_kind!=='deadline'
+  const at=range?start:target||effective
+  if(day){
+    // A date can identify a later confirmation without creating a forecast deadline.
+    const conflict=!!at&&(at<day.matchStart||at>=day.matchEnd||(range&&end>day.matchEnd))
+    if(conflict||!range)return {...day,at:null,conflict}
+    return {...day,at:start,end:Math.min(end,day.matchEnd-1),dateOnly:true}
+  }
+  if(range)return {at:start,end,qualifier:''}
+  if(at>posted)return {at,qualifier:window?.target_kind==='deadline'?'前':''}
+  return {at:null}
+}
+function postTime(body,posted){
   const match=body.match(/\b(?:(by|before|around|about|at)\s+)?(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*(PST|PDT|PT)\b/i)
   if(!match||/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|day after tomorrow)\b/i.test(body))return {at:null}
   const [,prefix,h,m,period,zone]=match
@@ -59,8 +83,7 @@ export function parseTimeline(timeline,feed){
     const event={id,url,author:source[1],en,posted,banked,pending,zh:summary(en,banked,pending),
       basis:pending?'预告':effective?'生效':observed?'观察':'公告',at:effective||observed||posted}
     if(pending){
-      Object.assign(event,schedule(en,posted,row?.official_window))
-      if(!event.at&&effective>posted)event.at=effective
+      Object.assign(event,schedule(en,posted,row?.official_window,effective))
       plans.push(event)
     }else history.push(event)
     seen.add(id)

@@ -25,7 +25,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
     ${read('panel-help.js')}
     ${read('quota-view.js')}
     ${read('reset-calendar.js')}
-    ${['composer','predictions','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
+    ${['composer','predictions','role-memory','prompt-optimize','metrics'].map(n=>read(n+'.js')).join('\n')}
     const lumaLanguage={mode:'zh-CN',system:'zh-CN'}
     ${languageScript()}
     const mount=${read('panel.js')}
@@ -291,12 +291,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
               content.scrollTop=0
             }
             if(tab.dataset.tab==='assistant'){
-              for(const value of ['legacy','enhance']){
-                el('#optimizer').value=value;el('#optimizer').onchange()
-                const legacy=value==='legacy',field=el(legacy?'#edit-mode':'#context-turns')
-                check(field.offsetHeight===34&&el(legacy?'#modes':'#optimizer').offsetHeight===34&&content.scrollWidth<=content.clientWidth,value+' 优化设置尺寸')
-                if(w===406)check(field.getBoundingClientRect().bottom<=content.getBoundingClientRect().bottom,value+' 优化控件应在首屏')
-              }
+              const field=el('#context-turns')
+              check(field.offsetHeight===34&&el('#model').offsetHeight===34&&content.scrollWidth<=content.clientWidth,'优化设置尺寸')
+              if(w===406)check(field.getBoundingClientRect().bottom<=content.getBoundingClientRect().bottom,'优化控件应在首屏')
             }
             for(const field of root.querySelectorAll('article:not([hidden]) :is(select,#provider-url,#provider-key,#provider-save,#edit-mode)')){
               if(field.closest('[hidden]'))continue
@@ -321,9 +318,9 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       panel.showWriting();check(!el('#writing').hidden&&el('#assistant-service').textContent.includes('已配置'),'AI 助手服务状态')
       check(el('#model-source').textContent.includes('example.org')&&el('#model-source').textContent.includes('计费'),'展示服务商主机和计费来源')
       el('#optimize').click();check(!el('#model').offsetHeight&&el('#native-predictions').offsetHeight,'关闭优化仍可设置预测')
-      el('#assistant-cancel').click();check(el('#model').offsetHeight&&el('#optimizer').title==='Prompt Enhancement','取消恢复优化设置')
+      el('#assistant-cancel').click();check(el('#model').offsetHeight&&el('#projectOn').checked&&el('#roleOn').checked,'取消恢复优化设置')
       const info=el('#writing .panel-info'),help=el('#optimize-note'),bodyHeight=el('#writing').offsetHeight
-      check(root.querySelectorAll('#writing .panel-info').length===5&&!help.offsetHeight&&!prediction.offsetHeight,'常规提示默认不占空间')
+      check(root.querySelectorAll('#writing .panel-info').length===4&&!help.offsetHeight&&!prediction.offsetHeight,'常规提示默认不占空间')
       info.dispatchEvent(new FocusEvent('focus'));check(help.matches(':popover-open')&&help.textContent.includes('可能计费')&&bodyHeight===el('#writing').offsetHeight,'聚焦提示不改变布局')
       window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))
       check(!help.matches(':popover-open')&&!drawer.hidden,'Esc 优先关闭提示')
@@ -374,11 +371,11 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       el('[data-tab="assistant"]').click();press(el('#save-changes'))
       form.receive(action.id,{saved:true,state:{mainMode:'proxy',ready:true,saved:true,version:'changed',url:'https://example.org/v1',ids:['a','b'],model:'a'}})
       check(!el('#writing').hidden&&!el('#assistant-bar').hidden,'成功后继续切页')
-      el('#quick').click();el('#close').click();check(el('#leave-config').open&&!drawer.hidden,'关闭助手前保护草稿')
-      el('#keep-editing').click();check(el('#quick').checked,'继续编辑保留草稿')
-      el('#provider').click();el('#discard-changes').click();check(!el('#quick').checked&&!form.hidden,'放弃助手修改后返回服务管理')
-      panel.showWriting();el('#quick').click();el('#provider').click();press(el('#save-changes'))
-      check(!form.hidden&&el('#quick').checked&&el('#assistant-save').disabled,'保存助手后切页')
+      el('#roleOn').click();el('#close').click();check(el('#leave-config').open&&!drawer.hidden,'关闭助手前保护草稿')
+      el('#keep-editing').click();check(!el('#roleOn').checked,'继续编辑保留草稿')
+      el('#provider').click();el('#discard-changes').click();check(el('#roleOn').checked&&!form.hidden,'放弃助手修改后返回服务管理')
+      panel.showWriting();el('#roleOn').click();el('#provider').click();press(el('#save-changes'))
+      check(!form.hidden&&!el('#roleOn').checked&&el('#assistant-save').disabled,'保存助手后切页')
       form.connect({mainMode:'proxy',ready:true,chatGPT:true,version:'initial',saved:true,url:'https://example.org/v1',ids:['a','b'],model:'b'},payload=>{action=payload})
       action=null
       check(pass.placeholder==='********'&&!copy.disabled&&!view.disabled,'已保存密钥默认隐藏')

@@ -73,6 +73,10 @@ npm run verify:release -- test
 
 从同一提交下载通过验证的安装器，附加版本化的免安装 ZIP 供旧版检查更新使用。将两者的 SHA-256 加入 macOS 校验文件。macOS 工作流仅生成草稿，必须补齐 Windows 文件并核验后才可公开。升级中断时退出托盘助手后重新运行已校验的安装器，保留 `%LOCALAPPDATA%\Codex Luma Preview07`。不要删除原配置或关闭系统防护。
 
+### 双端唤醒补查验收
+
+运行 `zsh scripts/test-update-restart.zsh`（先构建 macOS 测试包）和 `dotnet run --project tests/windows-update`。在隔离环境让低版本 Luma 保持运行，上次原生检查成功超过 30 分钟后睡眠并唤醒，确认约 30 秒后发起检查，有新版时只弹一次。选择稍后提醒后再次唤醒，不应提前弹窗。另测断网唤醒、首次失败后恢复网络，确认 5 分钟后重试一次。
+
 ### Windows 更新检查验收
 
 执行 `dotnet run --project tests/windows-update` 检查版本选择、安装器匹配、损坏文件和取消下载。正式发布时核对 GitHub 最新正式版的 Windows 安装器文件名、`size` 和 `digest`。缺少 SHA-256 时客户端将拒绝安装。

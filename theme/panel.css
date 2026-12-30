@@ -381,6 +381,9 @@ footer #reset:hover{color:var(--danger)}
 #rc-grid button[aria-pressed=true]{background:color-mix(in srgb,currentColor 10%,var(--surface));border-color:currentColor;box-shadow:none}
 #rc-grid button[aria-pressed=true] small{bottom:1px}
 .rc-day{background:color-mix(in srgb,currentColor 9%,var(--surface));border-radius:11px;padding:10px 12px;margin-top:8px}
+.rc-source{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;overflow-wrap:anywhere}
+.rc-source>div{width:100%}
+.rc-source>div[translate=no]{color:var(--ink);white-space:pre-wrap}
 .rc-day b:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin:0 6px 2px 0}
 .rc-day>.rc-row+div{font-size:12px;color:var(--muted);margin:3px 0 0 13px}
 #rc-status:empty{display:none}

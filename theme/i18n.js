@@ -18,10 +18,12 @@ let lumaLocale='zh-CN'
 const languageAttributes=['title','aria-label','aria-valuetext','placeholder']
 const englishTabs={appearance:'Theme',workspace:'Workspace',account:'Accounts',assistant:'AI Tools',calendar:'Usage'}
 const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+const optLabels=new Map(Object.entries(lumaChinese).filter(([id])=>id.startsWith('opt.')).map(([id,zh])=>[zh,id]))
 function translateLuma(text){
   if(lumaLocale!=='en'||!text||!/[\u4e00-\u9fff]/.test(text))return text
   const lookup=key=>Object.hasOwn(lumaStrings,key)?lumaStrings[key]:key
   const key=text.trim()
+  if(optLabels.has(key))return text.replace(key,()=>formatMessage(optLabels.get(key)))
   if(Object.hasOwn(lumaStrings,key))return text.replace(key,()=>lookup(key))
   if(key.startsWith('切换后主对话将发送至 '))return text.replace(/^切换后主对话将发送至 (.*)，使用 (.*)，由第三方计费。(.*)$/,(_,url,model,tail)=>`Main chat will use ${model} at ${url}. Provider charges apply. ${translateLuma(tail.trim())}`)
   if(key.includes('。')&&key.indexOf('。')<key.length-1)return key.split(/(?<=。)/).map(part=>translateLuma(part.trim())).join(' ')

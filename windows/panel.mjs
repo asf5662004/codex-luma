@@ -243,12 +243,15 @@ export async function attachPanel(c,activeId='',request=invoke,official=false,ve
     }
     if(ai?!/^[0-9a-f-]{36}$/.test(String(id))||typeof id!=='string':!Number.isSafeInteger(id))return
     if(ai&&kind==='cancel'){jobs.get(id)?.abort();return}
-    if(!(ai?['test','optimize','project']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy','diagnose','diagnoseTest']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
+    if(!(ai?['test','optimize','role','project']:['list','save','probe','copy','reveal','login','logout','chatgpt','proxy','diagnose','diagnoseTest']).includes(kind)||typeof data.version!=='string'||jobs.has(id)||jobs.size>=3)return
     const controller=new AbortController();jobs.set(id,controller)
     try{
       let result
       try{
-        if(ai&&kind==='project'){
+        if(ai&&kind==='role'){
+          const {roleMemory}=await import(existsSync(join(import.meta.dirname,'scripts/role-memory.mjs'))?'./scripts/role-memory.mjs':'../scripts/role-memory.mjs')
+          result=roleMemory(data)
+        }else if(ai&&kind==='project'){
           const {projectContext}=await import(existsSync(join(import.meta.dirname,'scripts/project-context.mjs'))?'./scripts/project-context.mjs':'../scripts/project-context.mjs')
           result=await projectContext(data)
         }else if(kind==='diagnose'||kind==='diagnoseTest'){

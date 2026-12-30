@@ -13,9 +13,9 @@ const hour=3600000,now=Date.now(),iso=h=>new Date(now+h*hour).toISOString()
 const merge=runInNewContext(readFileSync('theme/reset-calendar.js','utf8')+';mergeCalendar')
 const row=(id,h,extra={})=>({id:String(id),announced_at:iso(h),type:'reset',confirmed:true,summary:'Example <img src=x>',url:'https://x.com/thsottiaux/status/'+id,...extra})
 const timeline={events:[row(1,-100),row(2,-99),row(3,-52),row(4,-30,{observed_at:iso(-28)}),row(5,-27,{type:'credits'}),
-  row(6,-50,{confirmed:false,summary:'Reset tomorrow'}),row(7,-4,{confirmed:false,official_window:{target_at:iso(.5),target_kind:'deadline'}}),
+  row(6,-80,{confirmed:false,summary:'Reset tomorrow'}),row(7,-4,{confirmed:false,official_window:{target_at:iso(.5),target_kind:'deadline'}}),
   row(8,-1,{confirmed:false,summary:'Reset tomorrow'}),row(9,-5,{confirmed:false,official_window:{start_at:iso(-3),end_at:iso(-2)}}),row(10,-2,{url:'javascript:bad'})]}
-const feed={profile:{handle:'thsottiaux'},tweets:[{id:'7',url:row(7,0).url,at:iso(-4),text:'Reset tomorrow'}]}
+const feed={profile:{handle:'thsottiaux'},tweets:[{id:'7',url:row(7,0).url,at:iso(-4),text:'Reset coming soon'}]}
 test('重置时间线按生效或观察时间去重，分离备用额度、预告、待定及已过期窗口',()=>{
   const {stats,history,plans}=merge(null,parseTimeline(timeline,feed))
   assert.deepEqual({...stats},{last:now-28*hour,total:3,average:'1.5',median:'1.5'})
@@ -45,6 +45,41 @@ test('夏令时、跨日、未给时间及非承诺语句',()=>{
   assert.equal(plan('Reset tomorrow at 4pm PT','2026-03-08T01:00Z').at,Date.parse('2026-03-08T23:00Z'))
   assert.equal(plan('Reset tomorrow').at,null);assert.equal(plan('How about I reset every single day for a few days.'),undefined)
   assert.equal(plan('Reset done now'),undefined)
+})
+test('跨日预告以原帖的太平洋日期为准，后续确认消除错位窗口并保留出处',()=>{
+  const id='2137714741552595054',summary='We will reset again tomorrow'
+  const posted='2026-12-29T00:58:05Z',observed='2026-12-30T01:48:51Z'
+  const plan=row(id,0,{confirmed:false,announced_at:observed,observed_at:observed,summary,
+    effective_at:'2026-12-31T07:59:59Z',official_window:{start_at:'2026-12-30T08:00Z',end_at:'2026-12-31T07:59:59.999Z'}})
+  const prior=row(11,0,{announced_at:'2026-12-28T23:32:02Z'})
+  const source={...feed,tweets:[{id,url:plan.url,at:posted,text:summary}]}
+  const parse=(extra=[],f=source)=>parseTimeline({events:[prior,plan,...extra]},f)
+  const before=merge(null,parse())
+  assert.equal(before.plans[0].at,null);assert.equal(before.plans[0].conflict,true)
+  assert.equal(before.plans[0].matchEnd,Date.parse('2026-12-30T08:00Z'))
+  const done=row('2138086935554113935',0,{announced_at:'2026-12-30T01:37:03Z'})
+  for(const f of [source,null]){
+    const d=merge(before,parse([done],f))
+    assert.equal(d.plans.length,0);assert.equal(d.history[0].announcement.url,plan.url)
+    assert.equal(d.stats.total,2);assert.equal(d.stats.last,Date.parse(done.announced_at))
+  }
+  assert.equal(merge(before,parse([{...done,type:'credits'}])).plans.length,1)
+  assert.equal(merge(before,parse([{...done,announced_at:'2026-12-29T07:59Z'}])).plans.length,1)
+  const matched=merge(null,parse([done]))
+  assert.equal(merge(matched,parseTimeline(null,source)).plans.length,0)
+  assert.equal(merge(before,parseTimeline({events:[done]}, {...feed,tweets:[{id:done.id,url:done.url,at:done.announced_at,text:'Reset done now'}]})).history[0].announcement.url,plan.url)
+  assert.equal(merge(before,{warning:'partial',history:[matched.history[0]],plans:[]}).plans.length,0)
+})
+test('原帖明确时刻优先，夏令时切换的相对日独立计算两端，错误窗口不回退到生效时间',()=>{
+  const plan=(summary,announced_at,official_window)=>parseTimeline({events:[row(1,-1),row(2,0,{confirmed:false,summary,announced_at,official_window})]}).plans[0]
+  const spring='2026-03-08T01:00Z',wrong={target_at:'2026-03-10T00:00Z'}
+  assert.equal(plan('Reset tomorrow by 4pm PT',spring,wrong).at,Date.parse('2026-03-08T23:00Z'))
+  for(const [posted,hours] of [[spring,23],['2026-11-01T01:00Z',25]]){
+    const r=plan('Reset tomorrow',posted,wrong)
+    assert.equal(r.at,null);assert.equal(r.matchEnd-r.matchStart,hours*hour)
+  }
+  const ok=plan('Reset tomorrow',spring,{start_at:'2026-03-08T08:00Z',end_at:'2026-03-09T06:59:59.999Z'})
+  assert.equal(ok.at,Date.parse('2026-03-08T08:00Z'));assert.equal(ok.dateOnly,true)
 })
 test('沿用旧缓存，按原帖去重，接口故障或数据过期时给出警告',()=>{
   const old={history:[{id:'r001',url:row(1,0).url,at:now-100*hour},{id:'b002',url:row(99,0).url,at:now-10*hour,banked:true}]}
@@ -143,8 +178,17 @@ test('日历页面按需轮询，筛选、翻译、月份切换、缓存和失�
         dateButton(29).click();check($('#rc-selection').children.length===1&&$('#rc-list').children.length===1,'起始日详情和记录排除跨日预告')
         check(dateButton(30).querySelector('.rc-plan'),'结束日显示预告')
         dateButton(30).click();check($('#rc-selection').textContent.includes('12/29 16:00 – 12/30 15:59')&&$('#rc-list').children.length===1,'结束日保留完整预告时间')
+        const source=$('#rc-selection .rc-source'),link=source.querySelector('a')
+        check(link.href===plan.url&&link.textContent.includes('@thsottiaux')&&link.rel.includes('noreferrer')&&link.target==='_blank','日期可直接访问原帖')
+        check(source.textContent.includes('2096-12-29 08:58')&&source.textContent.includes('codex-reset.com')&&source.textContent.includes(plan.en)&&!source.querySelector('img'),'区分发布时间、原文和第三方时段，按纯文本显示')
+        lumaLocale='en';dateButton(30).click();dateButton(30).click()
+        check($('#rc-selection .rc-source').textContent.includes('Source: @thsottiaux')&&$('#rc-selection .rc-source').textContent.includes('Estimated window'),'英文来源')
+        lumaLocale='zh-CN'
         data.history.push({...done,id:plan.id,url:plan.url,at:local(29,22,0)});data.plans=[];$('#rc-refresh').click()
         check(dateButton(30).disabled&&!$('#rc-selection').children.length&&dateButton(29).getAttribute('aria-label').includes('2 条'),'确认后清除预告并按实际日归档')
+        data.history=[{...done,announcement:plan}];data.plans=[];$('#rc-refresh').click()
+        dateButton(29).click()
+        check($('#rc-list small a')?.href===plan.url&&$('#rc-list').textContent.includes('可能对应'),'确认历史可追溯先前预告')
         controller.abort();document.querySelector('output').textContent='pass'
       }catch(e){document.querySelector('output').textContent=e.message}
     </script>`)

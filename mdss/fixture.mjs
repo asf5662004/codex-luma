@@ -3,9 +3,15 @@ export async function showPanel(scene,defaults,css,mount){
   const now=+new Date(2026,11,15,10,30)
   Date.now=()=>now
   localStorage.clear()
+  // Keep the reference screenshots on their original explicit demo model.
+  if(!scene.layout)localStorage.setItem('local.luma.writing.v1',JSON.stringify({optimizationModel:{url:'https://example.org/v1',model:'demo-model'}}))
   const signal=new AbortController().signal
   const opt={...defaults,width:scene.drawerWidth,version:'v0.7.0'}
   const panel=await mount({development:true,defaults,opt,apply(){},activeTheme:()=>scene.theme,css,signal})
+  if(scene.page==='optimizer'){
+    document.body.insertAdjacentHTML('beforeend','<main><div data-composer-surface-variant><div class="ProseMirror" contenteditable="true"><p></p></div><button data-composer-navigation-target="model">Demo</button></div></main>')
+    document.querySelector('.ProseMirror p').textContent=scene.locale==='en'?'Review the order page layout.':'检查订单页的布局。'
+  }
   mountWriting(panel,signal)
   const host=document.querySelector('#cp-dock'),root=host.shadowRoot,q=s=>root.querySelector(s)
   host.connectLanguage?.(()=>{})
@@ -32,6 +38,18 @@ export async function showPanel(scene,defaults,css,mount){
     accounts:[{id:'demo',subscriptionActiveUntil:scene.layout?weekly.resetAt:scene.expiry?new Date(now+81*3600000).toISOString():undefined,aliasId:source==='proxy'?'demo-alias':'',name:scene.layout?'Long account name for narrow screen layout checks':source==='official'?'demo@example.org':'team@example.org',plan:'Pro-20x',status:'available',history:[{at:now,type:'weekly',used:weekly.usedPercent}],windows:scene.details?[weekly]:scene.layout?[source==='official'?{...weekly,forecast:{status:'insufficient'}}:weekly]:[short,weekly]}],pool:{total:1,available:1,exhausted:0,abnormal:0}}})
   calendar.connectQuota(quotaReply)
   if(scene.layout)scene.quotaReply=quotaReply
+  if(scene.page==='optimizer'){
+    const writing=q('#writing')
+    const get=id=>document.getElementById('luma-writing').shadowRoot.getElementById(id)
+    writing.connectAssistant(form=>writing.receive(form.id,form.kind==='project'?{project:'Demo'}:{text:JSON.stringify({optimizedPrompt:scene.locale==='en'?'Review the layout and spacing on the order page.':'请检查订单页的布局与间距。'})}))
+    document.getElementById('luma-optimize').shadowRoot.getElementById('run').onclick({isTrusted:true})
+    if(scene.result)get('generate').click()
+    document.querySelector('main').style.opacity='0'
+    await document.fonts.ready
+    const dialog=get('compare').closest('dialog')
+    if(!dialog.open||!!get('result').hidden===!!scene.result||dialog.scrollWidth>dialog.clientWidth||get('compare').scrollWidth>get('compare').clientWidth)throw Error('优化弹窗布局异常')
+    return root
+  }
   if(scene.page==='calendar'){
     document.querySelector('#luma-usage-entry').click()
     if(scene.signedOut||!scene.layout&&scene.early)q('[data-source=official]').click()
