@@ -174,6 +174,7 @@ function mountResetCalendar(page,signal){
       button.setAttribute('aria-pressed',String(key===selected))
       if(rows.length){
         const kinds=new Set(rows.map(r=>r.pending&&waiting(r)?'wait':eventKind(r)))
+        if(kinds.has('done'))kinds.delete('sub')
         const dots=node('small')
         dots.setAttribute('aria-hidden','true')
         for(const k of kinds){types.add(k);dots.append(node('i',null,'rc-'+k))}
