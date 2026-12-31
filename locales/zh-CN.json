@@ -317,6 +317,13 @@
   "assistant.followChat": "跟随会话",
   "assistant.predictionMissing": "所选预测模型不可用，已暂停预测。请重新选择并保存。",
   "assistant.predictionPending": "当前连接尚未生效，已暂停使用指定模型预测。",
+  "provider.saveApi": "保存 API 配置",
+  "provider.leaveApi": "是否保存第三方 API 配置的修改？",
+  "assistant.enable": "确认开启",
+  "assistant.enablePrediction": "开启第三方预测？",
+  "assistant.enableCatchUp": "开启补充预测？",
+  "assistant.confirmPrediction": "会话上下文将发送给第三方 API，服务商可能收费。",
+  "assistant.confirmCatchUp": "打开会话时，第三方 API 会为最近 24 小时内的最新回复补充预测，可能额外收费。",
   "assistant.predictionHelp": "使用所选模型和当前会话上下文预测，可能计费。按 Esc 忽略。关闭第三方预测会清除本机缓存。",
   "assistant.testSuggestions": "测试建议模型 {model}，可能计费"
 }

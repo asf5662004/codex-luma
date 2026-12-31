@@ -352,7 +352,7 @@
     panel=await mountPanel({development:lumaDevelopment,opt,defaults,apply,activeTheme,media,actors:()=>mascots,css:panelCSS,signal:objects.signal})
     if(objects.signal.aborted)return
     writing=mountWriting(panel,objects.signal)
-    refreshTitles=mountDynamicTitles(panel.writing.getRootNode(),opt,objects.signal,panel.close,writing.predictions,writing.roles)
+    refreshTitles=mountDynamicTitles(panel.writing.getRootNode(),opt,objects.signal,writing.predictions,writing.roles)
     listen(systemDark,'change',()=>{
       if(!opt.followSystem)return
       apply('followSystem',true)

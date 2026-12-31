@@ -69,7 +69,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
         const content=el('#content'),bar=el('#account-bar')
         check(content.contains(el('footer'))&&content.clientHeight>=280,'矮窗口释放内容空间')
         content.scrollTop=content.scrollHeight
-        check(el('#about').offsetHeight&&bar.getBoundingClientRect().top>=content.getBoundingClientRect().bottom-1,'操作栏固定且许可入口可达')
+        check(el('#about').offsetHeight&&content.contains(bar)&&bar.getBoundingClientRect().bottom<=content.getBoundingClientRect().bottom+1,'局部操作随内容滚动且许可入口可达')
         $('output').textContent='pass';return
       }
       const sidebar=document.createElement('aside')
@@ -208,7 +208,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       el('#provider-form').connect({mainMode:'proxy',ready:true,saved:true,url:'https://example.org/v1',ids:[longName],model:longName,imports:[{id:'other',name:'custom',url:'https://other.invalid',model:longName}]},()=>{})
       el('#provider-form').renderAccount({signedIn:true,email:longName+'@example.org',matched:true,runningMode:'proxy',mainMode:'proxy'})
       const accountForm=el('#provider-form'),prediction=el('#prediction-status')
-      check(workspace.querySelector('[name=dynamicTitles]')&&workspace.querySelector('#title-search'),'工作区包含动态标题和历史搜索')
+      check(workspace.querySelector('[name=dynamicTitles]')&&!workspace.querySelector('#title-search, #title-results'),'工作区保留动态标题，移除历史搜索')
       check(prediction.textContent.includes('无需登录')&&!el('#apiPrediction').checked,'第三方建议默认关闭')
       accountForm.renderAccount({signedIn:true,mainMode:'chatgpt',runningMode:'proxy'})
       check(prediction.textContent.includes('当前仍使用第三方'),'切换尚未生效')
@@ -257,10 +257,12 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
         picker.value=mode;picker.dispatchEvent(new Event('change',{bubbles:true}));await Promise.resolve()
         check(requested===mode,'请求保存语言')
       }
-      el('#title-search').value='草稿 · Save'
+      const originalName=el('#provider-name').value
+      el('#provider-name').value='草稿 · Save'
       await change('en')
       check(el('#content').scrollTop===scroll&&folds.every(d=>d.open),'语言切换保留滚动和展开')
-      check(el('#title-search').value==='草稿 · Save'&&el('#title-search').placeholder.startsWith('Search'),'草稿保留')
+      check(el('#provider-name').value==='草稿 · Save'&&el('#provider-name').placeholder==='Optional','草稿保留')
+      el('#provider-name').value=originalName
       check(el('nav').innerText.replace(/\\s+/g,' ')==='Theme Workspace Accounts AI Tools','英文标签 '+el('nav').innerText)
       for(theme of ['obsidian','crystal']){
         panel.reflect();await Promise.resolve()
@@ -293,7 +295,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       await change('en');host.applyLanguage({mode:'zh-CN',system:'en',ok:false})
       check(!el('#language-error').hidden&&drawer.lang==='zh-CN','写入失败回退')
       host.applyLanguage({mode:'zh-CN',system:'en'})
-      el('[data-tab=appearance]').click();el('#title-search').value=''
+      el('[data-tab=appearance]').click()
       for(theme of ['crystal','alabaster','warm','obsidian','crystal']){
         panel.reflect()
         const light=['crystal','alabaster'].includes(theme)
@@ -317,10 +319,12 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
             const tip=first.nextElementSibling,rect=tip.getBoundingClientRect()
             check(tip.matches(':popover-open')&&article.offsetHeight===height&&rect.left>=8&&rect.right<=innerWidth-8&&rect.bottom<=innerHeight-8,tab.dataset.tab+' 提示浮层不占位、不越界 '+w+JSON.stringify([tip.matches(':popover-open'),height,article.offsetHeight,rect.left,rect.right,rect.bottom,innerHeight,first.disabled,innerWidth]))
             first.click()
-            if(['account','assistant'].includes(tab.dataset.tab)){
-              const bar=el('#'+tab.dataset.tab+'-bar'),y=bar.getBoundingClientRect().top
-              content.scrollTop=content.scrollHeight
-              check(!bar.hidden&&bar.scrollWidth<=bar.clientWidth&&bar.getBoundingClientRect().top===y&&y>=content.getBoundingClientRect().bottom-1,'固定操作栏不滚动或溢出 '+w)
+            if(tab.dataset.tab==='account'){
+              const bar=el('#account-bar')
+              check(el('#api-config').contains(bar)&&bar.contains(el('#provider-save'))&&bar.scrollWidth<=bar.clientWidth,'保存按钮只属于 API 配置 '+w)
+              el('#provider-save').scrollIntoView({block:'nearest'})
+              const rect=el('#provider-save').getBoundingClientRect()
+              check(rect.top>=content.getBoundingClientRect().top-1&&rect.bottom<=content.getBoundingClientRect().bottom+1,'API 操作可达 '+w)
               content.scrollTop=0
             }
             if(tab.dataset.tab==='assistant'){
@@ -351,7 +355,7 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       panel.showWriting();check(!el('#writing').hidden&&el('#assistant-service').textContent.includes('已配置'),'AI 助手服务状态')
       check(el('#model-source').textContent.includes('example.org')&&el('#model-source').textContent.includes('计费'),'展示服务商主机和计费来源')
       el('#optimize').click();check(!el('#model').offsetHeight&&el('#native-predictions').offsetHeight,'关闭优化仍可设置预测')
-      el('#assistant-cancel').click();check(el('#model').offsetHeight&&el('#projectOn').checked&&el('#roleOn').checked,'取消恢复优化设置')
+      el('#optimize').click();check(el('#model').offsetHeight&&el('#projectOn').checked&&el('#roleOn').checked,'重新打开优化设置')
       const info=el('#writing .panel-info'),help=el('#optimize-note'),bodyHeight=el('#writing').offsetHeight
       check(root.querySelectorAll('#writing .panel-info').length===4&&!help.offsetHeight&&!prediction.offsetHeight,'常规提示默认不占空间')
       info.dispatchEvent(new FocusEvent('focus'));check(help.matches(':popover-open')&&help.textContent.includes('可能计费')&&bodyHeight===el('#writing').offsetHeight,'聚焦提示不改变布局')
@@ -360,7 +364,15 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       const apiInfo=el('[aria-describedby="api-help"]'),enabled=el('#apiPrediction').checked
       apiInfo.click();check(el('#api-help').matches(':popover-open')&&el('#apiPrediction').checked===enabled,'点击提示不切换开关')
       apiInfo.click();check(!el('#api-help').matches(':popover-open'),'再次点击收起')
-      info.click()
+      el('#apiPrediction').click()
+      check(!el('#prediction-confirm').hidden&&root.activeElement===el('#prediction-cancel'),'面板内确认默认聚焦取消')
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))
+      check(el('#prediction-confirm').hidden&&!drawer.hidden&&root.activeElement===el('#apiPrediction')&&!el('#apiPrediction').checked,'Esc 取消并返回开关')
+      el('#apiPrediction').click();el('#close').click();panel.showWriting()
+      check(el('#prediction-confirm').hidden&&!el('#apiPrediction').checked,'关闭后不保留待确认状态')
+      el('#apiPrediction').click()
+      el('#prediction-account').click();check(el('#prediction-confirm').hidden,'切页取消待确认状态')
+      panel.showWriting();info.click()
       el('#prediction-account').click();check(!accountForm.hidden&&el('#mode-confirm').hidden&&!help.matches(':popover-open'),'切页收起提示并定位主对话模式')
       panel.showWriting();el('#provider').click()
       const form=root.querySelector('#provider-form')
@@ -397,18 +409,20 @@ test('右上角入口：纯图标、定位、开关、工具栏回退、重新�
       }
       const selectModel=value=>{el('#provider-model').value=value;el('#provider-model').onchange()}
       selectModel('a');check(!el('#provider-save').disabled,'修改后可以保存')
-      el('#provider-cancel').click();check(el('#provider-model').value==='b'&&el('#provider-save').disabled,'账号取消修改')
+      el('#provider-save').focus();check(root.activeElement===el('#provider-save'),'API 保存可通过键盘聚焦')
+      const restart=el('#provider-restart'),beforeRestart=restart.checked
+      restart.checked=!beforeRestart;restart.onchange({isTrusted:true})
+      el('#provider-cancel').click();check(el('#provider-model').value==='b'&&el('#provider-save').disabled&&restart.checked!==beforeRestart,'取消 API 修改保留独立的重启偏好')
+      restart.checked=beforeRestart;restart.onchange({isTrusted:true})
       selectModel('a');el('[data-tab="assistant"]').click();check(el('#leave-config').open,'账号离开保护')
       press(el('#save-changes'));check(action.kind==='save'&&!form.hidden,'保存完成前不离开')
       form.receive(action.id,{error:'保存失败'});check(!form.hidden&&el('#provider-model').value==='a'&&!el('#provider-save').disabled,'失败保留草稿')
       el('[data-tab="assistant"]').click();press(el('#save-changes'))
       form.receive(action.id,{saved:true,state:{mainMode:'proxy',ready:true,saved:true,version:'changed',url:'https://example.org/v1',ids:['a','b'],model:'a'}})
-      check(!el('#writing').hidden&&!el('#assistant-bar').hidden,'成功后继续切页')
-      el('#roleOn').click();el('#close').click();check(el('#leave-config').open&&!drawer.hidden,'关闭助手前保护草稿')
-      el('#keep-editing').click();check(!el('#roleOn').checked,'继续编辑保留草稿')
-      el('#provider').click();el('#discard-changes').click();check(el('#roleOn').checked&&!form.hidden,'放弃助手修改后返回服务管理')
-      panel.showWriting();el('#roleOn').click();el('#provider').click();press(el('#save-changes'))
-      check(!form.hidden&&!el('#roleOn').checked&&el('#assistant-save').disabled,'保存助手后切页')
+      check(!el('#writing').hidden&&!el('#assistant-bar')&&!el('#assistant-save')&&!el('#assistant-cancel'),'助手无页面保存操作')
+      el('#roleOn').click();el('#close').click();check(!el('#leave-config').open&&drawer.hidden,'助手关闭无需二次保存')
+      panel.showWriting();el('#provider').click()
+      check(!form.hidden&&!el('#roleOn').checked&&!el('#leave-config').open,'助手设置即时保存并直接切页')
       form.connect({mainMode:'proxy',ready:true,chatGPT:true,version:'initial',saved:true,url:'https://example.org/v1',ids:['a','b'],model:'b'},payload=>{action=payload})
       action=null
       check(pass.placeholder==='********'&&!copy.disabled&&!view.disabled,'已保存密钥默认隐藏')

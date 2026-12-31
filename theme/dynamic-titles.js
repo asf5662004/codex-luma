@@ -43,10 +43,6 @@ async function titleRound(manager,id,last,previous){
   }while(cursor)
   return count
 }
-function titleMatches(records,query){
-  const term=query.trim().toLowerCase()
-  return Object.entries(records).filter(([id,row])=>/^[a-f\d-]{36}$/i.test(id)&&row.history?.length&&[row.title,...row.history].some(t=>t.toLowerCase().includes(term))).sort((a,b)=>b[1].updated-a[1].updated)
-}
 async function evaluateTitle({manager,generate,id,last,records,save,active}){
   const previous=records[id]
   if(previous?.locked||previous?.last===last||!active())return
@@ -92,8 +88,6 @@ async function evaluateTitle({manager,generate,id,last,records,save,active}){
     const state=await manager.setThreadTitleWithResult(id,name,{expectedTitle:meta.title,expectedServerTitles:[meta.title],requireAcknowledgement:true})
     if(state==='protected'){row.locked=true;return finish('保留 · 手动命名受保护')}
     if(state!=='applied')return finish('跳过 · 客户端未应用新标题')
-    row.history=[...new Set([meta.title,...row.history||[]])].filter(t=>t!==name).slice(0,20)
-    row.title=name;row.updated=Date.now()
     return finish('已更新 · 原标题未涵盖最近两轮的主要任务')
   }catch{return finish(failure)}
 }
@@ -106,8 +100,8 @@ function titleProgress(row){
     (latest?`。第 ${latest.count} 轮${latest.reason}`:'')
 }
 
-function mountDynamicTitles(root,opt,signal,close,predictions,roles){
-  const $=id=>root.getElementById(id),search=$('title-search'),list=$('title-results'),status=$('title-status')
+function mountDynamicTitles(root,opt,signal,predictions,roles){
+  const $=id=>root.getElementById(id),status=$('title-status')
   const storageKey=account=>'luma-title-history-v1/'+account
   const read=account=>JSON.parse(localStorage.getItem(storageKey(account))||'{}')
   const log=$('title-checks'),entries=$('title-entries')
@@ -118,7 +112,6 @@ function mountDynamicTitles(root,opt,signal,close,predictions,roles){
     const {account,router}=titleShell()
     const id=router?.state?.location?.pathname?.match(/^\/local\/([a-f\d-]{36})\/?$/i)?.[1]
     if(!force&&previousAccount===account&&previousId===id&&previousEnabled===opt.dynamicTitles)return
-    if(account!==previousAccount){search.value='';list.replaceChildren()}
     if(account!==previousAccount||id!==previousId)log.open=false
     previousAccount=account;previousId=id;previousEnabled=opt.dynamicTitles
     log.hidden=true;entries.replaceChildren()
@@ -137,27 +130,6 @@ function mountDynamicTitles(root,opt,signal,close,predictions,roles){
       }
     }catch{status.textContent='无法读取本机评估记录'}
   }
-  const failed=()=>{if(!signal.aborted)list.textContent='无法读取曾用标题'}
-  function show(){
-    list.replaceChildren()
-    if(!search.value.trim())return
-    const {account}=titleShell()
-    if(!account)return failed()
-    const matches=titleMatches(read(account),search.value)
-    if(!matches.length)list.textContent='没有匹配的历史标题'
-    for(const [id,row] of matches){
-      const button=document.createElement('button')
-      button.textContent=row.title+' · 曾用名 '+row.history.join('、')
-      button.onclick=async()=>{
-        const shell=titleShell()
-        if(shell.account!==account||!shell.router)return failed()
-        try{await shell.router.navigate('/local/'+id);close()}catch{list.textContent='无法打开该会话'}
-      }
-      list.append(button)
-    }
-  }
-  search.oninput=()=>{try{show()}catch{failed()}}
-  root.getElementById('close').addEventListener('click',()=>{search.value='';list.replaceChildren()},{signal})
   const release=resource=>resource?.[Symbol.dispose]?.()
   let dispose,epoch=0
   function disconnected(){roles?.connected(false);evaluating.clear();connected=false;predictions?.connected(false);refresh(true)}

@@ -5,7 +5,7 @@
 ## 设计约定
 
 - 面板默认宽度 406px，控件圆角 8px，抽屉圆角 20px。黑曜石、暖炭灰使用深色面板，日光水晶、雪花石膏使用浅色面板。颜色以 `theme/panel.css` 为准。`tokens.json` 记录对应的 HSL 色值。
-- 低高度窗口将页脚放入滚动区域。配置操作栏保持可见。主按钮只用于保存和明确确认。保留键盘焦点、Esc 收起和减少动态效果偏好。
+- 低高度窗口将页脚放入滚动区域。第三方 API 的操作按钮跟随配置区滚动。AI 助手即时保存，测试连接位于优化模型下方。主按钮只用于保存和明确确认。保留键盘焦点、Esc 收起和减少动态效果偏好。
 - 工作区只默认展开布局和阅读。切换页签保留滚动位置。关闭优化后仍可独立操作预测设置。
 - `generated/check-manifest.json` 登记主题声明及外部来源。新增变量须核对定义。`--cr-card-*` 由 `project-card.js` 注入，光晕和指针位置由 `render.js` 注入。宿主提供 `--spacing`、`--height-toolbar`、`--thread-scroll-padding-bottom`、`--thread-wide-block-inline-shift` 和 `--color-background-secondary`。
 

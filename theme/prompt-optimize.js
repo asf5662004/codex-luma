@@ -203,7 +203,8 @@ function mountWriting(panel,parentSignal){
     <label>显示优化按钮<input type="checkbox" role="switch" id="optimize"></label>
     <div id="optimization-settings">
     <label>优化模型<select id="model" disabled><option>等待读取模型</option></select></label>
-    <p id="model-source"></p>
+    <div class="provider-row"><p id="model-source"></p><button class="link" id="test" disabled>测试连接</button></div>
+    <p role="status" id="notice"></p>
     <div id="context-setting" class="help-select">
       <div class="context-caption"><label for="context-turns">附带上下文</label>${panelHelp('context-note','附带上下文','最近的提问和最终回复片段会随草稿发送至第三方 API。上文超过 6000 字符时仅发送草稿。')}</div>
       <select id="context-turns" aria-describedby="context-note"><option value="0">关闭</option>${[1,2,3,4].map(n=>`<option value="${n}">最近 ${n} 轮</option>`).join('')}</select>
@@ -219,12 +220,17 @@ function mountWriting(panel,parentSignal){
     <div id="api-options" hidden>
       <div class="help-switch"><label for="apiPrediction">使用第三方 API 进行预测</label>${panelHelp('api-help','第三方 API 预测',`
         <span id="prediction-note"></span>`)}<input type="checkbox" role="switch" id="apiPrediction" aria-describedby="prediction-description prediction-note"></div>
+      <div id="prediction-confirm" class="note" role="group" aria-labelledby="prediction-question" hidden>
+        <strong id="prediction-question"></strong><p id="prediction-impact"></p>
+        <div class="actions"><button id="prediction-cancel" aria-describedby="prediction-impact">取消</button><button class="primary" id="prediction-enable" aria-describedby="prediction-impact"></button></div>
+      </div>
       <div id="catch-up-setting" hidden>
+      <p id="api-status" role="status"></p>
       <label><span id="prediction-model-label"></span><select id="prediction-model" aria-describedby="prediction-unavailable"></select></label>
       <p id="prediction-unavailable" role="status" class="provider-error" hidden></p>
       <div class="help-switch"><label for="catchUp">打开会话时补充预测</label><input id="catchUp" type="checkbox" role="switch" aria-describedby="catch-up-note"></div>
         <p id="catch-up-note">仅补算最近 24 小时内的最新回复，可能额外计费。预测消息在本机保留最多 24 小时。</p>
-        <p id="api-status" role="status"></p></div>
+      </div>
       <p role="status" id="prediction-error" class="provider-error"></p></div>`
   setMessage($('#prediction-model-label'),'assistant.predictionModel')
   setMessage($('#prediction-note'),'assistant.predictionHelp')
@@ -244,6 +250,7 @@ function mountWriting(panel,parentSignal){
     predictions.mode(runningMode==='proxy'&&!missing&&!mismatch,runningHost,runningModel,selected)
   }
   page.updatePredictionStatus=data=>{
+    if(data.runningMode!=='proxy')dismissPrediction()
     running=data
     testState()
     const {runningMode,mainMode,signedIn,error}=data
@@ -264,12 +271,7 @@ function mountWriting(panel,parentSignal){
     root.querySelector('[data-tab="account"]').click()
     if(!root.querySelector('#provider-form').hidden)root.querySelector('#main-modes').scrollIntoView({block:'center'})
   }
-  const bar=panel.assistantBar||page
-  bar.insertAdjacentHTML('beforeend',`<div id="assistant-actions">
-    <p role="status" id="assistant-state">配置已保存</p><p role="status" id="notice"></p>
-    <div class="config-actions"><button id="test" disabled>测试连接</button><button id="assistant-cancel" disabled>取消修改</button><button id="assistant-save" class="primary" disabled>保存配置</button></div></div>`)
-  const actionBar=bar.querySelector('#assistant-actions'),action=id=>actionBar.querySelector('#'+id)
-  const testButton=action('test'),saveButton=action('assistant-save'),cancelButton=action('assistant-cancel'),feedback=action('assistant-state')
+  const testButton=$('#test')
   for(const key of ['suggest','target','aiSuggest','suggestionModel','approvedHost','expanded','quick','enhanced','mode','modes'])delete prefs[key]
   const host=document.createElement('div')
   host.id='luma-writing'
@@ -354,7 +356,7 @@ function mountWriting(panel,parentSignal){
     b.onclick=action;parent.append(b);return b
   }
   let editor,composing=false,pending,undo,preview,flow,hintTimer
-  const notice=action('notice')
+  const notice=$('#notice')
   const snapshot=()=>composing?null:composerSnapshot(editor)
   const predictions=mountPredictions({signal,snapshot,prefs,status:$('#api-status'),errorStatus:$('#prediction-error'),activeThread:()=>composerRow(editor)?.dataset.responseUpdateThread})
   const tip=get('hint')
@@ -374,12 +376,11 @@ function mountWriting(panel,parentSignal){
   }
   window.addEventListener('resize',()=>{if(tip.matches(':popover-open'))placePopup(tip);refresh()},{signal})
   function settings(id){if(panel.showWriting()!==false)$(id).scrollIntoView({block:'start'})}
-  function save(next=prefs){
+  function save(next,error=notice){
     try{localStorage.setItem(key,JSON.stringify(next))}catch{
-      notice.className='provider-error';notice.textContent='保存失败，请检查本机存储后重试。';return false
+      error.className='provider-error';error.textContent='保存失败，请检查本机存储后重试。';return false
     }
     Object.assign(prefs,next)
-    if(next===prefs)refresh()
     return true
   }
   function close(){if(pending?.draft)cancel();flow=null;dialog.close();syncPopupStyle();get('compare').replaceChildren();get('actions').replaceChildren();preview=null;get('compare').inert=false;get('opt-status').textContent='';get('opt-cost').textContent='';refresh()}
@@ -759,23 +760,9 @@ function mountWriting(panel,parentSignal){
   }
   let provider
   const models=$('#model')
-  let activeModel='',baseline
+  let activeModel=''
   function testTarget(){
     return optimizationTarget(models.value)
-  }
-  function values(){
-    return {model:models.value,prediction:predictionModel.value,
-      apiPrediction:$('#apiPrediction').checked,catchUp:$('#catchUp').checked,optimize:$('#optimize').checked,projectOn:$('#projectOn').checked,roleOn:$('#roleOn').checked,contextTurns:Number(turns.value)}
-  }
-  page.isDirty=()=>!!(baseline&&JSON.stringify(baseline)!==JSON.stringify(values()))
-  function changed(){
-    if(pending?.kind==='test')cancel()
-    const dirty=page.isDirty()
-    feedback.textContent=dirty?'有未保存的修改，当前仍使用原设置。':'配置已保存'
-    feedback.className=dirty?'dirty':''
-    saveButton.disabled=cancelButton.disabled=!dirty
-    notice.textContent='';notice.className=''
-    testState()
   }
   function restoreFields(){
     turns.value=String(prefs.contextTurns)
@@ -785,27 +772,72 @@ function mountWriting(panel,parentSignal){
     predictionModel.title=predictionModel.value
     models.value=activeModel
     models.title=models.value||optimizationTarget(models.value)?.model||''
-    baseline=values();changed()
+    testState()
   }
-  page.cancelChanges=()=>{if(pending?.kind==='test')cancel();restoreFields()}
-  cancelButton.onclick=page.cancelChanges
-  page.saveChanges=()=>{
-    if(!page.isDirty())return true
-    const next=structuredClone(prefs),draft=values()
-    for(const k of ['apiPrediction','catchUp','optimize','roleOn','projectOn','contextTurns'])next[k]=draft[k]
-    if(draft.prediction!==baseline.prediction)next.predictionModel=draft.prediction?{url:provider.url,model:draft.prediction}:null
-    if(draft.model!==baseline.model)next.optimizationModel=draft.model?{url:provider.url,model:draft.model}:null
-    if(next.roleOn!==prefs.roleOn||next.projectOn!==prefs.projectOn||next.contextTurns!==prefs.contextTurns){delete next.shortcutScope;delete next.shortcutProvider}
-    if(!save(next))return false
+  const confirmation=$('#prediction-confirm'),cancelPrediction=$('#prediction-cancel')
+  setMessage($('#prediction-enable'),'assistant.enable')
+  let requestedSwitch
+  function dismissPrediction(focus=false){
+    if(!requestedSwitch)return false
+    const control=requestedSwitch
+    requestedSwitch=null
+    confirmation.hidden=true
+    if(focus)control.focus()
+    return true
+  }
+  page.dismissPrediction=dismissPrediction
+  cancelPrediction.onclick=()=>dismissPrediction(true)
+  $('#prediction-enable').onclick=event=>{
+    if(!event.isTrusted||!requestedSwitch)return
+    const control=requestedSwitch
+    dismissPrediction(true)
+    control.checked=true
+    applyChange(control)
+  }
+  const saveError=document.createElement('p')
+  saveError.setAttribute('role','alert')
+  function changed(event){
+    saveError.remove()
+    const control=event?.target||this
+    const repeated=requestedSwitch===control
+    dismissPrediction()
+    if(control.checked&&['apiPrediction','catchUp'].includes(control.id)){
+      control.checked=false
+      if(repeated)return
+      requestedSwitch=control
+      const main=control.id==='apiPrediction'
+      setMessage($('#prediction-question'),main?'assistant.enablePrediction':'assistant.enableCatchUp')
+      setMessage($('#prediction-impact'),main?'assistant.confirmPrediction':'assistant.confirmCatchUp')
+      control.closest('.help-switch').after(confirmation)
+      confirmation.hidden=false
+      cancelPrediction.focus({preventScroll:true})
+      confirmation.scrollIntoView({block:'nearest'})
+      return
+    }
+    applyChange(control)
+  }
+  function applyChange(control){
+    const next={...prefs}
+    if(control===models||control===predictionModel){
+      next[control===models?'optimizationModel':'predictionModel']=control.value?{url:provider.url,model:control.value}:null
+    }else if(control===turns)next.contextTurns=Number(turns.value)
+    else next[control.id]=control.checked
+    if(!next.apiPrediction)next.catchUp=false
+    if(next.roleOn!==prefs.roleOn||next.projectOn!==prefs.projectOn||next.contextTurns!==prefs.contextTurns){next.shortcutScope='';next.shortcutProvider=''}
+    if(!save(next,saveError)){
+      restoreFields()
+      control.closest('.help-switch,.help-select,label').after(saveError)
+      saveError.scrollIntoView({block:'nearest'})
+      return
+    }
+    notice.textContent='';notice.className=''
     if(pending)cancel()
     if(preview)close()
     if(!prefs.optimize||!prefs.roleOn)roles.reset()
     if(!prefs.optimize)undo=null
-    activeModel=draft.model;restoreFields();syncPrediction();refresh()
-    feedback.textContent='已保存，立即生效';feedback.className='success'
-    return true
+    if(control===models)activeModel=models.value
+    restoreFields();syncPrediction();refresh()
   }
-  saveButton.onclick=e=>{if(e.isTrusted)page.saveChanges()}
 
   function serviceTitle(){
     if(!provider)return
@@ -824,6 +856,7 @@ function mountWriting(panel,parentSignal){
     }
   }
   page.setProvider=state=>{
+    dismissPrediction()
     const current=flow?.model??activeModel
     if(provider?.version!==state.version||!state.ready||current&&!state.ids.includes(current)){
       if(pending)cancel()
@@ -850,8 +883,7 @@ function mountWriting(panel,parentSignal){
     notice.textContent=''
     refresh()
   }
-  predictionModel.onchange=()=>{predictionModel.title=predictionModel.value;changed()}
-  models.onchange=()=>{models.title=models.value||optimizationTarget(models.value)?.model||'';changed()}
+  predictionModel.onchange=models.onchange=changed
   $('#provider').onclick=()=>{
     const root=page.getRootNode()
     root.querySelector('[data-tab="account"]').click()
@@ -879,9 +911,9 @@ function mountWriting(panel,parentSignal){
   const turns=$('#context-turns')
   function showOptimizer(){$('#optimization-settings').hidden=!$('#optimize').checked}
   turns.onchange=$('#projectOn').onchange=$('#roleOn').onchange=changed
-  $('#optimize').onchange=()=>{showOptimizer();changed()}
+  $('#optimize').onchange=changed
   function showCatchUp(){$('#catch-up-setting').hidden=!$('#apiPrediction').checked}
-  $('#apiPrediction').onchange=()=>{showCatchUp();if(!$('#apiPrediction').checked)$('#catchUp').checked=false;changed()}
+  $('#apiPrediction').onchange=changed
   $('#catchUp').onchange=changed
   function invalidate(){
     if(pending?.draft)cancel()
@@ -923,7 +955,7 @@ function mountWriting(panel,parentSignal){
     if(event==='input')roles.edited(snapshot())
     invalidate();refresh()
   },{signal,capture:true})
-  signal.addEventListener('abort',()=>{invalidate();cancel();for(const done of roleJobs.values())done({unavailable:true});roleJobs.clear();clearTimeout(hintTimer);iconStyle.remove();entry.remove();host.remove();delete page.updatePredictionStatus;delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider;actionBar.remove();delete page.saveChanges;delete page.cancelChanges;delete page.isDirty},{once:true})
+  signal.addEventListener('abort',()=>{invalidate();cancel();for(const done of roleJobs.values())done({unavailable:true});roleJobs.clear();clearTimeout(hintTimer);iconStyle.remove();entry.remove();host.remove();delete page.dismissPrediction;delete page.updatePredictionStatus;delete page.syncPalette;delete page.receive;delete page.connectAssistant;delete page.setProvider},{once:true})
   restoreFields();refresh()
   return {refresh,predictions,roles}
 }

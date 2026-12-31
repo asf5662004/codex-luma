@@ -84,8 +84,6 @@
             ${sw('dynamicTitles','跟随话题自动更新标题')}
             <p id="title-status" role="status"></p>
             <div data-fold id="title-checks" hidden><div class="fold-title">最近评估记录</div><div id="title-entries"></div></div>
-            <input type="text" id="title-search" placeholder="搜索本机曾用标题" aria-label="搜索本机曾用标题">
-            <div id="title-results" aria-live="polite"></div>
           </div>
           <div data-fold data-group="stats"><div class="fold-title">回复统计</div>
             ${helpSwitch('statLive','实时输出速度','')}
@@ -122,28 +120,34 @@
             <p id="mode-message"></p>
             <div class="actions"><button id="mode-cancel">取消</button><button class="primary" id="mode-apply">确认切换</button></div>
           </div>
-          ${heading('第三方 API 配置','provider-help','<span id="provider-scope">在这里管理服务地址、密钥和默认模型。</span>')}
-          <div id="provider-fields">
-            <label hidden id="imported-row">已迁移连接<select id="imported-route"></select></label>
-            <label><span id="provider-name-label"></span><input id="provider-name" type="text" maxlength="64" placeholder="可选" autocomplete="off" spellcheck="false"></label>
-            <label>API 地址<input id="provider-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"></label>
-            <div id="key-row">
-              <label for="provider-key">API Key</label>
-              <div id="key-field">
-                <input id="provider-key" type="password" spellcheck="false" autocomplete="new-password" placeholder="输入个人密钥">
-                <button id="provider-view" title="查看密钥" aria-label="查看密钥">
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
-                </button>
-                <button id="provider-copy" title="复制密钥" aria-label="复制密钥">
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15.5 5V4.5A2 2 0 0 0 13.5 2.5H5A2.5 2.5 0 0 0 2.5 5V13.5A2 2 0 0 0 4.5 15.5H5"/></svg>
-                </button>
+          <section class="section" id="api-config" aria-labelledby="provider-heading">
+            <div class="title help-heading"><h3 id="provider-heading">第三方 API 配置</h3>${panelHelp('provider-help','第三方 API 配置','<span id="provider-scope">在这里管理服务地址、密钥和默认模型。</span>')}</div>
+            <div id="provider-fields">
+              <label hidden id="imported-row">已迁移连接<select id="imported-route"></select></label>
+              <label><span id="provider-name-label"></span><input id="provider-name" type="text" maxlength="64" placeholder="可选" autocomplete="off" spellcheck="false"></label>
+              <label>API 地址<input id="provider-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"></label>
+              <div id="key-row">
+                <label for="provider-key">API Key</label>
+                <div id="key-field">
+                  <input id="provider-key" type="password" spellcheck="false" autocomplete="new-password" placeholder="输入个人密钥">
+                  <button id="provider-view" title="查看密钥" aria-label="查看密钥">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
+                  </button>
+                  <button id="provider-copy" title="复制密钥" aria-label="复制密钥">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15.5 5V4.5A2 2 0 0 0 13.5 2.5H5A2.5 2.5 0 0 0 2.5 5V13.5A2 2 0 0 0 4.5 15.5H5"/></svg>
+                  </button>
+                </div>
               </div>
+              <label>默认模型<select id="provider-model"></select></label>
+              <div class="provider-row"><span id="provider-info" role="status"></span><button class="link" id="provider-refresh" title="刷新模型列表" aria-label="刷新模型列表">刷新列表</button></div>
             </div>
-            <label>默认模型<select id="provider-model"></select></label>
-            <div class="provider-row"><span id="provider-info" role="status"></span><button class="link" id="provider-refresh" title="刷新模型列表" aria-label="刷新模型列表">刷新列表</button></div>
-          </div>
-          <button id="provider-adopt" hidden>导入当前第三方 API</button>
-          <p id="provider-impact"></p>
+            <button id="provider-adopt" hidden>导入当前第三方 API</button>
+            <p id="provider-impact"></p>
+            <div class="config-bar" id="account-bar">
+              <p id="provider-dirty" role="status"></p><p id="dev-notice" role="status"></p>
+              <div class="config-actions"><button id="provider-probe" title="发送固定测试文本，可能计费" disabled>测试连接</button><button id="provider-cancel" disabled>取消修改</button><button class="primary" id="provider-save" disabled></button></div>
+            </div>
+          </section>
           <div class="title"><h3>操作与诊断</h3><button class="link" id="diagnose" aria-expanded="false" aria-controls="diagnostic" disabled>运行诊断</button></div>
           <div id="diagnostic" hidden>
             <div class="title"><strong>运行诊断</strong><button class="link" id="diagnostic-refresh">重新检查</button></div>
@@ -159,6 +163,7 @@
             <p role="status" id="diagnostic-status"></p>
           </div>
           <div class="help-switch"><label id="restart-label" for="provider-restart">登录或更改主对话配置后自动重启</label>${panelHelp('restart-help','重启设置','<span id="restart-note">有任务运行时，先询问何时重启。</span>')}<input id="provider-restart" type="checkbox" role="switch" checked aria-describedby="restart-help"></div>
+          <p id="restart-error" class="provider-error" role="alert"></p>
           <div data-fold><div class="fold-title">启动配置详情</div>
             <p id="dev-route"></p>
             <p id="dev-gate"></p>
@@ -166,11 +171,6 @@
         </article>
         ${setup?'':'<article hidden id="writing" data-page="assistant"></article>'}
       </div>
-      <div class="config-bar" id="account-bar" hidden>
-        <p id="provider-dirty" role="status"></p><p id="dev-notice" role="status"></p>
-        <div class="config-actions"><button id="provider-probe" title="发送固定测试文本，可能计费" disabled>测试连接</button><button id="provider-cancel" disabled>取消修改</button><button class="primary" id="provider-save" disabled>保存配置</button></div>
-      </div>
-      <div class="config-bar" id="assistant-bar" hidden></div>
       <dialog id="leave-config" aria-labelledby="leave-title">
         <strong id="leave-title">配置尚未保存</strong><p id="leave-message"></p>
         <div class="config-actions"><button id="discard-changes">放弃修改</button><button id="keep-editing" autofocus>继续编辑</button><button class="primary" id="save-changes">保存</button></div>
@@ -216,6 +216,7 @@
   }
   const form=$('#provider-form'),url=$('#provider-url'),secret=$('#provider-key'),model=$('#provider-model')
   const apiName=$('#provider-name')
+  setMessage($('#provider-save'),'provider.saveApi')
   setMessage($('#provider-name-label'),'provider.name')
   const info=$('#provider-info'),notice=$('#dev-notice'),submit=$('#provider-save'),refresh=$('#provider-refresh')
   const account=$('#provider-account'),confirmation=$('#mode-confirm')
@@ -226,8 +227,8 @@
   try{restartPreference.checked=localStorage.getItem(restartKey)!=='false'}catch{}
   restartPreference.onchange=e=>{
     if(!e.isTrusted)return
-    try{localStorage.setItem(restartKey,String(restartPreference.checked))}
-    catch{restartPreference.checked=!restartPreference.checked;notice.className='provider-error';notice.textContent='保存重启偏好失败，已恢复原值。'}
+    try{localStorage.setItem(restartKey,String(restartPreference.checked));$('#restart-error').textContent=''}
+    catch{restartPreference.checked=!restartPreference.checked;$('#restart-error').textContent='保存重启偏好失败，已恢复原值。'}
   }
   let desired,modeTrigger
   const dirty=()=>initial&&(apiName.value.trim()!==(initial.displayName||'')||editing||!sameAddress()||loaded&&model.value!==(initial.model||''))
@@ -235,6 +236,7 @@
   function dismiss(){desired=null;confirmation.hidden=true}
   function chooseMode(mode){
     if(busy||!initial||initial.mainMode===mode)return
+    clearNotice();confirmation.after(notice)
     if(dirty()){notice.textContent='请先保存修改的 API 配置，再切换主对话。';return}
     const login=mode==='chatgpt'&&(account.dataset.action?account.dataset.action==='login':!initial.chatGPT)
     if(mode==='proxy'&&!initial.ready){notice.textContent='请先填写并保存第三方 API 配置。';url.focus();return}
@@ -482,6 +484,10 @@
     clearTimeout(delay)
     dismiss()
     busy=true;requestKind=kind
+    if(['chatgpt','proxy'].includes(kind))confirmation.after(notice)
+    else if(['login','logout','account'].includes(kind))$('#provider-account-box').after(notice)
+    else if(['diagnose','diagnoseTest'].includes(kind))$('#diagnostic').before(notice)
+    else $('#provider-dirty').after(notice)
     if(kind==='diagnose')diagnose.textContent='检查中…'
     if(kind==='diagnoseTest')testRoute.textContent='测试中…'
     if(kind==='probe')$('#provider-probe').textContent='测试中…'
@@ -544,7 +550,7 @@
     if(id!==seq)return
     busy=false
     $('#provider-probe').textContent='测试连接'
-    submit.textContent='保存配置'
+    setMessage(submit,'provider.saveApi')
     refresh.textContent='刷新列表'
     if(requestKind==='diagnose'||requestKind==='diagnoseTest'){
       testRoute.textContent='测试当前连接'
@@ -587,6 +593,7 @@
       notice.classList.toggle('provider-error',!!result.error)
     }
     controls()
+    if(resume&&result.error)notice.scrollIntoView({block:'nearest'})
     if(resume&&result.saved&&result.state&&!result.error)resume()
   }
   for(const m of ['chatgpt','proxy'])$('#mode-'+m).onclick=e=>{if(e.isTrusted)chooseMode(m)}
@@ -754,26 +761,24 @@
     $('[name=grain]').closest('label').hidden=white
     $('#source').textContent=visible?(opt.custom?'使用本机选取的媒体':'使用内置壁纸'):(available?'壁纸已关闭 · ':'')+(white?'使用纯白背景':'使用内置渐变背景')
   }
-  const leave=$('#leave-config'),writing=$('#writing')
+  const leave=$('#leave-config')
   function canLeave(resume){
     if(leave.open)return false
-    const api=!form.hidden
-    const changed=api?dirty():!writing?.hidden&&writing?.isDirty?.()
-    if(!changed)return true
-    if(api&&busy){notice.textContent='请等待当前操作完成后再离开。';return false}
-    $('#leave-message').textContent=api&&submit.disabled?'请继续编辑并选择有效模型，或放弃修改。':'是否保存「'+(api?'账号与模型':'AI 助手')+'」中的修改？'
-    $('#save-changes').disabled=api&&submit.disabled
+    if(form.hidden||!dirty())return true
+    if(busy){notice.textContent='请等待当前操作完成后再离开。';notice.scrollIntoView({block:'nearest'});return false}
+    if(submit.disabled)$('#leave-message').textContent='请继续编辑并选择有效模型，或放弃修改。'
+    else setMessage($('#leave-message'),'provider.leaveApi')
+    $('#save-changes').disabled=submit.disabled
     $('#discard-changes').onclick=()=>{
       leave.close()
-      if(api)loadSettings();else writing.cancelChanges()
+      loadSettings()
       resume()
     }
     $('#keep-editing').onclick=()=>leave.close()
     $('#save-changes').onclick=e=>{
       if(!e.isTrusted)return
       leave.close()
-      if(api)saveProvider(resume)
-      else if(writing.saveChanges())resume()
+      saveProvider(resume)
     }
     leave.showModal()
     return false
@@ -884,21 +889,20 @@
 
   function tab(id){
     if(!Object.hasOwn(tabs,id)||id!==$('article:not([hidden])')?.dataset.page&&!canLeave(()=>tab(id)))return false
-    $('#account-bar').hidden=id!=='account'
     hideHelp()
-    $('#assistant-bar').hidden=id!=='assistant'
     const content=$('#content'),previous=$('article:not([hidden])')
     if(previous&&!$('#drawer').hidden)scrollPositions.set(previous.dataset.page,content.scrollTop)
     const nav=$('nav'),active=$(`[data-tab="${id}"]`)
     all('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===id))
     nav.scrollLeft=active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2
     all('article').forEach(page=>page.hidden=page.dataset.page!==id)
+    if(id!=='assistant')$('#writing')?.dismissPrediction?.()
     if(form.hidden)leaveForm();else maybeLoad()
     content.scrollTop=scrollPositions.get(id)||0
     return true
   }
   function open(show,focus=true){
-    if(!show)hideHelp()
+    if(!show){hideHelp();$('#writing')?.dismissPrediction?.()}
     if(!show&&!canLeave(()=>open(false,focus)))return
     const page=$('article:not([hidden])').dataset.page
     if(!show)scrollPositions.set(page,$('#content').scrollTop)
@@ -975,6 +979,7 @@
       e.preventDefault();e.stopPropagation()
       if(hideHelp())return
       else if(!$('#credits').hidden){$('#about').click();$('#about').focus()}
+      else if($('#writing')?.dismissPrediction?.(true))return
       else if(!confirmation.hidden)$('#mode-cancel').click()
       else open(false)
     }
@@ -996,5 +1001,5 @@
   if(typeof mountLanguage==='function')mountLanguage(host,root,inline,signal)
   tab(setup?'account':'appearance')
   placeEntry()
-  return {close:()=>open(false),paletteCSS:css.split('/* Panel layout */')[0],writing:$('#writing'),assistantBar:$('#assistant-bar'),showWriting(){if(!tab('assistant'))return false;open(true);return true},reflect,place(){width.place();placeEntry()}}
+  return {close:()=>open(false),paletteCSS:css.split('/* Panel layout */')[0],writing:$('#writing'),showWriting(){if(!tab('assistant'))return false;open(true);return true},reflect,place(){width.place();placeEntry()}}
 })

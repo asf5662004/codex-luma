@@ -86,7 +86,7 @@ test('重启偏好保存后重载生效，拒绝合成事件，写入失败回�
   toggle.checked=false;await toggle.onchange({isTrusted:true});assert.equal(writes,1)
   delete form.binding;await attachPanel(c,'A',request);assert.equal(toggle.checked,false)
   toggle.checked=true;await toggle.onchange({isTrusted:true});assert.equal(toggle.checked,false)
-  assert.equal(toggle.disabled,false);assert.match(nodes['dev-notice'].textContent,/保存失败/)
+  assert.equal(toggle.disabled,false);assert.match(nodes['restart-error'].textContent,/保存失败/)
 })
 test('登录成功后只询问一次，拒绝授权、关闭开关均不询问，保留第三方主对话',async t=>{
   const {c,invoke,nodes,form,state}=fixture();state.mainMode='proxy'

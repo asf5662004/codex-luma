@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 const source=readFileSync(new URL('../theme/dynamic-titles.js',import.meta.url),'utf8')
-const {evaluateTitle,titleMatches,titleRound}=runInNewContext(source+';({evaluateTitle,titleMatches,titleRound})')
+const {evaluateTitle,titleRound}=runInNewContext(source+';({evaluateTitle,titleRound})')
 const id='00000000-0000-0000-0000-000000000001'
 function fixture(){
   const records={},writes=[],requests=[],turns=[]
@@ -29,8 +29,7 @@ test('第 3、6 轮各评估一次，只传脱敏提问和最终回复，重复�
   assert.doesNotMatch(requests[0].prompt,/private/);assert.match(requests[0].prompt,/问题1.*回复3/)
   assert.doesNotMatch(requests[1].prompt,/问题1/)
   assert.equal(writes[0][2].expectedTitle,'整理 MES 需求');assert.equal(writes[0][2].expectedServerTitles[0],'整理 MES 需求');assert.ok(writes[0][2].requireAcknowledgement)
-  assert.equal(titleMatches(JSON.parse(JSON.stringify(records)),'mes')[0][0],id)
-  assert.equal(titleMatches(records,'无关').length,0)
+  assert.equal(records[id].history,undefined)
 })
 test('话题不变、短暂偏移、异常输出、内容缺失均保留标题',async()=>{
   for(const result of [{description:'KEEP',title:'临时提问'},{description:'BRIEF',title:'临时提问'},{description:'UPDATE',title:'错\n行'},{description:'UPDATE',title:'token=private'},null]){
@@ -40,7 +39,7 @@ test('话题不变、短暂偏移、异常输出、内容缺失均保留标题',
   }
   const {add,turns,requests}=fixture();await add(2);turns[0].items=[];await add(1);assert.equal(requests.length,0)
 })
-test('手动锁定、服务端拒绝及生成中改名、追加消息、关闭开关不会留下虚假历史',async()=>{
+test('手动锁定、服务端拒绝及生成中改名、追加消息、关闭开关不会误报已更新',async()=>{
   for(const action of ['protected','skipped','rename','new','stop']){
     const {job,meta,records,add,writes}=fixture()
     let enabled=true
@@ -53,7 +52,7 @@ test('手动锁定、服务端拒绝及生成中改名、追加消息、关闭�
       return {description:'UPDATE',title:'新话题'}
     }
     if(['rename','new','stop'].includes(action))job.manager.setThreadTitleWithResult=async()=>writes.push(1)
-    await add(3);assert.equal(writes.length,0);assert.equal(records[id].history,undefined)
+    await add(3);assert.equal(writes.length,0);assert.doesNotMatch(records[id].checks?.[0]?.reason||'',/^已更新/)
     if(action==='protected')assert.ok(records[id].locked)
   }
 })
@@ -63,31 +62,11 @@ test('首次加载跨页计数，排除中断、失败，回滚后重新计数',
   assert.equal(await titleRound(manager,id,'d',{last:'a',count:12}),13)
 })
 
-test('面板按账号检索历史，点击跳转原会话，切换账号后不能打开旧结果',async()=>{
-  const nodes={},storage=new Map(),routes=[]
-  const element=()=>({addEventListener(){},replaceChildren(){this.items=[]},append(button){this.items.push(button)}})
-  const root={getElementById:key=>nodes[key]??=element(),querySelector:element}
-  const account={accountId:'one',router:{navigate:url=>routes.push(url)}}
-  const main={__reactFiberMock:{memoizedProps:{value:account}}}
-  const document={scripts:[],querySelector:()=>main,createElement:element}
-  const mount=runInNewContext(source+';mountDynamicTitles',{document,localStorage:{getItem:key=>storage.get(key)}})
-  storage.set('luma-title-history-v1/one',JSON.stringify({[id]:{title:'当前标题',history:['旧项目']}}))
-  let closed=false
-  mount(root,{},new AbortController().signal,()=>{closed=true})
-  const search=nodes['title-search'],list=nodes['title-results']
-  search.value='旧项目';search.oninput();assert.equal(list.items.length,1)
-  const [button]=list.items
-  await button.onclick();assert.deepEqual(routes,['/local/'+id]);assert.ok(closed)
-  account.accountId='two';await button.onclick();assert.equal(routes.length,1)
-  search.oninput();assert.equal(list.items.length,0)
-})
-
-
-test('共享构建包实际包含动态标题注册和历史搜索入口',()=>{
+test('共享构建包实际包含动态标题注册，移除曾用标题搜索',()=>{
   const bundle=readFileSync(new URL('../theme/visual.js',import.meta.url),'utf8')
   assert.match(bundle,/function mountDynamicTitles\(/)
   assert.match(bundle,/mountDynamicTitles\(panel\.writing\.getRootNode\(\)/)
-  assert.match(bundle,/id="title-search"/)
+  assert.doesNotMatch(bundle,/title-search|title-results|titleMatches/)
 })
 
 test('连续两轮已有完整问答即可评估，保留旧计数，拒绝缺失的最近一轮',async()=>{
@@ -126,7 +105,7 @@ test('按当前路由与账号展示评估，切换会话清理记录和展开�
   const document={scripts:[],querySelector:()=>main,createElement:element}
   const localStorage={getItem:key=>key.endsWith('/one')?JSON.stringify({[id]:{count:7,checks:[{count:6,reason:'保留'}]},[other]:{count:13}}):null}
   const mount=runInNewContext(source+';mountDynamicTitles',{document,localStorage})
-  const refresh=mount(root,{dynamicTitles:true},new AbortController().signal,()=>{})
+  const refresh=mount(root,{dynamicTitles:true},new AbortController().signal)
   const log=nodes['title-checks'],entries=nodes['title-entries']
   assert.equal(log.hidden,false);assert.match(entries.items[0].textContent,/第 6 轮 · 保留/)
   log.open=true;location.pathname='/local/'+other;refresh()

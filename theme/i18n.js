@@ -29,9 +29,7 @@ function translateLuma(text){
   if(key.includes('。')&&key.indexOf('。')<key.length-1)return key.split(/(?<=。)/).map(part=>translateLuma(part.trim())).join(' ')
   if(key.startsWith('当前主对话：第三方 API'))return text.replace('当前主对话：第三方 API','Main chat uses a third-party API').replace('，未使用 ChatGPT 账号额度。',' without using your ChatGPT quota.')
   if(key.endsWith('说明'))return lookup(key.slice(0,-2))+' help'
-  if(key.startsWith('是否保存「'))return 'Save changes to '+lookup(key.slice(5,key.indexOf('」')))+'?'
   if(key.startsWith('删除模板「'))return 'Delete “'+key.slice(5,key.indexOf('」'))+'” and its changes?'
-  if(key.includes(' · 曾用名 '))return text.replace(' · 曾用名 ',' · Previously ')
   if(key.includes(' 替换当前第三方 API 设置？'))return text.replace(/^使用 (.*) 的 (.*) 替换当前第三方 API 设置？(.*)$/,(_,url,model,impact)=>`Replace API settings with ${url} (${model})? ${lookup(impact)}`)
   return text.replace(/检查更新失败（HTTP (\d+)）/g,'Update check failed (HTTP $1)')
     .replace(/发现新版本 /g,'Update available ').replace(/已是最新版本 /g,'Up to date ')
@@ -58,7 +56,6 @@ function watchLanguage(root,signal){
   function update(node,attribute){
     const element=attribute?node:node.parentElement
     if(!element||element.closest('style,pre,[translate=no]')||(!attribute&&element.closest('textarea')))return
-    if(element.matches('#title-results button')&&attribute)return
     if(element.matches('#modes option')&&Number(element.value)>=8)return
     if(element.matches('option[value]')&&element.value&&element.closest('#provider-model,#imported-route,#rc-account,#model'))return
     if(attribute==='title'&&element.matches('#provider-model,#model,#provider'))return

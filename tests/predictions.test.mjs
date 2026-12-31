@@ -38,10 +38,18 @@ ${['panel-help','composer','predictions','role-memory','prompt-optimize','metric
       const task=api.completed(manager,'a',{id,status:'completed'})
       await Promise.resolve();resolve?.({sourceTurnId,text:answer});await task
     }
-    mode('proxy');toggle.click();await finish('1');check(!calls&&page.isDirty(),'保存前禁用')
+    const confirm=page.querySelector('#prediction-confirm'),accept=()=>page.querySelector('#prediction-enable').onclick({isTrusted:true})
+    const cancel=()=>page.querySelector('#prediction-cancel').click()
+    mode('proxy');toggle.click();check(!confirm.hidden&&!toggle.checked&&confirm.previousElementSibling.contains(toggle),'预测确认位于开关下方')
+    page.querySelector('#prediction-enable').click();check(!toggle.checked,'合成点击不得授权')
+    cancel();await finish('1');check(!calls&&!toggle.checked,'取消授权不启用预测')
+    toggle.click();accept()
     const catchUp=page.querySelector('#catchUp');check(!catchUp.checked&&!page.querySelector('#catch-up-setting').hidden,'补算默认关闭且入口随主开关显示')
-    catchUp.click();page.saveChanges();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).catchUp,'补算单独保存');catchUp.click()
-    page.saveChanges();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).apiPrediction,'保存开关')
+    catchUp.click();check(!confirm.hidden&&confirm.previousElementSibling.contains(catchUp)&&confirm.textContent.includes('24'),'补算确认位于对应开关下方')
+    cancel();check(!catchUp.checked&&confirm.hidden,'取消补算不启用')
+    catchUp.click();mode('chatgpt');accept();check(!catchUp.checked&&confirm.hidden,'模式变化后旧确认失效');mode('proxy')
+    catchUp.click();accept();check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).catchUp,'补算单独保存');catchUp.click()
+    check(JSON.parse(localStorage.getItem('local.luma.writing.v1')).apiPrediction,'保存开关')
     mode('chatgpt');await finish('2');mode('proxy');provider='openai';await finish('3');check(!calls,'账号与旧会话保护')
     provider='luma_windows';await finish('4');check(calls===1&&visible()&&!editor.textContent&&getComputedStyle(editor,'::before').content.includes('列出'),'建议不入稿')
     check(params.threadId==='a'&&params.expectedTurnId==='4'&&params.disableMcp&&params.interruptOnCancel&&!('model'in params),'继承模型')
@@ -87,8 +95,8 @@ ${['panel-help','composer','predictions','role-memory','prompt-optimize','metric
     editor.innerHTML='<p><br></p>';ui.refresh();check(!visible(),'清空草稿不复活旧预测')
     row.dataset.responseUpdateThread='a';fail=true;await finish('11');check(page.querySelector('#prediction-error').textContent.includes('失败'),'失败状态直接显示');fail=false
     await finish('12');check(!page.querySelector('#prediction-error').textContent,'恢复成功清除错误');api.started('a');check(!visible(),'新轮取消')
-    await finish('13');toggle.click();page.saveChanges();check(!visible(),'关闭即时生效')
-    toggle.click();page.saveChanges();await finish('14',null);check(!visible()&&status().includes('没有返回'),'空文本')
+    await finish('13');toggle.click();check(!visible(),'关闭即时生效')
+    toggle.click();accept();await finish('14',null);check(!visible()&&status().includes('没有返回'),'空文本')
     await finish('15','确认执行');check(!visible()&&status().includes('安全检查'),'拒绝代授权')
     editor.style.width='24px';await finish('16');check(!visible()&&status().includes('宽度'),'窄屏')
     editor.style.width='600px';ui.refresh();check(visible()==='请列出待测项','宽度恢复后重新显示');api.started('a');const before=calls
@@ -100,15 +108,13 @@ ${['panel-help','composer','predictions','role-memory','prompt-optimize','metric
     const menu=document.createElement('div');menu.setAttribute('role','menu');menu.textContent='菜单';box.append(menu);ui.refresh()
     check(!visible(),'输入框菜单暂时隐藏预测');menu.remove();ui.refresh()
     check(visible()==='可以先检查一下吗？'&&calls===before+1,'关闭菜单恢复原预测')
-    switchTo('b');toggle.click();page.saveChanges();toggle.click();page.saveChanges();switchTo('a','17')
+    switchTo('b');toggle.click();toggle.click();accept();switchTo('a','17')
     check(!visible(),'关闭功能清空后台会话预测')
     await finish('18');check(visible(),'新轮可再次预测');const route={ready:true,version:'v1',url:'https://example.test/v1',ids:['main','other'],model:'main'}
     page.setProvider(route);page.updatePredictionStatus({runningMode:'proxy',runningHost:'example.test',runningModel:'main'})
     const picker=page.querySelector('#prediction-model'),select=m=>{picker.value=m;picker.onchange()}
     check(picker.value===''&&picker.options.length===3,'默认跟随会话模型')
-    select('other');await finish('19');check(!('model' in params)&&page.isDirty(),'未保存不生效')
-    page.cancelChanges();check(picker.value===''&&!page.isDirty(),'取消还原')
-    select('other');page.saveChanges();check(!visible()&&page.querySelector('#model').value==='','新模型隔离旧预测，优化模型不变')
+    select('other');check(!visible()&&page.querySelector('#model').value==='','新模型隔离旧预测，优化模型不变')
     page.setProvider(route);check(picker.value==='other','刷新服务保留已选预测模型')
     await finish('20');check(params.model==='other'&&visible(),'第三方预测使用独立模型')
     const previous=calls
@@ -116,7 +122,7 @@ ${['panel-help','composer','predictions','role-memory','prompt-optimize','metric
     page.setProvider(route);await finish('22');check(params.model==='other'&&calls===previous+1,'模型恢复')
     page.updatePredictionStatus({runningMode:'proxy',runningHost:'old.test',runningModel:'main'});await finish('23');check(calls===previous+1,'切换连接待重启时不把新模型发送给旧服务')
     mode('chatgpt');check(page.querySelector('#api-options').hidden,'官方预测不显示第三方模型')
-    mode('proxy');select('');page.saveChanges();await finish('24');check(!('model' in params)&&visible(),'恢复跟随')
+    mode('proxy');select('');await finish('24');check(!('model' in params)&&visible(),'恢复跟随')
     controller.abort();check(!visible(),'热加载清理')
     document.querySelector('output').textContent='pass'
   })().catch(e=>document.querySelector('output').textContent=e.message)</script>`)

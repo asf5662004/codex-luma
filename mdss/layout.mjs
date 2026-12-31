@@ -41,9 +41,15 @@ export async function checkLayout(root,scene){
         tab.click();await Promise.resolve()
         const fail=msg=>errors.add(mode+' '+tab.dataset.tab+' '+width+' '+msg)
         if(tab.dataset.tab==='assistant'){
-          if(!q('#apiPrediction').checked)q('#apiPrediction').click()
+          if(!q('#apiPrediction').checked){
+            q('#apiPrediction').click()
+            if(!visible(q('#prediction-confirm')))fail('第三方预测确认不可见')
+            q('#prediction-enable').onclick({isTrusted:true})
+          }
           await Promise.resolve()
           if(!visible(q('#prediction-model')))fail('预测模型不可见')
+          q('#catchUp').click();await Promise.resolve()
+          if(!visible(q('#prediction-confirm'))||q('#catchUp').checked)fail('补充预测未等待确认')
         }
         if(calendar){
           q('.q-details').open=false
@@ -75,7 +81,7 @@ export async function checkLayout(root,scene){
           if(leak)fail('漏译 '+leak[0])
           if(calendar&&!q('.q-outlook').textContent.includes(scene.adaptive?'61.4% left at reset':'9h 22m before reset'))fail(q('.q-outlook').textContent)
         }
-        for(const el of drawer.querySelectorAll('.q-sources,.usage-head,#reset-calendar,header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
+        for(const el of drawer.querySelectorAll('.q-sources,.usage-head,#reset-calendar,header,nav,footer,#content,button,label,.fold-title,h3,select,.config-bar,#prediction-confirm,.actions,.rc-row,.q-outlook,[role=status],.help-switch,.context-caption')){
           if(!visible(el)||!el.clientWidth)continue
           if(el.matches('select')&&el.selectedOptions.length){
             const ctx=document.createElement('canvas').getContext('2d'),style=getComputedStyle(el)
@@ -90,7 +96,6 @@ export async function checkLayout(root,scene){
             if(Math.min(x.right,y.right)-Math.max(x.left,y.left)>1&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1)fail('重叠 '+name(a)+' / '+name(b))
           }
         }
-        if(tab.dataset.tab==='assistant')q('#assistant-cancel').click()
         if(calendar){
           q('#rc-grid button[aria-pressed=true]').click();await Promise.resolve()
           const page=q('#reset-calendar'),totals={input:1200000,output:12345}

@@ -44,7 +44,7 @@ function install(name,token,state){
   form.preferenceSaved=(enabled,ok)=>{
     restart.disabled=false
     restart.checked=ok?enabled:!enabled
-    if(!ok)find('dev-notice').textContent='重启偏好保存失败，已恢复原值。'
+    find('restart-error').textContent=ok?'':'重启偏好保存失败，已恢复原值。'
   }
   find('restart-label').textContent='登录或更改主对话配置后询问是否重启'
   find('restart-note').textContent='重启前会再次询问，请先保存任务。'

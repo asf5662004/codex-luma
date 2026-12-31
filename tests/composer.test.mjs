@@ -47,8 +47,8 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
       check(rect.width===28&&rect.left>=anchor.right&&Math.abs(rect.y+14-anchor.y-anchor.height/2)<1,'底栏同排且不遮挡模型 '+width)
       check(!get('fold')&&!get('commands')&&!page.querySelector('#shortcuts')&&!opt.textContent,'移除快捷指令，优化仅图标')
     }
-    page.querySelector('#optimize').click();check(icon.isConnected&&page.isDirty(),'未保存时保留入口');page.cancelChanges();check(page.querySelector('#optimize').checked&&!page.isDirty(),'取消恢复入口设置');page.querySelector('#optimize').click();page.saveChanges();check(!icon.isConnected,'关闭优化入口')
-    page.querySelector('#optimize').click();page.saveChanges();check(icon.isConnected,'恢复优化入口')
+    page.querySelector('#optimize').click();check(!icon.isConnected,'关闭优化入口')
+    page.querySelector('#optimize').click();check(icon.isConnected,'恢复优化入口')
     main.style.width='328px'
 
     window.confirm=()=>true
@@ -115,16 +115,18 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     temp.value='main';temp.onchange();get('generate').click();check(calls.at(-1).model==='main'&&!picker.value,'临时指定不更改偏好');run();calls.length=0
     delete editor.parentElement.__reactFiberTest
     picker.value='other';picker.dispatchEvent(new Event('change'))
-    page.querySelector('#test').onclick({isTrusted:true});check(calls.at(-1).model==='other'&&page.isDirty(),'测试使用草稿模型且不提交');page.receive(calls.at(-1).id,{tested:true})
-    run();check(calls.at(-1).model==='main','优化仍使用已保存模型');run();calls.length=0
+    page.querySelector('#test').onclick({isTrusted:true});check(calls.at(-1).model==='other','测试使用新模型');page.receive(calls.at(-1).id,{tested:true})
+    run();check(calls.at(-1).model==='other','优化立即使用所选模型');run();calls.length=0
     const originalSet=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw Error('unavailable')}
-    check(!page.saveChanges()&&page.isDirty()&&picker.value==='other','保存失败保留草稿');Storage.prototype.setItem=originalSet
-    page.saveChanges();check(!page.isDirty(),'保存后清除修改标记')
+    picker.value='';picker.onchange()
+    check(picker.value==='other'&&page.querySelector('[role=alert]').textContent.includes('保存失败'),'写入失败恢复模型并提醒')
+    page.querySelector('#optimize').click();check(icon.isConnected&&page.querySelector('#optimize').checked,'开关写入失败回滚')
+    Storage.prototype.setItem=originalSet
     page.setProvider(provider)
     check(picker.value==='other'&&provider.model==='main'&&!calls.length,'独立选择并记忆模型')
-    picker.value='';picker.onchange();page.saveChanges();page.setProvider(provider)
-    check(!picker.value&&!page.isDirty(),'跟随可持久化');run();check(calls.at(-1).model==='main','恢复跟随');run();calls.length=0
-    picker.value='other';picker.onchange();page.saveChanges()
+    picker.value='';picker.onchange();page.setProvider(provider)
+    check(!picker.value,'跟随可持久化');run();check(calls.at(-1).model==='main','恢复跟随');run();calls.length=0
+    picker.value='other';picker.onchange()
     page.setProvider({...provider,ids:['main']});check(picker.value==='other'&&picker.selectedOptions[0].disabled,'下架不自动替换')
     page.setProvider({...provider,ready:false});check(picker.disabled,'解除绑定')
     page.setProvider(provider)
@@ -157,7 +159,7 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     }
     draft('继续检查 user_id');ui.refresh()
     for(const n of [1,2,3,4]){
-      sel('context-turns').value=String(n);sel('context-turns').onchange();page.saveChanges();run()
+      sel('context-turns').value=String(n);sel('context-turns').onchange();run()
       const req=calls.at(-1),data=JSON.parse(req.text)
       check(req.template.includes('recentHistory')&&data.recentHistory.length===n*2&&data.currentDraft===editor.textContent&&!/secret|private|隐藏会话/.test(req.text),'上下文数量和脱敏'+n)
       page.receive(req.id,{text:'继续检查'})
@@ -234,7 +236,7 @@ test('输入增强：官方预测兼容、预览、还原、切换与卸载',{sk
     const a=mountWriting(panel,one.signal);check(hasCount(1),'接管旧版残留入口')
     const b=mountWriting(panel,two.signal),c=mountWriting(panel,three.signal)
     a.refresh();b.refresh();one.abort();two.abort();c.refresh()
-    check(hasCount(1)&&page.setProvider&&page.querySelectorAll('#assistant-actions').length===1,'连续挂载三次只有最新实例')
+    check(hasCount(1)&&page.setProvider&&page.querySelectorAll('#optimization-settings #test').length===1,'连续挂载三次只有最新实例')
     const replacement=box.cloneNode(true);box.replaceWith(replacement);c.refresh()
     check(hasCount(1)&&replacement.querySelector('#luma-optimize')?.shadowRoot?.getElementById('run'),'切换输入框清理复制的旧入口')
     replacement.replaceWith(box);c.refresh();check(hasCount(1),'返回原会话仍为单个入口')
